@@ -52,7 +52,64 @@
 
 .stk-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
+    width: 100%;
+    min-width: 0;
+}
+
+.stk-field {
+    min-width: 0;
+    width: 100%;
+}
+
+.stk-relocate-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--space-3) var(--space-4);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    background: var(--c-surface-muted);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+}
+
+.stk-relocate-summary > div {
+    min-width: 0;
+}
+
+.stk-relocate-summary dt {
+    font-size: var(--text-xs);
+    color: var(--c-text-muted);
+}
+
+.stk-relocate-summary dd {
+    margin: 3px 0 0;
+    font-weight: 500;
+    color: var(--c-text);
+    overflow-wrap: anywhere;
+}
+
+.stk-relocate-select.ant-select {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    min-height: 36px;
+}
+
+.stk-relocate-select.ant-select .ant-select-selector,
+.stk-relocate-select.ant-select .ant-select-content {
+    height: auto;
+    min-height: 34px;
+    padding-block: 4px;
+    min-width: 0;
+}
+
+.stk-relocate-select.ant-select .ant-select-selection-item,
+.stk-relocate-select.ant-select .ant-select-content-value {
+    white-space: normal;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
 }
 
 .stk-field label {

@@ -61,7 +61,7 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
             open={bag !== null}
             onCancel={close}
             title="Đổi vị trí lưu trữ túi máu"
-            width={480}
+            width="min(600px, calc(100vw - 32px))"
             destroyOnHidden
             footer={
                 <div className="inv-actions" style={{ justifyContent: 'flex-end' }}>
@@ -74,7 +74,7 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
         >
             {bag && (
                 <div className="stk-form">
-                    <dl className="inv-parent" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                    <dl className="stk-relocate-summary">
                         <div><dt>Barcode</dt><dd className="inv-mono">{bag.barcode}</dd></div>
                         <div><dt>Nhóm máu</dt><dd><BloodGroupTag value={bag.bloodGroup} /></dd></div>
                         <div><dt>Vị trí hiện tại</dt><dd>{bag.storageLocationName || '—'}</dd></div>
@@ -82,6 +82,8 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                     <div className="stk-field">
                         <label>Vị trí mới <span className="stk-req">*</span></label>
                         <Select
+                            className="stk-relocate-select"
+                            style={{ width: '100%' }}
                             showSearch
                             loading={isLoading}
                             placeholder="Chọn tủ / ngăn còn chỗ"
@@ -89,6 +91,11 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                             value={target}
                             onChange={setTarget}
                             optionFilterProp="label"
+                            optionRender={(option) => (
+                                <div style={{ whiteSpace: 'normal', lineHeight: 1.45, paddingBlock: 2 }}>
+                                    {option.label}
+                                </div>
+                            )}
                             notFoundContent="Không còn vị trí khả dụng"
                         />
                     </div>
