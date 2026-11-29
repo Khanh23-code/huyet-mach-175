@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { App, Button, Empty, Tag } from 'antd'
+import { App, Button, Empty } from 'antd'
 import { ReloadOutlined, ScanOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { usePermission } from '@/features/auth/usePermission'
@@ -129,78 +129,64 @@ export default function ReturnScanPage() {
                 >
                     {pendingItems.length > 0 ? (
                         <div className="return-pending-list">
-                            {pendingItems.map((item) => (
-                                <div key={item.returnId} className="return-pending-item">
-                                    <div className="return-pending-item__top">
-                                        <span className="return-pending-item__code">{item.barcode}</span>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                            {item.requiresMandatoryDiscard && (
-                                                <StatusPill tone="danger">Bắt buộc tiêu hủy</StatusPill>
-                                            )}
-                                            <StatusPill tone={item.isExpired ? 'danger' : 'warning'}>
-                                                {item.isExpired ? 'Đã hết hạn' : item.returnCode}
-                                            </StatusPill>
-                                        </div>
-                                    </div>
-                                    <div className="return-pending-item__title">
-                                        <BloodGroupTag value={item.bloodType} size="sm" /> - {item.componentName} ({item.volumeMl} ml)
-                                    </div>
-                                    <div className="return-pending-item__meta">
-                                        {item.departmentName || 'Khoa lâm sàng'} - Phiếu YC: {item.requestCode} -{' '}
-                                        {item.allowRestock
-                                            ? `Đã tái nhập ${item.previousRestockCount}/${item.maxRestockCount} lần`
-                                            : 'Không cho phép tái nhập'}
-                                    </div>
-                                    <div className="return-pending-item__sub">
-                                        Lý do: {item.returnReason}
-                                    </div>
-                                    {item.clinicalChecklistWarnings?.length > 0 && (
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                                            {item.clinicalChecklistWarnings.map((w, idx) => (
-                                                <Tag key={`${w}-${idx}`} color="warning" style={{ margin: 0 }}>
-                                                    Cảnh báo LS: {w}
-                                                </Tag>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {item.mandatoryDiscardReasons?.length > 0 && (
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                                            {item.mandatoryDiscardReasons.map((r, idx) => (
-                                                <Tag key={`${r}-${idx}`} color="error" style={{ margin: 0 }}>
-                                                    {r}
-                                                </Tag>
-                                            ))}
-                                        </div>
-                                    )}
+                            {pendingItems.map((item) => {
+                                const hasClinicalWarning = (item.clinicalChecklistWarnings?.length ?? 0) > 0
+                                const mustDiscard = item.isExpired || item.requiresMandatoryDiscard
+
+                                return (
                                     <div
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            gap: 8,
-                                            marginTop: 6,
-                                            flexWrap: 'wrap',
-                                        }}
+                                        key={item.returnId}
+                                        className={`return-pending-item${mustDiscard ? ' is-discard' : ''}`}
                                     >
-                                        <div className="return-pending-item__time">
-                                            Lập lúc {formatDateTime(item.processedAt)} - {item.returnedByName || 'Lâm sàng'}
+                                        <div className="return-pending-item__top">
+                                            <span className="return-pending-item__code">{item.barcode}</span>
+                                            {item.isExpired ? (
+                                                <StatusPill tone="danger">Đã hết hạn</StatusPill>
+                                            ) : item.requiresMandatoryDiscard ? (
+                                                <StatusPill tone="danger">Bắt buộc tiêu hủy</StatusPill>
+                                            ) : hasClinicalWarning ? (
+                                                <StatusPill tone="warning">Có lưu ý bảo quản</StatusPill>
+                                            ) : (
+                                                <StatusPill tone="primary">Chờ kiểm định</StatusPill>
+                                            )}
                                         </div>
-                                        {canApprove && (
-                                            <Button
-                                                size="small"
-                                                type={item.requiresMandatoryDiscard ? 'default' : 'primary'}
-                                                danger={item.requiresMandatoryDiscard}
-                                                ghost={!item.requiresMandatoryDiscard}
-                                                icon={<ScanOutlined />}
-                                                loading={scanning}
-                                                onClick={() => void handleScan(item.barcode)}
-                                            >
-                                                {item.requiresMandatoryDiscard ? 'Mở & chuyển hủy' : 'Kiểm định'}
-                                            </Button>
-                                        )}
+
+                                        <div className="return-pending-item__title">
+                                            <BloodGroupTag value={item.bloodType} size="sm" />
+                                            <span>
+                                                {item.componentName} ({item.volumeMl} ml)
+                                            </span>
+                                        </div>
+
+                                        <div className="return-pending-item__meta">
+                                            {item.departmentName || 'Khoa lâm sàng'} - Mã phiếu: {item.returnCode}
+                                        </div>
+
+                                        <div className="return-pending-item__sub" title={item.returnReason}>
+                                            Lý do: {item.returnReason}
+                                        </div>
+
+                                        <div className="return-pending-item__footer">
+                                            <div className="return-pending-item__time">
+                                                Lập lúc {formatDateTime(item.processedAt)}
+                                            </div>
+                                            {canApprove && (
+                                                <Button
+                                                    size="small"
+                                                    type={item.requiresMandatoryDiscard ? 'default' : 'primary'}
+                                                    danger={item.requiresMandatoryDiscard}
+                                                    ghost={!item.requiresMandatoryDiscard}
+                                                    icon={<ScanOutlined />}
+                                                    loading={scanning}
+                                                    onClick={() => void handleScan(item.barcode)}
+                                                >
+                                                    {item.requiresMandatoryDiscard ? 'Mở & chuyển hủy' : 'Kiểm định'}
+                                                </Button>
+                                            )}
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
+                                )
+                            })}
                         </div>
                     ) : (
                         !isPendingLoading && (
