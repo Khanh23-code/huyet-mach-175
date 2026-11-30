@@ -8,10 +8,10 @@ export default function ClinicalReturnCreatePage() {
             <PageHeader
                 breadcrumb={[
                     { title: 'Yêu cầu máu Lâm sàng', path: '/clinical/requests' },
-                    { title: 'Lập phiếu hoàn trả' },
+                    { title: 'Hoàn trả lô túi máu' },
                 ]}
-                title="Lập phiếu hoàn trả túi máu"
-                subtitle="Chọn túi máu đủ điều kiện hoàn trả tại khoa, xác nhận 4 điều kiện bảo quản và gửi phiếu về Ngân hàng máu."
+                title="Đóng gói & Xuất Lô Hoàn trả Túi máu"
+                subtitle="Quét liên tiếp từng túi máu cần hoàn trả vào thùng, chọn lý do trả cho từng túi và chốt sinh 1 mã barcode lô duy nhất gửi về Ngân hàng máu."
             />
 
             <ClinicalReturnCreatePanel />
