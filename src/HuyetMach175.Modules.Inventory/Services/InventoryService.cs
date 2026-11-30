@@ -275,6 +275,7 @@ public class InventoryService : IInventoryService
                 b.Status,
                 b.LocationId,
                 StorageLocationName = b.Location != null ? b.Location.RefrigeratorName + " - " + b.Location.ShelfNumber : null,
+                LocationZone = b.Location != null ? b.Location.Zone : (StorageZone?)null,
                 b.CollectedAt,
                 b.ExpiredAt
             })
@@ -301,6 +302,8 @@ public class InventoryService : IInventoryService
                 Status = b.Status.ToString(),
                 StorageLocationId = b.LocationId,
                 StorageLocationName = b.StorageLocationName,
+                LocationZone = b.LocationZone,
+                RequiresZoneRelocation = b.LocationZone.HasValue && !BagRules.IsZoneCompatibleWithStatus(b.LocationZone.Value, b.Status),
                 CollectedAt = b.CollectedAt,
                 ExpiredAt = b.ExpiredAt,
                 DaysRemaining = daysRemaining,
@@ -367,19 +370,25 @@ public class InventoryService : IInventoryService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu '{bloodBag.Barcode}' hiện đã ở tại vị trí '{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}' rồi.");
         }
 
-        if (newLocation.Zone == StorageZone.DISPOSAL_HOLD)
+        var newLocName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
+
+        if (!BagRules.IsZoneCompatibleWithStatus(newLocation.Zone, bloodBag.Status))
         {
-            if (bloodBag.Status != BagStatus.LOCKED)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest,
-                    $"Chỉ túi máu đang ở trạng thái tạm khóa (LOCKED) mới được điều chuyển vào khu vực chờ hủy '{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}'.");
-            }
+            var requiredZone = BagRules.GetRequiredZone(bloodBag.Status);
+            var requiredZoneHint = requiredZone.HasValue
+                ? $"{BagRules.StorageZoneHint(requiredZone.Value)} ({requiredZone.Value})"
+                : "không xác định";
+
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Vị trí '{newLocName}' thuộc phân khu '{BagRules.StorageZoneHint(newLocation.Zone)}' ({newLocation.Zone}) không tương thích với trạng thái '{bloodBag.Status}'. Túi máu ở trạng thái này chỉ được phép điều chuyển vào phân khu {requiredZoneHint}.");
         }
-        else if (!BagRules.IsStorageSuitable(bloodBag.ComponentType, newLocation.TargetTemperature))
+
+        if (newLocation.Zone != StorageZone.DISPOSAL_HOLD &&
+            !BagRules.IsStorageSuitable(bloodBag.ComponentType, newLocation.TargetTemperature))
         {
             var componentCode = bloodBag.ComponentType?.TypeCode.ToString() ?? "Máu toàn phần";
             throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Vị trí '{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}' ({newLocation.TargetTemperature:0.#}°C) không phù hợp để bảo quản {componentCode} (cần {BagRules.StorageHint(bloodBag.ComponentType)}).");
+                $"Vị trí '{newLocName}' ({newLocation.TargetTemperature:0.#}°C) không phù hợp để bảo quản {componentCode} (cần {BagRules.StorageHint(bloodBag.ComponentType)}).");
         }
 
         var previousLocId = bloodBag.LocationId;
@@ -387,7 +396,6 @@ public class InventoryService : IInventoryService
             ? $"{bloodBag.Location.RefrigeratorName} - {bloodBag.Location.ShelfNumber}"
             : "Chưa phân bổ vị trí";
 
-        var newLocName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
         var now = DateTime.UtcNow;
 
         await using var transaction = await _context.Database.BeginTransactionAsync();

@@ -4,6 +4,7 @@ using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.DTOs.StorageLocations;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -225,6 +226,25 @@ public class StorageLocationsService : IStorageLocationsService
         if (isDuplicate)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí ngăn '{trimmedShelf}' thuộc tủ '{trimmedRefName}' đã được sử dụng bởi vị trí khác.");
+        }
+
+        if (location.Zone != request.Zone)
+        {
+            var activeBagsCount = await _context.BloodBags.CountAsync(b =>
+                b.LocationId == id &&
+                (b.Status == BagStatus.NEWLY_COLLECTED ||
+                 b.Status == BagStatus.READY_TESTING ||
+                 b.Status == BagStatus.TESTED_PASSED ||
+                 b.Status == BagStatus.AVAILABLE ||
+                 b.Status == BagStatus.RESERVED ||
+                 b.Status == BagStatus.LOCKED));
+
+            if (activeBagsCount > 0)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Không thể đổi phân khu lưu trữ từ '{BloodComponentStorageRules.StorageZoneHint(location.Zone)}' ({location.Zone}) sang '{BloodComponentStorageRules.StorageZoneHint(request.Zone)}' ({request.Zone}) vì ngăn tủ đang chứa {activeBagsCount} túi máu. Vui lòng điều chuyển hết túi máu ra trước khi đổi mục đích sử dụng tủ.");
+            }
         }
 
         var oldState = JsonSerializer.Serialize(new
