@@ -138,17 +138,30 @@ public static class BloodRequestProcessing
     public static async Task<string> GenerateHandoverSessionCodeAsync(ApplicationDbContext context, DateTime nowUtc)
     {
         var localDate = nowUtc.AddHours(7);
-        var prefix = $"BG-{localDate:yyMMdd}-";
+        var prefix = $"LOT-HO-{localDate:yyyyMMdd}-";
 
-        var countToday = await context.BloodHandoverSessions
-            .CountAsync(s => s.SessionCode.StartsWith(prefix));
-        var seq = countToday + 1;
-        var sessionCode = $"{prefix}{seq:D3}";
+        var existingCodes = await context.BloodHandoverSessions
+            .Where(s => s.SessionCode.StartsWith(prefix))
+            .Select(s => s.SessionCode)
+            .ToListAsync();
+
+        var maxSeq = 0;
+        foreach (var code in existingCodes)
+        {
+            var suffix = code[prefix.Length..];
+            if (int.TryParse(suffix, out var parsed) && parsed > maxSeq)
+            {
+                maxSeq = parsed;
+            }
+        }
+
+        var seq = maxSeq + 1;
+        var sessionCode = $"{prefix}{seq:D4}";
 
         while (await context.BloodHandoverSessions.AnyAsync(s => s.SessionCode == sessionCode))
         {
             seq++;
-            sessionCode = $"{prefix}{seq:D3}";
+            sessionCode = $"{prefix}{seq:D4}";
         }
 
         return sessionCode;

@@ -77,7 +77,7 @@ public class HandoverSessionExpirationWorker : BackgroundService
         var overdueSessions = await context.BloodHandoverSessions
             .Include(s => s.Items)
                 .ThenInclude(i => i.Bag)
-            .Where(s => s.Status == HandoverSessionStatus.PENDING && s.ExpiresAt <= nowUtc)
+            .Where(s => s.Status == HandoverSessionStatus.DISPATCHED && s.ExpiresAt <= nowUtc)
             .ToListAsync(cancellationToken);
 
         if (overdueSessions.Count == 0)
@@ -96,7 +96,7 @@ public class HandoverSessionExpirationWorker : BackgroundService
                 ActionType = ActionType.STATUS_CHANGE,
                 OldState = JsonSerializer.Serialize(new
                 {
-                    status = HandoverSessionStatus.PENDING.ToString()
+                    status = HandoverSessionStatus.DISPATCHED.ToString()
                 }),
                 NewState = JsonSerializer.Serialize(new
                 {

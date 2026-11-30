@@ -29,6 +29,8 @@ public class CreateBloodReturnResponse
 {
     public Guid ReturnId { get; set; }
     public string ReturnCode { get; set; } = string.Empty;
+    public Guid? BloodReturnBatchId { get; set; }
+    public string? BatchCode { get; set; }
     public Guid AllocationId { get; set; }
     public Guid RequestId { get; set; }
     public string RequestCode { get; set; } = string.Empty;
@@ -86,6 +88,8 @@ public class PendingBloodReturnDto
 {
     public Guid ReturnId { get; set; }
     public string ReturnCode { get; set; } = string.Empty;
+    public Guid? BloodReturnBatchId { get; set; }
+    public string? BatchCode { get; set; }
     public Guid AllocationId { get; set; }
     public Guid BagId { get; set; }
     public string Barcode { get; set; } = string.Empty;
@@ -122,6 +126,8 @@ public class ReturnInspectionDto
 {
     public Guid ReturnId { get; set; }
     public string ReturnCode { get; set; } = string.Empty;
+    public Guid? BloodReturnBatchId { get; set; }
+    public string? BatchCode { get; set; }
     public Guid AllocationId { get; set; }
     public Guid BagId { get; set; }
     public string Barcode { get; set; } = string.Empty;
@@ -187,6 +193,9 @@ public class ProcessBloodReturnResponse
 {
     public Guid ReturnId { get; set; }
     public string ReturnCode { get; set; } = string.Empty;
+    public Guid? BloodReturnBatchId { get; set; }
+    public string? BatchCode { get; set; }
+    public ReturnBatchStatus? BatchStatus { get; set; }
     public Guid AllocationId { get; set; }
     public Guid BagId { get; set; }
     public string Barcode { get; set; } = string.Empty;
@@ -203,4 +212,109 @@ public class ProcessBloodReturnResponse
     public string? InspectedByName { get; set; }
     public DateTime ProcessedAt { get; set; }
     public string Message { get; set; } = string.Empty;
+}
+
+public class CreateReturnBatchItemRequest
+{
+    [Required(ErrorMessage = "Mã barcode túi máu (bagCode) là bắt buộc.")]
+    public string BagCode { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Lý do hoàn trả (returnReason) là bắt buộc.")]
+    [MaxLength(255, ErrorMessage = "Lý do hoàn trả tối đa 255 ký tự.")]
+    public string ReturnReason { get; set; } = string.Empty;
+
+    public BloodReturnChecklistDto? Checklist { get; set; }
+}
+
+public class CreateAndDispatchReturnBatchRequest
+{
+    public Guid? DepartmentId { get; set; }
+
+    [MaxLength(500, ErrorMessage = "Ghi chú lô hoàn trả tối đa 500 ký tự.")]
+    public string? Notes { get; set; }
+
+    [Required(ErrorMessage = "Danh sách túi máu hoàn trả (items) là bắt buộc.")]
+    [MinLength(1, ErrorMessage = "Lô hoàn trả phải có ít nhất 1 túi máu.")]
+    public List<CreateReturnBatchItemRequest> Items { get; set; } = new List<CreateReturnBatchItemRequest>();
+}
+
+public class ReceiveReturnBatchRequest
+{
+    [MaxLength(500, ErrorMessage = "Ghi chú tiếp nhận tối đa 500 ký tự.")]
+    public string? Notes { get; set; }
+}
+
+public class ReturnBatchFilterDto
+{
+    [FromQuery(Name = "search")]
+    public string? Search { get; set; }
+
+    [FromQuery(Name = "status")]
+    public string? Status { get; set; }
+
+    [FromQuery(Name = "pageNumber")]
+    public int PageNumber { get; set; } = 1;
+
+    [FromQuery(Name = "pageSize")]
+    public int PageSize { get; set; } = 20;
+}
+
+public class ReturnBatchItemDto
+{
+    public Guid ReturnId { get; set; }
+    public string ReturnCode { get; set; } = string.Empty;
+    public Guid AllocationId { get; set; }
+    public Guid BagId { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+    public ComponentCode ComponentCode { get; set; }
+    public string ComponentName { get; set; } = string.Empty;
+    public string BloodType { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
+    public DateTime ExpiredAt { get; set; }
+    public bool IsExpired { get; set; }
+    public Guid RequestId { get; set; }
+    public string RequestCode { get; set; } = string.Empty;
+    public string PatientCode { get; set; } = string.Empty;
+    public string PatientName { get; set; } = string.Empty;
+    public string ReturnReason { get; set; } = string.Empty;
+    public bool Qualified { get; set; }
+    public ReturnFinalAction FinalAction { get; set; }
+    public BagStatus BagStatus { get; set; }
+    public DateTime ProcessedAt { get; set; }
+    public bool AllowRestock { get; set; }
+    public int PreviousRestockCount { get; set; }
+    public int MaxRestockCount { get; set; }
+    public int? MaxOutsideMinutesForRestock { get; set; }
+    public decimal MinTemp { get; set; }
+    public decimal MaxTemp { get; set; }
+    public string StorageTemperatureLabel { get; set; } = string.Empty;
+    public bool RequiresMandatoryDiscard { get; set; }
+    public List<string> MandatoryDiscardReasons { get; set; } = new List<string>();
+    public List<string> ClinicalChecklistWarnings { get; set; } = new List<string>();
+}
+
+public class ReturnBatchDto
+{
+    public Guid BatchId { get; set; }
+    public string BatchCode { get; set; } = string.Empty;
+    public ReturnBatchStatus Status { get; set; }
+    public Guid DepartmentId { get; set; }
+    public string DepartmentName { get; set; } = string.Empty;
+    public Guid? CreatedByUserId { get; set; }
+    public string? CreatedByName { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid? DispatchedByUserId { get; set; }
+    public string? DispatchedByName { get; set; }
+    public DateTime? DispatchedAt { get; set; }
+    public Guid? ReceivedByUserId { get; set; }
+    public string? ReceivedByName { get; set; }
+    public DateTime? ReceivedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public string? Notes { get; set; }
+    public int TotalItems { get; set; }
+    public int PendingInspectionCount { get; set; }
+    public int RestockedCount { get; set; }
+    public int DiscardedCount { get; set; }
+    public int CancelledCount { get; set; }
+    public List<ReturnBatchItemDto> Items { get; set; } = new List<ReturnBatchItemDto>();
 }

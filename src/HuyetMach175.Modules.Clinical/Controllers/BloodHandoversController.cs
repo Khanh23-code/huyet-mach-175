@@ -68,6 +68,104 @@ public class BloodHandoversController : ControllerBase
         return CreatedAtAction(nameof(GetHandoverSessionById), new { sessionId = result.HandoverSessionId }, result);
     }
 
+    [HttpPost("batches/open")]
+    [HasPermission("BLOOD_REQUEST_APPROVE")]
+    [EndpointSummary("Mở lô bàn giao mới cho một phiếu yêu cầu (Bước 1 - BBNK chuẩn bị đóng gói)")]
+    [EndpointDescription(
+        "Kỹ thuật viên BBNK mở lô bàn giao (`PREPARING`) cho một `BloodRequest` và tự động tải toàn bộ các túi đang giữ chỗ (`RESERVED`) của phiếu đó (hoặc danh sách túi chỉ định) để bắt đầu quét từng túi vào lô.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_APPROVE** (vai trò BBNK).")]
+    [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> OpenHandoverBatch([FromBody] OpenHandoverBatchRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodHandoversService.OpenHandoverBatchAsync(request, userId, ipAddress);
+        return CreatedAtAction(nameof(GetHandoverSessionById), new { sessionId = result.HandoverSessionId }, result);
+    }
+
+    [HttpPost("sessions/{sessionId:guid}/scan-dispatch")]
+    [HasPermission("BLOOD_REQUEST_APPROVE")]
+    [EndpointSummary("Quét từng túi máu vào lô khi xuất kho (Bước 1 - BBNK)")]
+    [EndpointDescription(
+        "KTV BBNK bắn barcode từng túi (`bagCode`) khi đóng gói lô đang ở trạng thái `PREPARING`. Kiểm tra túi thuộc danh sách phân bổ của phiên, chưa hết hạn, không ở `LOCKED` và chưa bị quét trùng.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_APPROVE** (vai trò BBNK).")]
+    [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ScanBagForDispatch(Guid sessionId, [FromBody] ScanBagForDispatchRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodHandoversService.ScanBagForDispatchAsync(sessionId, request, userId, ipAddress);
+        return Ok(result);
+    }
+
+    [HttpPost("sessions/{sessionId:guid}/dispatch")]
+    [HasPermission("BLOOD_REQUEST_APPROVE")]
+    [EndpointSummary("Chốt xuất kho & khóa danh sách túi trong lô (Bước 2 - BBNK)")]
+    [EndpointDescription(
+        "Chốt xuất lô bàn giao từ `PREPARING` sang `DISPATCHED`, khóa danh sách túi trong lô, trả về `batchCode` (`LOT-HO-yyyyMMdd-XXXX`) để in/hiển thị barcode lô và gửi thông báo cho Lâm sàng.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_APPROVE** (vai trò BBNK).")]
+    [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DispatchHandoverBatch(Guid sessionId, [FromBody] DispatchHandoverBatchRequest? request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodHandoversService.DispatchHandoverBatchAsync(sessionId, request, userId, ipAddress);
+        return Ok(result);
+    }
+
+    [HttpGet("batches/{batchCode}")]
+    [HasPermission("BLOOD_REQUEST_VIEW")]
+    [EndpointSummary("Tra cứu lô bàn giao theo mã barcode lô (Bước 3 - CLIN)")]
+    [EndpointDescription(
+        "Điều dưỡng/Bác sĩ khoa lâm sàng quét 1 lần mã barcode lô (`batchCode`) để tải thông tin phiếu lĩnh, thông tin lô và toàn bộ danh sách túi bên trong.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_VIEW**.")]
+    [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetHandoverBatchByCode(string batchCode)
+    {
+        var userId = User.GetUserId();
+        var result = await _bloodHandoversService.GetHandoverBatchByCodeAsync(batchCode, userId);
+        return Ok(result);
+    }
+
+    [HttpPost("batches/{batchCode}/receive")]
+    [HasPermission("BLOOD_REQUEST_EDIT")]
+    [EndpointSummary("Xác nhận tiếp nhận cả lô bàn giao bằng 1 lần quét mã lô (Bước 3 - CLIN)")]
+    [EndpointDescription(
+        "Điều dưỡng khoa lâm sàng đối chiếu số lượng vật lý khớp với màn hình và xác nhận nhận cả lô `DISPATCHED` -> `RECEIVED`. Đồng loạt chuyển toàn bộ túi máu trong lô sang `ISSUED`, giải phóng vị trí tủ, hoàn tất phân bổ và ghi `BloodBagStatusLog` cho từng túi.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_EDIT** (vai trò CLIN).")]
+    [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmReceiveHandoverBatch(string batchCode, [FromBody] ConfirmReceiveHandoverBatchRequest? request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodHandoversService.ConfirmReceiveHandoverBatchAsync(batchCode, request, userId, ipAddress);
+        return Ok(result);
+    }
+
     [HttpGet("sessions/pending")]
     [HasPermission("BLOOD_REQUEST_VIEW")]
     [EndpointSummary("Lấy danh sách phiên bàn giao đang chờ xác nhận tại quầy")]

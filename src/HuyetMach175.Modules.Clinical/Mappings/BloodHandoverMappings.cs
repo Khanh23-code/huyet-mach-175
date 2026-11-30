@@ -9,7 +9,7 @@ public static class BloodHandoverMappings
 {
     public static HandoverSessionDto ToDto(this BloodHandoverSession session, Guid currentUserId, DateTime nowUtc)
     {
-        var remainingSeconds = session.Status == HandoverSessionStatus.PENDING
+        var remainingSeconds = session.Status == HandoverSessionStatus.DISPATCHED
             ? Math.Max(0, (int)Math.Ceiling((session.ExpiresAt - nowUtc).TotalSeconds))
             : 0;
 
@@ -17,15 +17,20 @@ public static class BloodHandoverMappings
         {
             HandoverSessionId = session.HandoverSessionId,
             SessionCode = session.SessionCode,
+            BatchCode = session.SessionCode,
             Status = session.Status,
             CreatedAt = session.CreatedAt,
+            DispatchedAt = session.DispatchedAt,
             ExpiresAt = session.ExpiresAt,
             RemainingSeconds = remainingSeconds,
             ConfirmedAt = session.ConfirmedAt,
             CancelledAt = session.CancelledAt,
+            Notes = session.Notes,
             CancelReason = session.CancelReason,
             InitiatedById = session.InitiatedBy,
             InitiatedByName = session.InitiatedByUser?.FullName,
+            DispatchedById = session.DispatchedBy,
+            DispatchedByName = session.DispatchedByUser?.FullName,
             ConfirmedById = session.ConfirmedBy,
             ConfirmedByName = session.ConfirmedByUser?.FullName,
             CancelledById = session.CancelledBy,
@@ -44,6 +49,8 @@ public static class BloodHandoverMappings
                 : string.Empty,
             RequestStatus = session.Request?.Status ?? RequestStatus.PENDING,
             CurrentStep = session.Request != null ? BloodRequestMappings.ResolveCurrentStep(session.Request.Status) : 0,
+            TotalItemsCount = session.Items.Count,
+            ScannedItemsCount = session.Items.Count(i => i.IsScannedAtDispatch),
             Items = session.Items
                 .OrderBy(i => i.ItemId)
                 .Select(i => new HandoverSessionItemDto
@@ -62,7 +69,9 @@ public static class BloodHandoverMappings
                     BagStatus = i.Bag?.Status ?? BagStatus.RESERVED,
                     LocationName = i.Bag?.Location != null
                         ? $"{i.Bag.Location.RefrigeratorName} - {i.Bag.Location.ShelfNumber}"
-                        : null
+                        : null,
+                    IsScannedAtDispatch = i.IsScannedAtDispatch,
+                    ScannedAt = i.ScannedAt
                 })
                 .ToList()
         };
