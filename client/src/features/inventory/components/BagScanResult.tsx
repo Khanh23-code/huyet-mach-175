@@ -1,19 +1,23 @@
 import { useMemo, useState } from 'react'
 import { Alert, App, Button, Input, Select } from 'antd'
-import { CheckCircleFilled, ClockCircleOutlined } from '@ant-design/icons'
+import { CheckCircleFilled, ClockCircleOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { useStorageLocations } from '../hooks'
 import { useTransitionBag } from '../stockHooks'
 import { addOffline } from '../offlineQueue'
+import { locationOptions, storageHint } from '../format'
 import {
-    AUTO_STATUSES, COMING_SOON_STATUSES, MANUAL_STATUSES, allowedManualTargets, fmtDateTimeSec, statusMeta, storageZoneMeta,
+    AUTO_STATUSES, COMING_SOON_STATUSES, MANUAL_STATUSES, allowedManualTargets, fmtDateTimeSec,
+    getRequiredZoneForBagStatus, isBagMisplacedZone, statusMeta, storageZoneMeta,
 } from '../stockFormat'
 import { isNetworkError } from '@/shared/utils/network'
 import { SectionCard } from '@/shared/components'
-import type { BagScan, BagStatus } from '../stockTypes'
+import type { ComponentCode } from '../types'
+import type { BagScan, BagStatus, RelocatableBag } from '../stockTypes'
 import { BagStatusTag, BloodGroupTag } from './StockBadges'
+import RelocateBagModal from './RelocateBagModal'
 
 interface Props {
     bag: BagScan
@@ -36,6 +40,12 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
     const [target, setTarget] = useState<BagStatus | undefined>(next && targets.includes(next) ? next : targets[0])
     const [locationId, setLocationId] = useState<string>()
     const [notes, setNotes] = useState('')
+    const [relocating, setRelocating] = useState<RelocatableBag | null>(null)
+
+    const currentZone = bag.locationZone ?? bag.storageLocation?.zone ?? null
+    const misplaced = isBagMisplacedZone(bag)
+    const targetRequiredZone = target ? getRequiredZoneForBagStatus(target) : null
+    const componentCode = (bag.componentTypeCode as ComponentCode) || 'WB'
 
     const options = [
         ...MANUAL_STATUSES.map((s) => ({ value: s, label: statusMeta(s).label, disabled: !targets.includes(s) })),
@@ -43,19 +53,35 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             value: s, label: `${statusMeta(s).label} (${CLINICAL_MANAGED})`, disabled: true,
         })),
     ]
-    const locOptions = (locs?.items ?? [])
-        .filter((l) => l.isActive && !l.isFull && l.zone !== 'DISPOSAL_HOLD')
-        .map((l) => ({
-            value: l.locationId,
-            label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${storageZoneMeta(l.zone).shortLabel})`,
-        }))
+
+    const locOptions = useMemo(() => {
+        if (!targetRequiredZone) return []
+        return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone)
+    }, [locs, componentCode, targetRequiredZone])
+
     const needsLocation = target === 'READY_TESTING' || target === 'AVAILABLE'
+    const locationRequired = Boolean(needsLocation && targetRequiredZone && currentZone !== targetRequiredZone)
     const isIssued = bag.currentStatus === 'ISSUED'
     // Túi đã tiêu hủy, đã truyền, đã xuất kho (ISSUED) hoặc hết hạn không cập nhật thủ công tại màn quét kho.
     const terminal = bag.isDiscarded || bag.currentStatus === 'TRANSFUSED' || bag.isExpired || isIssued
+    const canRelocateCurrent = !bag.isDiscarded && !isIssued && bag.currentStatus !== 'TRANSFUSED' && bag.currentStatus !== 'PROCESSED'
+
+    const openRelocate = () => {
+        setRelocating({
+            bagId: bag.bagId,
+            barcode: bag.barcode,
+            bloodGroup: bag.bloodGroup,
+            componentTypeCode: bag.componentTypeCode,
+            storageLocationId: bag.storageLocation?.locationId ?? null,
+            storageLocationName: bag.storageLocation?.locationName ?? null,
+            status: bag.currentStatus,
+            locationZone: currentZone,
+            requiresZoneRelocation: misplaced,
+        })
+    }
 
     const submit = async () => {
-        if (!target) return
+        if (!target || (locationRequired && !locationId)) return
         const body = {
             barcode: bag.barcode,
             targetStatus: target,
@@ -100,13 +126,48 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             </div>
 
             <dl className="inv-parent" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                <div><dt>Vị trí lưu trữ</dt><dd>{bag.storageLocation?.locationName ?? '—'}</dd></div>
+                <div>
+                    <dt>Vị trí lưu trữ</dt>
+                    <dd>
+                        {bag.storageLocation?.locationName ?? '—'}
+                        {currentZone ? ` (${storageZoneMeta(currentZone).label})` : ''}
+                    </dd>
+                </div>
                 <div><dt>Thu thập</dt><dd>{fmtDateTimeSec(bag.collectedAt)}</dd></div>
                 <div><dt>Hết hạn</dt><dd style={bag.isExpired ? { color: 'var(--c-danger)' } : undefined}>{fmtDateTimeSec(bag.expiredAt)}</dd></div>
             </dl>
 
+            {misplaced && (
+                <Alert
+                    type="error"
+                    showIcon
+                    icon={<WarningOutlined />}
+                    title={
+                        bag.currentStatus === 'LOCKED'
+                            ? 'Cảnh báo: Túi đã khóa (LOCKED) nhưng chưa chuyển sang tủ Cách ly chờ hủy (Biohazard)'
+                            : 'Cảnh báo: Túi máu đang nằm lệch phân vùng lưu trữ'
+                    }
+                    description={
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}>
+                            <span>
+                                Vị trí hiện tại thuộc phân vùng <b>{storageZoneMeta(currentZone).label}</b>, không khớp trạng thái{' '}
+                                <b>{bag.currentStatusLabel}</b>. Vui lòng chuyển vật lý sang{' '}
+                                <b>{storageZoneMeta(getRequiredZoneForBagStatus(bag.currentStatus)).label}</b>.
+                            </span>
+                            {canRelocateCurrent && (
+                                <Can do={PERMISSIONS.INVENTORY_EDIT}>
+                                    <Button size="small" danger icon={<SwapOutlined />} onClick={openRelocate}>
+                                        Chuyển tủ ngay
+                                    </Button>
+                                </Can>
+                            )}
+                        </div>
+                    }
+                />
+            )}
+
             {bag.isDiscarded && <Alert type="error" showIcon title="Túi máu đã bị tiêu hủy, không thể cập nhật trạng thái." />}
-            {bag.isLocked && !bag.isDiscarded && <Alert type="warning" showIcon title="Túi máu đang bị tạm khóa." />}
+            {bag.isLocked && !bag.isDiscarded && !misplaced && <Alert type="warning" showIcon title="Túi máu đang bị tạm khóa." />}
             {isIssued && !bag.isDiscarded && !bag.isExpired && (
                 <Alert
                     type="info"
@@ -149,14 +210,33 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                         <div className="scan-form">
                             <div className="stk-field">
                                 <label>Chuyển sang trạng thái</label>
-                                <Select value={target} onChange={setTarget} options={options} style={{ width: '100%' }} />
+                                <Select
+                                    value={target}
+                                    onChange={(v) => { setTarget(v); setLocationId(undefined) }}
+                                    options={options}
+                                    style={{ width: '100%' }}
+                                />
                             </div>
-                            {needsLocation && (
+                            {needsLocation && targetRequiredZone && (
                                 <div className="stk-field">
-                                    <label>Vị trí lưu trữ (tùy chọn)</label>
+                                    <label>
+                                        Vị trí lưu trữ ({storageZoneMeta(targetRequiredZone).label}){' '}
+                                        {locationRequired ? <span className="stk-req">*</span> : '(tùy chọn)'}
+                                    </label>
                                     <Select
-                                        allowClear showSearch optionFilterProp="label" placeholder="Giữ nguyên vị trí hiện tại"
-                                        options={locOptions} value={locationId} onChange={setLocationId} style={{ width: '100%' }}
+                                        allowClear={!locationRequired}
+                                        showSearch
+                                        optionFilterProp="label"
+                                        placeholder={
+                                            locationRequired
+                                                ? `Bắt buộc chọn tủ ${storageZoneMeta(targetRequiredZone).shortLabel} (${storageHint(componentCode)})`
+                                                : 'Giữ nguyên vị trí hiện tại'
+                                        }
+                                        options={locOptions}
+                                        value={locationId}
+                                        onChange={setLocationId}
+                                        notFoundContent={`Không có tủ ${storageZoneMeta(targetRequiredZone).shortLabel} phù hợp đang trống`}
+                                        style={{ width: '100%' }}
                                     />
                                 </div>
                             )}
@@ -164,13 +244,25 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                                 <label>Ghi chú</label>
                                 <Input maxLength={255} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Không bắt buộc" />
                             </div>
-                            <Button type="primary" size="large" loading={transition.isPending} disabled={!target} onClick={submit}>
+                            <Button
+                                type="primary"
+                                size="large"
+                                loading={transition.isPending}
+                                disabled={!target || (locationRequired && !locationId)}
+                                onClick={submit}
+                            >
                                 Cập nhật trạng thái
                             </Button>
                         </div>
                     )
                 )}
             </Can>
+
+            <RelocateBagModal
+                bag={relocating}
+                onClose={() => setRelocating(null)}
+                onRelocated={() => onChanged(bag.barcode)}
+            />
         </SectionCard>
     )
 }

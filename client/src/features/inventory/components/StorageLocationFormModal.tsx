@@ -64,6 +64,8 @@ export default function StorageLocationFormModal({ open, location, onClose }: Pr
         }
     }
 
+    const hasBags = Boolean(location && location.currentBagsCount > 0)
+
     return (
         <Modal
             open={open}
@@ -123,10 +125,15 @@ export default function StorageLocationFormModal({ open, location, onClose }: Pr
                                 value={field.value}
                                 onChange={field.onChange}
                                 options={STORAGE_ZONE_OPTIONS}
+                                disabled={hasBags || pending}
                                 status={errors.zone ? 'error' : ''}
                                 style={{ width: '100%' }}
                             />
-                            <div className="stk-hint">{STORAGE_ZONE_META[field.value]?.hint}</div>
+                            <div className="stk-hint">
+                                {hasBags
+                                    ? `Ngăn tủ đang chứa ${location?.currentBagsCount} túi máu. Phải điều chuyển hết túi máu ra trước khi đổi phân vùng tủ.`
+                                    : STORAGE_ZONE_META[field.value]?.hint}
+                            </div>
                         </>
                     )} />
                     {errors.zone && <div className="stk-err">{errors.zone.message}</div>}

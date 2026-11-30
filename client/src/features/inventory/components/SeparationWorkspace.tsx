@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, InputNumber, Popconfirm, Select, Space, message } from 'antd'
+import { Alert, Button, Checkbox, Input, InputNumber, Popconfirm, Segmented, Select, Space, message } from 'antd'
 import { CheckCircleOutlined, PrinterOutlined } from '@ant-design/icons'
 import { parseApiError } from '@/services/apiError'
 import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import { useComponentTypes, useSeparate, useStorageLocations } from '../hooks'
+import { useTransitionBag } from '../stockHooks'
 import {
     CHILD_CODES,
     COMPONENT_LABEL,
@@ -17,12 +18,15 @@ import BagLabel from './BagLabel'
 import LabelsPrintModal from './LabelsPrintModal'
 import BagOriginPanel from './BagOriginPanel'
 import type { ChildCode, ProcessingQueueItem, SeparateResponse } from '../types'
+import type { TransitionResponse } from '../stockTypes'
 
 interface Row {
     enabled: boolean
     volume: number | null
     locationId: string | null
 }
+
+type WorkspaceMode = 'SEPARATE' | 'RELEASE_WB'
 
 const INITIAL: Record<ChildCode, Row> = {
     PRBC: { enabled: true, volume: null, locationId: null },
@@ -37,15 +41,21 @@ interface Props {
 }
 
 export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) {
+    const [mode, setMode] = useState<WorkspaceMode>('SEPARATE')
     const [rows, setRows] = useState(INITIAL)
+    const [wbLocationId, setWbLocationId] = useState<string | null>(null)
+    const [wbNotes, setWbNotes] = useState('')
     const [result, setResult] = useState<SeparateResponse | null>(null)
+    const [wbReleased, setWbReleased] = useState<TransitionResponse | null>(null)
     const [printOpen, setPrintOpen] = useState(false)
 
     const separate = useSeparate()
+    const transitionBag = useTransitionBag()
     const { data: locData } = useStorageLocations()
     const { data: types } = useComponentTypes()
 
-    const locations = locData?.items ?? []
+    const locations = useMemo(() => locData?.items ?? [], [locData])
+    const wbReleasedOptions = useMemo(() => locationOptions(locations, 'WB', 'RELEASED'), [locations])
     const lifeDays = useMemo(
         () => Object.fromEntries((types ?? []).map((t) => [t.typeCode, t.lifeDays])) as Record<string, number>,
         [types],
@@ -68,6 +78,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
 
     const canSubmit =
         canEdit && !parent.isExpired && enabled.length > 0 && !incomplete && !overVolume && expiredCodes.length === 0
+    const canReleaseWb = canEdit && !parent.isExpired && Boolean(wbLocationId)
 
     const submit = async () => {
         try {
@@ -84,6 +95,52 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
         } catch (e) {
             message.error(parseApiError(e).message)
         }
+    }
+
+    const submitWbRelease = async () => {
+        if (!wbLocationId) return
+        try {
+            const r = await transitionBag.mutateAsync({
+                barcode: parent.barcode,
+                targetStatus: 'AVAILABLE',
+                storageLocationId: wbLocationId,
+                notes: wbNotes.trim() || 'Phát hành máu toàn phần nguyên bản sang kho an toàn',
+            })
+            setWbReleased(r)
+            message.success(r.message || 'Đã phát hành máu toàn phần sang Kho an toàn')
+        } catch (e) {
+            message.error(parseApiError(e).message)
+        }
+    }
+
+    if (wbReleased) {
+        const wbLabel: LabelData = {
+            barcode: parent.barcode,
+            bloodGroup: parent.bloodGroup,
+            volumeMl: parent.volumeMl,
+            collectedAt: parent.collectedAt,
+            expiredAt: parent.expiredAt,
+            componentName: parent.componentTypeName,
+        }
+        return (
+            <SectionCard
+                title={<><CheckCircleOutlined style={{ color: 'var(--c-primary)' }} /> Phát hành máu toàn phần hoàn tất</>}
+                subtitle={`Túi ${parent.barcode} đã chuyển sang ${wbReleased.currentStatusLabel} tại ${wbReleased.storageLocation?.locationName ?? 'Kho an toàn'}.`}
+                bodyClassName="inv-result"
+            >
+                <Alert type="success" showIcon title={wbReleased.message} />
+                <div className="inv-label-list">
+                    <BagLabel bag={wbLabel} />
+                </div>
+                <div className="inv-actions">
+                    <Button type="primary" icon={<PrinterOutlined />} onClick={() => setPrintOpen(true)}>
+                        In tem túi máu
+                    </Button>
+                    <Button onClick={onDone}>Xử lý túi khác</Button>
+                </div>
+                <LabelsPrintModal open={printOpen} labels={[wbLabel]} onClose={() => setPrintOpen(false)} />
+            </SectionCard>
+        )
     }
 
     if (result) {
@@ -121,8 +178,18 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
 
     return (
         <SectionCard
-            title={`Điều chế túi ${parent.barcode}`}
-            subtitle="Chọn các chế phẩm cần tạo. Mã túi con tự sinh theo quy ước mã túi mẹ + mã chế phẩm."
+            title={`Xử lý sau xét nghiệm — Túi ${parent.barcode}`}
+            subtitle="Chọn điều chế thành chế phẩm con hoặc phát hành trực tiếp máu toàn phần (WB) sang Kho an toàn."
+            extra={
+                <Segmented
+                    value={mode}
+                    onChange={(v) => setMode(v as WorkspaceMode)}
+                    options={[
+                        { value: 'SEPARATE', label: 'Điều chế chế phẩm' },
+                        { value: 'RELEASE_WB', label: 'Phát hành WB nguyên bản' },
+                    ]}
+                />
+            }
         >
             <BagOriginPanel
                 source={parent.source}
@@ -144,87 +211,154 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
                     </dd>
                 </div>
                 <div><dt>Thể tích</dt><dd>{parent.volumeMl} ml</dd></div>
-                <div><dt>Vị trí</dt><dd>{parent.storageLocationName ?? '—'}</dd></div>
+                <div><dt>Vị trí hiện tại (Biệt trữ)</dt><dd>{parent.storageLocationName ?? '—'}</dd></div>
             </dl>
 
-            <div style={{ marginTop: 16 }}>
-                {CHILD_CODES.map((code) => {
-                    const row = rows[code]
-                    const expiry = expiryOf(code)
-                    const expired = expiry !== null && new Date(expiry).getTime() <= Date.now()
-                    const opts = locationOptions(locations, code)
-                    const disabled = !canEdit || parent.isExpired
+            {mode === 'SEPARATE' ? (
+                <>
+                    <Alert
+                        style={{ marginTop: 12 }}
+                        type="info"
+                        showIcon
+                        title="Chỉ hiển thị tủ phân khu Sẵn sàng cấp phát (Kho an toàn) phù hợp nhiệt độ từng chế phẩm."
+                    />
 
-                    return (
-                        <div key={code} className={`inv-comp${row.enabled ? '' : ' is-off'}`}>
-                            <Checkbox
-                                checked={row.enabled}
-                                disabled={disabled}
-                                onChange={(e) => patch(code, { enabled: e.target.checked })}
-                            >
-                                <b>{code}</b> - {COMPONENT_LABEL[code]}
-                            </Checkbox>
-                            <InputNumber
-                                min={1}
-                                max={parent.volumeMl}
-                                placeholder="Thể tích (ml)"
-                                disabled={!row.enabled || disabled}
-                                value={row.volume}
-                                onChange={(v) => patch(code, { volume: v === null ? null : Number(v) })}
-                                style={{ width: '100%' }}
-                            />
-                            <Select
-                                placeholder={`Tủ phù hợp (${storageHint(code)})`}
-                                disabled={!row.enabled || disabled}
-                                value={row.locationId}
-                                options={opts}
-                                notFoundContent="Không có tủ phù hợp đang trống"
-                                onChange={(v) => patch(code, { locationId: v })}
-                            />
-                            {row.enabled && (
-                                <div className={`inv-comp__preview${expired ? ' is-bad' : ''}`}>
-                                    Mã túi: <span className="inv-mono">{childBarcode(parent.barcode, code)}</span>
-                                    {expiry && (
-                                        <>
-                                            {' - '}Hạn dùng: {new Date(expiry).toLocaleString('vi-VN')}
-                                            {expired && ' (đã quá hạn, không thể tạo)'}
-                                        </>
+                    <div style={{ marginTop: 16 }}>
+                        {CHILD_CODES.map((code) => {
+                            const row = rows[code]
+                            const expiry = expiryOf(code)
+                            const expired = expiry !== null && new Date(expiry).getTime() <= Date.now()
+                            const opts = locationOptions(locations, code, 'RELEASED')
+                            const disabled = !canEdit || parent.isExpired
+
+                            return (
+                                <div key={code} className={`inv-comp${row.enabled ? '' : ' is-off'}`}>
+                                    <Checkbox
+                                        checked={row.enabled}
+                                        disabled={disabled}
+                                        onChange={(e) => patch(code, { enabled: e.target.checked })}
+                                    >
+                                        <b>{code}</b> - {COMPONENT_LABEL[code]}
+                                    </Checkbox>
+                                    <InputNumber
+                                        min={1}
+                                        max={parent.volumeMl}
+                                        placeholder="Thể tích (ml)"
+                                        disabled={!row.enabled || disabled}
+                                        value={row.volume}
+                                        onChange={(v) => patch(code, { volume: v === null ? null : Number(v) })}
+                                        style={{ width: '100%' }}
+                                    />
+                                    <Select
+                                        placeholder={`Tủ Kho an toàn (${storageHint(code)})`}
+                                        disabled={!row.enabled || disabled}
+                                        value={row.locationId}
+                                        options={opts}
+                                        notFoundContent="Không có tủ Kho an toàn phù hợp đang trống"
+                                        onChange={(v) => patch(code, { locationId: v })}
+                                    />
+                                    {row.enabled && (
+                                        <div className={`inv-comp__preview${expired ? ' is-bad' : ''}`}>
+                                            Mã túi: <span className="inv-mono">{childBarcode(parent.barcode, code)}</span>
+                                            {expiry && (
+                                                <>
+                                                    {' - '}Hạn dùng: {new Date(expiry).toLocaleString('vi-VN')}
+                                                    {expired && ' (đã quá hạn, không thể tạo)'}
+                                                </>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
-                            )}
-                        </div>
-                    )
-                })}
-            </div>
+                            )
+                        })}
+                    </div>
 
-            <div className="inv-total">
-                <span>Tổng thể tích chế phẩm</span>
-                <b style={{ color: overVolume ? 'var(--c-danger)' : undefined }}>
-                    {total} / {parent.volumeMl} ml
-                </b>
-            </div>
+                    <div className="inv-total">
+                        <span>Tổng thể tích chế phẩm</span>
+                        <b style={{ color: overVolume ? 'var(--c-danger)' : undefined }}>
+                            {total} / {parent.volumeMl} ml
+                        </b>
+                    </div>
 
-            {overVolume && (
-                <Alert style={{ marginTop: 12 }} type="error" showIcon title="Tổng thể tích các chế phẩm vượt thể tích túi gốc." />
+                    {overVolume && (
+                        <Alert style={{ marginTop: 12 }} type="error" showIcon title="Tổng thể tích các chế phẩm vượt thể tích túi gốc." />
+                    )}
+                    {!canEdit && (
+                        <Alert style={{ marginTop: 12 }} type="warning" showIcon title="Bạn chỉ có quyền xem hàng chờ điều chế." />
+                    )}
+
+                    <div className="inv-actions" style={{ marginTop: 16 }}>
+                        <Popconfirm
+                            title="Xác nhận điều chế?"
+                            description="Túi gốc sẽ chuyển sang PROCESSED và không thể hoàn tác."
+                            okText="Xác nhận"
+                            cancelText="Hủy"
+                            disabled={!canSubmit}
+                            onConfirm={submit}
+                        >
+                            <Button type="primary" size="large" disabled={!canSubmit} loading={separate.isPending}>
+                                Xác nhận điều chế &amp; sinh mã
+                            </Button>
+                        </Popconfirm>
+                    </div>
+                </>
+            ) : (
+                <div className="stk-form" style={{ marginTop: 16 }}>
+                    <Alert
+                        type="info"
+                        showIcon
+                        title="Phát hành máu toàn phần nguyên bản (không điều chế)"
+                        description={`Túi ${parent.barcode} sẽ chuyển từ Đạt xét nghiệm (TESTED_PASSED) sang Có sẵn (AVAILABLE). Bắt buộc chuyển vật lý sang tủ phân khu Sẵn sàng cấp phát (Kho an toàn) phù hợp nhiệt độ máu toàn phần (${storageHint('WB')}).`}
+                    />
+                    <div className="stk-field">
+                        <label>
+                            Tủ đích tại Kho an toàn <span className="stk-req">*</span>
+                        </label>
+                        <Select
+                            showSearch
+                            optionFilterProp="label"
+                            disabled={!canEdit || parent.isExpired || transitionBag.isPending}
+                            placeholder={`Chọn ngăn tủ Kho an toàn (${storageHint('WB')})`}
+                            value={wbLocationId}
+                            options={wbReleasedOptions}
+                            notFoundContent="Không có tủ Kho an toàn phù hợp máu toàn phần đang trống"
+                            onChange={(v) => setWbLocationId(v)}
+                        />
+                    </div>
+                    <div className="stk-field">
+                        <label>Ghi chú bàn giao kho an toàn</label>
+                        <Input
+                            maxLength={255}
+                            disabled={!canEdit || parent.isExpired || transitionBag.isPending}
+                            placeholder="Không bắt buộc"
+                            value={wbNotes}
+                            onChange={(e) => setWbNotes(e.target.value)}
+                        />
+                    </div>
+                    {!canEdit && (
+                        <Alert type="warning" showIcon title="Bạn chỉ có quyền xem hàng chờ điều chế." />
+                    )}
+                    <div className="inv-actions">
+                        <Popconfirm
+                            title="Xác nhận phát hành túi máu toàn phần?"
+                            description="Túi sẽ chuyển sang AVAILABLE và di chuyển sang tủ Kho an toàn đã chọn."
+                            okText="Phát hành"
+                            cancelText="Hủy"
+                            disabled={!canReleaseWb}
+                            onConfirm={submitWbRelease}
+                        >
+                            <Button
+                                type="primary"
+                                size="large"
+                                disabled={!canReleaseWb}
+                                loading={transitionBag.isPending}
+                            >
+                                Phát hành sang Kho an toàn
+                            </Button>
+                        </Popconfirm>
+                    </div>
+                </div>
             )}
-            {!canEdit && (
-                <Alert style={{ marginTop: 12 }} type="warning" showIcon title="Bạn chỉ có quyền xem hàng chờ điều chế." />
-            )}
-
-            <div className="inv-actions" style={{ marginTop: 16 }}>
-                <Popconfirm
-                    title="Xác nhận điều chế?"
-                    description="Túi gốc sẽ chuyển sang PROCESSED và không thể hoàn tác."
-                    okText="Xác nhận"
-                    cancelText="Hủy"
-                    disabled={!canSubmit}
-                    onConfirm={submit}
-                >
-                    <Button type="primary" size="large" disabled={!canSubmit} loading={separate.isPending}>
-                        Xác nhận điều chế &amp; sinh mã
-                    </Button>
-                </Popconfirm>
-            </div>
         </SectionCard>
     )
 }

@@ -8,22 +8,22 @@ export const STORAGE_ZONE_META: Record<
     { label: string; shortLabel: string; tone: StatusPillTone; hint: string }
 > = {
     QUARANTINE: {
-        label: 'Khu cách ly',
-        shortLabel: 'Cách ly',
+        label: 'Biệt trữ chờ xét nghiệm',
+        shortLabel: 'Biệt trữ',
         tone: 'warning',
-        hint: 'Lưu túi chờ xét nghiệm, khóa tạm thời hoặc kiểm tra lại',
+        hint: 'Chỉ lưu túi máu chờ xét nghiệm hoặc đã đạt xét nghiệm chờ điều chế/phát hành (NEWLY_COLLECTED, READY_TESTING, TESTED_PASSED)',
     },
     RELEASED: {
-        label: 'Kho sạch (Cấp phát)',
-        shortLabel: 'Kho sạch',
+        label: 'Sẵn sàng cấp phát (Kho an toàn)',
+        shortLabel: 'Kho an toàn',
         tone: 'success',
-        hint: 'Lưu túi đạt chuẩn, sẵn sàng cấp phát lâm sàng',
+        hint: 'Chỉ lưu túi máu đạt chuẩn, sẵn sàng cấp phát hoặc giữ chỗ (AVAILABLE, RESERVED)',
     },
     DISPOSAL_HOLD: {
-        label: 'Khu chờ tiêu hủy',
+        label: 'Cách ly chờ hủy (Biohazard)',
         shortLabel: 'Chờ hủy',
         tone: 'danger',
-        hint: 'Chỉ lưu túi tạm khóa / không đạt tái nhập chờ hủy',
+        hint: 'Chỉ lưu túi máu đã khóa (LOCKED) đang chờ lập biên bản tiêu hủy',
     },
 }
 
@@ -39,6 +39,39 @@ export const STORAGE_ZONE_OPTIONS = (Object.keys(STORAGE_ZONE_META) as StorageZo
     value: z,
     label: STORAGE_ZONE_META[z].label,
 }))
+
+export const getRequiredZoneForBagStatus = (status?: string | null): StorageZone | null => {
+    switch (status) {
+        case 'NEWLY_COLLECTED':
+        case 'READY_TESTING':
+        case 'TESTED_PASSED':
+            return 'QUARANTINE'
+        case 'AVAILABLE':
+        case 'RESERVED':
+            return 'RELEASED'
+        case 'LOCKED':
+            return 'DISPOSAL_HOLD'
+        default:
+            return null
+    }
+}
+
+export const isBagMisplacedZone = (bag: {
+    status?: string | null
+    currentStatus?: string | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
+    storageLocation?: { zone?: StorageZone | null } | null
+}): boolean => {
+    if (bag.requiresZoneRelocation !== undefined) {
+        return bag.requiresZoneRelocation
+    }
+    const status = bag.status ?? bag.currentStatus
+    const zone = bag.locationZone ?? bag.storageLocation?.zone
+    if (!status || !zone) return false
+    const required = getRequiredZoneForBagStatus(status)
+    return required !== null && zone !== required
+}
 
 export const COMPATIBILITY_RULE_META: Record<
     CompatibilityRuleType,

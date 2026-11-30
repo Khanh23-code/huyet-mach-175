@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { App, Button, Input, Select, Skeleton, Table } from 'antd'
+import { Alert, App, Button, Input, Select, Skeleton, Space, Table, Tag } from 'antd'
 import {
     BellOutlined, DownloadOutlined, ExclamationOutlined, HourglassOutlined, ReloadOutlined, SearchOutlined,
+    SwapOutlined, WarningOutlined,
 } from '@ant-design/icons'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
@@ -11,8 +12,9 @@ import { parseApiError } from '@/services/apiError'
 import { BloodGroupTag, PageContainer, PageHeader, SectionCard, StatusPill, type StatusPillTone } from '@/shared/components'
 import { COMPONENT_LABEL } from '../format'
 import { useExpiringSoon, useTransitionBag } from '../stockHooks'
-import { fmtRemaining } from '../stockFormat'
-import type { ExpiringSoonBag } from '../stockTypes'
+import { fmtRemaining, isBagMisplacedZone, storageZoneMeta } from '../stockFormat'
+import type { ExpiringSoonBag, RelocatableBag } from '../stockTypes'
+import RelocateBagModal from '../components/RelocateBagModal'
 import './InventoryPages.css'
 import './Disposal.css'
 import './Stock.css'
@@ -37,6 +39,7 @@ export default function ExpiryAlertsPage() {
     const [component, setComponent] = useState<string | undefined>()
     const [keyword, setKeyword] = useState('')
     const [page, setPage] = useState(1)
+    const [moving, setMoving] = useState<RelocatableBag | null>(null)
 
     const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useExpiringSoon(
         { daysThreshold: days, pageNumber: 1, pageSize: FETCH_SIZE },
@@ -54,6 +57,7 @@ export default function ExpiryAlertsPage() {
 
     const under24 = all.filter((r) => r.hoursRemaining < 24).length
     const d1to3 = all.filter((r) => r.hoursRemaining >= 24 && r.hoursRemaining <= 72).length
+    const misplacedCount = rows.filter((r) => isBagMisplacedZone(r)).length
 
     const canDispose = (r: ExpiringSoonBag) =>
         can(PERMISSIONS.DISPOSAL_EDIT) && (r.status === 'LOCKED' || can(PERMISSIONS.INVENTORY_EDIT))
@@ -82,10 +86,18 @@ export default function ExpiryAlertsPage() {
 
     /** Xuất CSV (BOM để Excel đọc đúng tiếng Việt). */
     const exportCsv = () => {
-        const head = ['Mã túi máu', 'Nhóm máu', 'Loại chế phẩm', 'Hạn sử dụng', 'Thời gian còn lại', 'Vị trí']
+        const head = ['Mã túi máu', 'Nhóm máu', 'Loại chế phẩm', 'Hạn sử dụng', 'Thời gian còn lại', 'Vị trí', 'Phân vùng']
         const esc = (v: string) => `"${v.replace(/"/g, '""')}"`
         const lines = rows.map((r) =>
-            [r.barcode, r.bloodGroup, r.componentTypeName, dayjs(r.expiredAt).format('DD/MM/YYYY HH:mm'), fmtRemaining(r.hoursRemaining), r.storageLocationName ?? '']
+            [
+                r.barcode,
+                r.bloodGroup,
+                r.componentTypeName,
+                dayjs(r.expiredAt).format('DD/MM/YYYY HH:mm'),
+                fmtRemaining(r.hoursRemaining),
+                r.storageLocationName ?? '',
+                r.locationZone ? storageZoneMeta(r.locationZone).label : '',
+            ]
                 .map(esc).join(','),
         )
         const blob = new Blob(['\uFEFF' + [head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
@@ -134,6 +146,17 @@ export default function ExpiryAlertsPage() {
                 </div>
             </div>
 
+            {misplacedCount > 0 && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    icon={<WarningOutlined />}
+                    style={{ marginBottom: 16 }}
+                    title={`Có ${misplacedCount} túi đã khóa (LOCKED) nhưng chưa chuyển sang tủ Cách ly chờ hủy (Biohazard)`}
+                    description="Vui lòng bấm 'Chuyển tủ Chờ hủy' để điều chuyển vật lý khỏi tủ Biệt trữ hoặc Kho an toàn."
+                />
+            )}
+
             <SectionCard
                 title="Danh sách cần xử lý"
                 subtitle={`${two(rows.length)} túi máu đang cận hạn sử dụng`}
@@ -158,7 +181,7 @@ export default function ExpiryAlertsPage() {
                         rowKey="bagId"
                         loading={isFetching && !isLoading}
                         dataSource={rows}
-                        scroll={{ x: 1000 }}
+                        scroll={{ x: 1180 }}
                         locale={{ emptyText: `Không có túi máu nào hết hạn trong ${days} ngày tới` }}
                         rowClassName={(r) => (r.hoursRemaining < 24 ? 'exp-row-urgent' : '')}
                         pagination={{ current: page, pageSize: PAGE_SIZE, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }}
@@ -170,17 +193,46 @@ export default function ExpiryAlertsPage() {
                             { title: 'NHÓM MÁU', dataIndex: 'bloodGroup', width: 120, render: (v: string) => <BloodGroupTag value={v} /> },
                             { title: 'LOẠI CHẾ PHẨM', dataIndex: 'componentTypeName' },
                             {
-                                title: 'HẠN SỬ DỤNG', dataIndex: 'expiredAt', width: 190,
+                                title: 'VỊ TRÍ', dataIndex: 'storageLocationName', width: 210,
+                                render: (v: string | null | undefined, r) => (
+                                    <Space direction="vertical" size={2}>
+                                        <span>{v || '—'}</span>
+                                        {r.locationZone && (
+                                            <Space size={4} wrap>
+                                                <StatusPill tone={storageZoneMeta(r.locationZone).tone} dot={false}>
+                                                    {storageZoneMeta(r.locationZone).shortLabel}
+                                                </StatusPill>
+                                                {isBagMisplacedZone(r) && (
+                                                    <Tag color="error" icon={<WarningOutlined />}>
+                                                        {r.status === 'LOCKED' ? 'Chưa chuyển chờ hủy' : 'Lệch phân vùng'}
+                                                    </Tag>
+                                                )}
+                                            </Space>
+                                        )}
+                                    </Space>
+                                ),
+                            },
+                            {
+                                title: 'HẠN SỬ DỤNG', dataIndex: 'expiredAt', width: 180,
                                 render: (v: string) => dayjs(v).format('DD/MM/YYYY - HH:mm'),
                             },
                             {
-                                title: 'THỜI GIAN CÒN LẠI', dataIndex: 'hoursRemaining', width: 190,
+                                title: 'THỜI GIAN CÒN LẠI', dataIndex: 'hoursRemaining', width: 170,
                                 render: (h: number) => <StatusPill tone={expiryTone(h)}>{fmtRemaining(h)}</StatusPill>,
                             },
                             {
-                                title: 'THAO TÁC', width: 300,
+                                title: 'THAO TÁC', width: 340,
                                 render: (_: unknown, r) => (
-                                    <div className="inv-actions" style={{ flexWrap: 'nowrap' }}>
+                                    <div className="inv-actions" style={{ flexWrap: 'wrap' }}>
+                                        {isBagMisplacedZone(r) && can(PERMISSIONS.INVENTORY_EDIT) && (
+                                            <Button
+                                                danger
+                                                icon={<SwapOutlined />}
+                                                onClick={() => setMoving(r)}
+                                            >
+                                                Chuyển tủ Chờ hủy
+                                            </Button>
+                                        )}
                                         <Button
                                             color="primary"
                                             variant="filled"
@@ -209,6 +261,7 @@ export default function ExpiryAlertsPage() {
                     </span>
                 </div>
             </SectionCard>
+            <RelocateBagModal bag={moving} onClose={() => setMoving(null)} />
         </PageContainer>
     )
 }

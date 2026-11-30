@@ -3,37 +3,48 @@ import { Alert, App, Button, Input, Modal, Select } from 'antd'
 import { parseApiError } from '@/services/apiError'
 import { useStorageLocations } from '../hooks'
 import { useRelocateBag } from '../stockHooks'
-import { isLocationSuitable } from '../format'
-import { storageZoneMeta } from '../stockFormat'
+import { isLocationSuitable, storageHint } from '../format'
+import { getRequiredZoneForBagStatus, isBagMisplacedZone, statusMeta, storageZoneMeta } from '../stockFormat'
 import type { ComponentCode } from '../types'
 import type { RelocatableBag } from '../stockTypes'
-import { BloodGroupTag } from './StockBadges'
+import { BagStatusTag, BloodGroupTag } from './StockBadges'
 
 interface Props {
     bag: RelocatableBag | null
     onClose: () => void
+    onRelocated?: () => void
 }
 
-export default function RelocateBagModal({ bag, onClose }: Props) {
+export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
     const { message } = App.useApp()
     const { data, isLoading } = useStorageLocations()
     const relocate = useRelocateBag()
     const [target, setTarget] = useState<string>()
     const [note, setNote] = useState('')
 
+    const requiredZone = bag ? getRequiredZoneForBagStatus(bag.status) : null
+    const requiredZoneInfo = requiredZone ? storageZoneMeta(requiredZone) : null
+    const isMisplaced = bag ? isBagMisplacedZone(bag) : false
+
     const options = useMemo(
         () =>
             (data?.items ?? [])
-                .filter((l) => l.isActive && !l.isFull && l.locationId !== bag?.storageLocationId)
+                .filter((l) => {
+                    if (!l.isActive || l.isFull || l.locationId === bag?.storageLocationId) return false
+                    if (requiredZone && l.zone !== requiredZone) return false
+                    if (requiredZone !== 'DISPOSAL_HOLD') {
+                        return isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature)
+                    }
+                    return true
+                })
                 .map((l) => {
-                    const ok = isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature)
                     const zoneShort = storageZoneMeta(l.zone).shortLabel
                     return {
                         value: l.locationId,
-                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${zoneShort})${ok === false ? ' - nhiệt độ không phù hợp' : ''}`,
+                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${zoneShort})`,
                     }
                 }),
-        [data, bag],
+        [data, bag, requiredZone],
     )
 
     const close = () => {
@@ -50,11 +61,15 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                 body: { newStorageLocationId: target, note: note.trim() || undefined },
             })
             message.success(r.message || 'Đã đổi vị trí lưu trữ')
+            onRelocated?.()
             close()
         } catch (e) {
             message.error(parseApiError(e).message)
         }
     }
+
+    const componentCode = (bag?.componentTypeCode as ComponentCode) || 'WB'
+    const tempHint = storageHint(componentCode)
 
     return (
         <Modal
@@ -77,8 +92,36 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                     <dl className="stk-relocate-summary">
                         <div><dt>Barcode</dt><dd className="inv-mono">{bag.barcode}</dd></div>
                         <div><dt>Nhóm máu</dt><dd><BloodGroupTag value={bag.bloodGroup} /></dd></div>
-                        <div><dt>Vị trí hiện tại</dt><dd>{bag.storageLocationName || '—'}</dd></div>
+                        <div>
+                            <dt>Trạng thái hiện tại</dt>
+                            <dd><BagStatusTag status={bag.status} /></dd>
+                        </div>
+                        <div>
+                            <dt>Vị trí hiện tại</dt>
+                            <dd>
+                                {bag.storageLocationName || '—'}
+                                {bag.locationZone ? ` (${storageZoneMeta(bag.locationZone).shortLabel})` : ''}
+                            </dd>
+                        </div>
                     </dl>
+
+                    {requiredZoneInfo && (
+                        <Alert
+                            type={isMisplaced ? 'warning' : 'info'}
+                            showIcon
+                            title={
+                                isMisplaced
+                                    ? `Túi đang lệch phân vùng — cần chuyển sang "${requiredZoneInfo.label}"`
+                                    : `Phân vùng hợp lệ: ${requiredZoneInfo.label}`
+                            }
+                            description={
+                                requiredZone === 'DISPOSAL_HOLD'
+                                    ? `Túi ở trạng thái "${statusMeta(bag.status).label}" chỉ được điều chuyển vào ngăn tủ thuộc phân vùng ${requiredZoneInfo.label}.`
+                                    : `Túi ở trạng thái "${statusMeta(bag.status).label}" chỉ được chuyển sang ngăn tủ thuộc phân vùng ${requiredZoneInfo.label}${tempHint ? ` với nhiệt độ phù hợp (${tempHint})` : ''}.`
+                            }
+                        />
+                    )}
+
                     <div className="stk-field">
                         <label>Vị trí mới <span className="stk-req">*</span></label>
                         <Select
@@ -86,7 +129,11 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                             style={{ width: '100%' }}
                             showSearch
                             loading={isLoading}
-                            placeholder="Chọn tủ / ngăn còn chỗ"
+                            placeholder={
+                                requiredZoneInfo
+                                    ? `Chọn ngăn tủ thuộc ${requiredZoneInfo.label}`
+                                    : 'Chọn tủ / ngăn còn chỗ'
+                            }
                             options={options}
                             value={target}
                             onChange={setTarget}
@@ -96,7 +143,11 @@ export default function RelocateBagModal({ bag, onClose }: Props) {
                                     {option.label}
                                 </div>
                             )}
-                            notFoundContent="Không còn vị trí khả dụng"
+                            notFoundContent={
+                                requiredZoneInfo
+                                    ? `Không còn ngăn tủ phù hợp thuộc phân vùng ${requiredZoneInfo.label}`
+                                    : 'Không còn vị trí khả dụng'
+                            }
                         />
                     </div>
                     <div className="stk-field">
