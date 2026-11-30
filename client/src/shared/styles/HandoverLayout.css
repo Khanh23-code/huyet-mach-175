@@ -459,3 +459,12 @@
     width: 108px;
     margin-left: auto;
 }
+
+.handover-row-matched > td {
+    background: color-mix(in srgb, var(--c-success) 9%, transparent) !important;
+}
+
+.handover-session-chip.is-matched {
+    background: color-mix(in srgb, var(--c-success) 12%, transparent);
+    border-color: color-mix(in srgb, var(--c-success) 45%, transparent);
+}

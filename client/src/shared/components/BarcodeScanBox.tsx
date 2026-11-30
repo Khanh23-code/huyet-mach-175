@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { Alert, Button, Input } from 'antd'
+import { Alert, Button, Input, type InputRef } from 'antd'
 import { BarcodeOutlined, CameraOutlined, PictureOutlined, SearchOutlined } from '@ant-design/icons'
 import CameraScanner from '@/features/inventory/components/CameraScanner'
 import './BarcodeScanBox.css'
@@ -14,6 +14,7 @@ interface BarcodeScanBoxProps {
     onClearError?: () => void
     onScan: (barcode: string) => void | Promise<void>
     enableCamera?: boolean
+    clearOnSuccess?: boolean
 }
 
 export default function BarcodeScanBox({
@@ -26,12 +27,14 @@ export default function BarcodeScanBox({
     onClearError,
     onScan,
     enableCamera = true,
+    clearOnSuccess = false,
 }: BarcodeScanBoxProps) {
     const [code, setCode] = useState('')
     const [cameraOn, setCameraOn] = useState(false)
     const [scanningFile, setScanningFile] = useState(false)
     const [cameraError, setCameraError] = useState<string | null>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
+    const inputRef = useRef<InputRef>(null)
     const tempScannerId = `bscan-file-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
 
     const submit = async (rawValue: string) => {
@@ -39,6 +42,10 @@ export default function BarcodeScanBox({
         if (!trimmed || loading) return
         setCameraError(null)
         await onScan(trimmed)
+        if (clearOnSuccess) {
+            setCode('')
+            window.setTimeout(() => inputRef.current?.focus(), 20)
+        }
     }
 
     const handleImageUpload = async (file: File) => {
@@ -147,6 +154,7 @@ export default function BarcodeScanBox({
 
                     <div className="bscan-input-row">
                         <Input
+                            ref={inputRef}
                             size="large"
                             autoFocus
                             autoComplete="off"
