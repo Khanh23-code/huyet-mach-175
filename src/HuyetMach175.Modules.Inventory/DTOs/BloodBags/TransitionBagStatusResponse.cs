@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HuyetMach175.Api.Data.Enums;
 
 namespace HuyetMach175.Modules.Inventory.DTOs.BloodBags;
 
@@ -18,6 +19,12 @@ public class TransitionBagStatusResponse
 
     [JsonPropertyName("currentStatusLabel")]
     public string CurrentStatusLabel { get; set; } = string.Empty;
+
+    [JsonPropertyName("locationZone")]
+    public StorageZone? LocationZone { get; set; }
+
+    [JsonPropertyName("requiresZoneRelocation")]
+    public bool RequiresZoneRelocation { get; set; }
 
     [JsonPropertyName("storageLocation")]
     public StorageLocationSummaryDto? StorageLocation { get; set; }

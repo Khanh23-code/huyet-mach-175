@@ -9,7 +9,9 @@ import type {
     CancelBloodReturnRequest,
     ClinicalBloodRequestFilter,
     ConfirmHandoverSessionRequest,
+    ConfirmReceiveHandoverBatchRequest,
     ConfirmTransfusionRequest,
+    CreateAndDispatchReturnBatchRequest,
     CreateBloodRequestDto,
     CreateBloodReturnRequest,
     EligibleReturnBag,
@@ -17,6 +19,7 @@ import type {
     IneligibleReturnBag,
     PendingBloodReturnFilter,
     PendingHandoverSessionFilter,
+    ReturnBatchFilter,
     UpdateBloodRequestDto,
 } from './types'
 
@@ -35,8 +38,12 @@ export const CLINICAL_QUERY_KEYS = {
         ['clinical', 'handoverSessions', 'pending', filter] as const,
     handoverSessionDetail: (sessionId: string) =>
         ['clinical', 'handoverSessions', sessionId] as const,
+    handoverBatchDetail: (batchCode: string) =>
+        ['clinical', 'handoverBatches', batchCode] as const,
     transfusionScan: (barcode: string) => ['clinical', 'transfusionScan', barcode] as const,
     pendingReturns: (filter?: PendingBloodReturnFilter) => ['clinical', 'pendingReturns', filter] as const,
+    returnBatches: (filter?: ReturnBatchFilter) => ['clinical', 'returnBatches', filter] as const,
+    returnBatchDetail: (batchCode: string) => ['clinical', 'returnBatch', batchCode] as const,
     eligibleReturnBags: () => ['clinical', 'eligibleReturnBags'] as const,
     componentTypes: () => ['clinical', 'componentTypes'] as const,
 }
@@ -174,6 +181,31 @@ export function useHandoverSessionDetail(
     })
 }
 
+/** Hook xem chi tiết lô bàn giao theo mã barcode lô (CLIN) */
+export function useHandoverBatchByCode(
+    batchCode: string | null,
+    options?: {
+        enabled?: boolean
+        refetchInterval?: number | false | ((data?: HandoverSessionDto) => number | false)
+    },
+) {
+    const { can } = usePermission()
+    const canView = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
+    const validCode = batchCode?.trim() || ''
+    const intervalOption = options?.refetchInterval
+
+    return useQuery({
+        queryKey: CLINICAL_QUERY_KEYS.handoverBatchDetail(validCode),
+        queryFn: () => clinicalApi.getHandoverBatchByCode(validCode),
+        enabled: canView && validCode.length > 0 && (options?.enabled ?? true),
+        refetchInterval:
+            typeof intervalOption === 'function'
+                ? (query) => intervalOption(query.state.data)
+                : (intervalOption ?? false),
+        ...SESSION_CACHE_OPTIONS,
+    })
+}
+
 /** Hook quét đối soát & xác nhận nhận lô túi máu theo phiên (Pha 2 - CLIN) */
 export function useConfirmHandoverSession() {
     const queryClient = useQueryClient()
@@ -186,6 +218,25 @@ export function useConfirmHandoverSession() {
             queryClient.invalidateQueries({ queryKey: ['coordination'] })
             queryClient.invalidateQueries({ queryKey: ['inventory'] })
             message.success(`Đã xác nhận nhận lô ${data.items.length} túi máu thuộc phiên ${data.sessionCode}!`)
+        },
+        onError: (err: unknown) => {
+            message.error(parseApiError(err).message)
+        },
+    })
+}
+
+/** Hook xác nhận nhận cả lô bàn giao bằng 1 lần quét batchCode (Bước 3 - CLIN) */
+export function useConfirmReceiveHandoverBatch() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: ({ batchCode, data }: { batchCode: string; data?: ConfirmReceiveHandoverBatchRequest }) =>
+            clinicalApi.confirmReceiveHandoverBatch(batchCode, data),
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ['clinical'] })
+            queryClient.invalidateQueries({ queryKey: ['coordination'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+            message.success(`Đã xác nhận nhận đủ lô ${data.batchCode || data.sessionCode} (${data.items.length} túi máu)!`)
         },
         onError: (err: unknown) => {
             message.error(parseApiError(err).message)
@@ -235,6 +286,25 @@ export function useCreateReturn() {
     })
 }
 
+/** Hook đóng gói và xuất lô hoàn trả túi máu từ Lâm sàng (Bước 1 - CLIN) */
+export function useCreateAndDispatchReturnBatch() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: (payload: CreateAndDispatchReturnBatchRequest) =>
+            clinicalApi.createAndDispatchReturnBatch(payload),
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ['clinical'] })
+            queryClient.invalidateQueries({ queryKey: ['coordination'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+            message.success(`Đã chốt lô hoàn trả ${data.batchCode} (${data.totalItems} túi máu)!`)
+        },
+        onError: (err: unknown) => {
+            message.error(parseApiError(err).message)
+        },
+    })
+}
+
 /** Hook hủy phiếu hoàn trả lập nhầm (chưa kiểm định) */
 export function useCancelReturn() {
     const queryClient = useQueryClient()
@@ -275,6 +345,39 @@ export function usePendingBloodReturns(
         queryKey: CLINICAL_QUERY_KEYS.pendingReturns(filter),
         queryFn: () => clinicalApi.getPendingReturns(filter),
         enabled: canView && (options?.enabled ?? true),
+        ...SESSION_CACHE_OPTIONS,
+    })
+}
+
+/** Hook lấy danh sách lô hoàn trả máu */
+export function useReturnBatches(
+    filter?: ReturnBatchFilter,
+    options?: { enabled?: boolean },
+) {
+    const { can } = usePermission()
+    const canView = can(PERMISSIONS.BLOOD_RETURN_VIEW)
+
+    return useQuery({
+        queryKey: CLINICAL_QUERY_KEYS.returnBatches(filter),
+        queryFn: () => clinicalApi.getReturnBatches(filter),
+        enabled: canView && (options?.enabled ?? true),
+        ...SESSION_CACHE_OPTIONS,
+    })
+}
+
+/** Hook xem chi tiết lô hoàn trả theo mã barcode lô */
+export function useReturnBatchByCode(
+    batchCode: string | null,
+    options?: { enabled?: boolean },
+) {
+    const { can } = usePermission()
+    const canView = can(PERMISSIONS.BLOOD_RETURN_VIEW)
+    const validCode = batchCode?.trim() || ''
+
+    return useQuery({
+        queryKey: CLINICAL_QUERY_KEYS.returnBatchDetail(validCode),
+        queryFn: () => clinicalApi.getReturnBatchByCode(validCode),
+        enabled: canView && validCode.length > 0 && (options?.enabled ?? true),
         ...SESSION_CACHE_OPTIONS,
     })
 }

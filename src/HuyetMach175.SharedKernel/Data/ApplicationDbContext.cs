@@ -38,6 +38,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<BloodAllocation> BloodAllocations => Set<BloodAllocation>();
     public DbSet<BloodHandoverSession> BloodHandoverSessions => Set<BloodHandoverSession>();
     public DbSet<BloodHandoverSessionItem> BloodHandoverSessionItems => Set<BloodHandoverSessionItem>();
+    public DbSet<BloodReturnBatch> BloodReturnBatches => Set<BloodReturnBatch>();
     public DbSet<BloodReturn> BloodReturns => Set<BloodReturn>();
 
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();

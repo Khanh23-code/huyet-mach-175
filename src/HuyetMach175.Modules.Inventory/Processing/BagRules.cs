@@ -23,4 +23,13 @@ public static class BagRules
 
     public static string StorageHint(ComponentCode code) =>
         BloodComponentStorageRules.StorageHint(code);
+
+    public static StorageZone? GetRequiredZone(BagStatus status) =>
+        BloodComponentStorageRules.GetRequiredZone(status);
+
+    public static bool IsZoneCompatibleWithStatus(StorageZone zone, BagStatus status) =>
+        BloodComponentStorageRules.IsZoneCompatibleWithStatus(zone, status);
+
+    public static string StorageZoneHint(StorageZone zone) =>
+        BloodComponentStorageRules.StorageZoneHint(zone);
 }

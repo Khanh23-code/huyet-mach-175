@@ -25,6 +25,7 @@ public static class BloodHandoverProcessing
     {
         return context.BloodHandoverSessions
             .Include(s => s.InitiatedByUser)
+            .Include(s => s.DispatchedByUser)
             .Include(s => s.ConfirmedByUser)
             .Include(s => s.CancelledByUser)
             .Include(s => s.Request)
@@ -161,7 +162,8 @@ public static class BloodHandoverProcessing
             .Where(i =>
                 allocationIds.Contains(i.AllocationId) &&
                 i.HandoverSession != null &&
-                i.HandoverSession.Status == HandoverSessionStatus.PENDING)
+                (i.HandoverSession.Status == HandoverSessionStatus.PREPARING ||
+                 i.HandoverSession.Status == HandoverSessionStatus.DISPATCHED))
             .ToListAsync();
 
         if (conflictingItems.Count > 0)
@@ -171,6 +173,85 @@ public static class BloodHandoverProcessing
         }
 
         return (bags, allocations, bloodRequest);
+    }
+
+    public static async Task<(List<BloodBag> Bags, List<BloodAllocation> Allocations, BloodRequest Request)> LoadAllocatedBagsForOpenBatchAsync(
+        ApplicationDbContext context,
+        Guid requestId,
+        List<string>? rawBarcodes,
+        DateTime nowUtc)
+    {
+        if (rawBarcodes != null && rawBarcodes.Count > 0)
+        {
+            var normalizedBarcodes = NormalizeAndValidateBarcodes(rawBarcodes, "barcodes");
+            return await LoadAndValidateReservedBatchAsync(context, normalizedBarcodes, requestId, nowUtc);
+        }
+
+        var bloodRequest = await context.BloodRequests
+            .Include(r => r.Doctor)
+                .ThenInclude(d => d!.Department)
+            .FirstOrDefaultAsync(r => r.RequestId == requestId);
+
+        if (bloodRequest == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy phiếu yêu cầu máu #{requestId}.");
+        }
+
+        if (bloodRequest.Status != RequestStatus.READY && bloodRequest.Status != RequestStatus.PENDING)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiếu yêu cầu {bloodRequest.RequestCode} đang ở trạng thái '{bloodRequest.Status}', không hợp lệ để mở phiên bàn giao.");
+        }
+
+        var reservedAllocations = await context.BloodAllocations
+            .Include(a => a.Bag)
+                .ThenInclude(b => b!.ComponentType)
+            .Include(a => a.Bag)
+                .ThenInclude(b => b!.Location)
+            .Where(a => a.RequestId == requestId && a.Status == AllocationStatus.RESERVED && a.Bag != null)
+            .OrderBy(a => a.Bag!.ExpiredAt)
+            .ThenBy(a => a.AllocationId)
+            .ToListAsync();
+
+        if (reservedAllocations.Count == 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiếu yêu cầu {bloodRequest.RequestCode} hiện chưa có túi máu nào đang giữ chỗ (RESERVED) để mở lô bàn giao.");
+        }
+
+        var allocationIds = reservedAllocations.Select(a => a.AllocationId).ToList();
+        var activeItemAllocationIds = await context.BloodHandoverSessionItems
+            .AsNoTracking()
+            .Where(i =>
+                allocationIds.Contains(i.AllocationId) &&
+                i.HandoverSession != null &&
+                (i.HandoverSession.Status == HandoverSessionStatus.PREPARING ||
+                 i.HandoverSession.Status == HandoverSessionStatus.DISPATCHED))
+            .Select(i => i.AllocationId)
+            .ToHashSetAsync();
+
+        var availableAllocations = reservedAllocations
+            .Where(a => !activeItemAllocationIds.Contains(a.AllocationId))
+            .ToList();
+
+        if (availableAllocations.Count == 0)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict, $"Toàn bộ túi máu giữ chỗ của phiếu {bloodRequest.RequestCode} đã nằm trong phiên bàn giao khác đang mở hoặc chờ nhận.");
+        }
+
+        var invalidBagStatus = availableAllocations.Where(a => a.Bag!.Status != BagStatus.RESERVED).ToList();
+        if (invalidBagStatus.Count > 0)
+        {
+            var details = invalidBagStatus.Select(a => $"{a.Bag!.Barcode} ({a.Bag.Status})");
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Một số túi máu được phân bổ không ở trạng thái RESERVED: {string.Join(", ", details)}.");
+        }
+
+        var expiredBags = availableAllocations.Where(a => a.Bag!.ExpiredAt <= nowUtc).ToList();
+        if (expiredBags.Count > 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Không thể mở lô bàn giao cho túi máu đã hết hạn sử dụng: {string.Join(", ", expiredBags.Select(a => a.Bag!.Barcode))}.");
+        }
+
+        var bags = availableAllocations.Select(a => a.Bag!).ToList();
+        return (bags, availableAllocations, bloodRequest);
     }
 
     public static void ValidateExpectedPatientCode(BloodRequest bloodRequest, Guid userId, string? rawExpectedPatientCode)
@@ -195,20 +276,7 @@ public static class BloodHandoverProcessing
         List<string> scannedBarcodes,
         DateTime nowUtc)
     {
-        if (session.Status == HandoverSessionStatus.CONFIRMED)
-        {
-            throw new HttpException(StatusCodes.Status409Conflict, $"Phiên bàn giao {session.SessionCode} đã được xác nhận hoàn tất trước đó.");
-        }
-
-        if (session.Status == HandoverSessionStatus.EXPIRED)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} đã hết hạn chờ xác nhận. Toàn bộ túi máu vẫn đang giữ chỗ (RESERVED), vui lòng đề nghị Ngân hàng máu mở phiên bàn giao mới.");
-        }
-
-        if (session.Status != HandoverSessionStatus.PENDING)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} đang ở trạng thái '{session.Status}', không thể xác nhận.");
-        }
+        ValidateDispatchSessionReadyToReceive(session, nowUtc);
 
         var sessionBarcodes = session.Items
             .Where(i => i.Bag != null)
@@ -232,6 +300,44 @@ public static class BloodHandoverProcessing
             }
 
             throw new HttpException(StatusCodes.Status400BadRequest, $"Danh sách mã vạch quét xác nhận chưa khớp 100% với phiên {session.SessionCode}: {string.Join("; ", errorParts)}.");
+        }
+    }
+
+    public static void ValidateConfirmReceiveBatchState(
+        BloodHandoverSession session,
+        int? confirmedBagCount,
+        DateTime nowUtc)
+    {
+        ValidateDispatchSessionReadyToReceive(session, nowUtc);
+
+        if (confirmedBagCount.HasValue && confirmedBagCount.Value != session.Items.Count)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Số lượng túi kiểm đếm vật lý ({confirmedBagCount.Value}) không khớp với số lượng túi trong lô {session.SessionCode} ({session.Items.Count} túi).");
+        }
+    }
+
+    private static void ValidateDispatchSessionReadyToReceive(BloodHandoverSession session, DateTime nowUtc)
+    {
+        if (session.Status == HandoverSessionStatus.RECEIVED)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict, $"Phiên bàn giao {session.SessionCode} đã được xác nhận hoàn tất trước đó.");
+        }
+
+        if (session.Status == HandoverSessionStatus.EXPIRED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} đã hết hạn chờ xác nhận. Toàn bộ túi máu vẫn đang giữ chỗ (RESERVED), vui lòng đề nghị Ngân hàng máu mở phiên bàn giao mới.");
+        }
+
+        if (session.Status != HandoverSessionStatus.DISPATCHED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} đang ở trạng thái '{session.Status}', chỉ có thể xác nhận nhận khi BBNK đã chốt xuất kho (DISPATCHED).");
+        }
+
+        if (session.Items.Count == 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} không có túi máu nào.");
         }
 
         var invalidItems = session.Items

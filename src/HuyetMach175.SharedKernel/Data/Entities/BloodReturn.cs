@@ -19,6 +19,9 @@ public class BloodReturn
     [Column("allocation_id")]
     public Guid AllocationId { get; set; }
 
+    [Column("blood_return_batch_id")]
+    public Guid? BloodReturnBatchId { get; set; }
+
     [Column("returned_by")]
     public Guid ReturnedBy { get; set; }
 
@@ -41,6 +44,9 @@ public class BloodReturn
 
     [ForeignKey(nameof(AllocationId))]
     public BloodAllocation? Allocation { get; set; }
+
+    [ForeignKey(nameof(BloodReturnBatchId))]
+    public BloodReturnBatch? BloodReturnBatch { get; set; }
 
     [ForeignKey(nameof(ReturnedBy))]
     public User? ReturnedByUser { get; set; }

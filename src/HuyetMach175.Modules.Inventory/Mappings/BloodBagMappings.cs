@@ -1,11 +1,16 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.BloodBags;
+using HuyetMach175.Modules.Inventory.Processing;
 
 namespace HuyetMach175.Modules.Inventory.Mappings;
 
 public static class BloodBagMappings
 {
+    public static bool RequiresZoneRelocation(this BloodBag bag) =>
+        bag.Location != null &&
+        !BagRules.IsZoneCompatibleWithStatus(bag.Location.Zone, bag.Status);
+
     public static string FormatBloodGroup(BloodType bloodType, RhFactor rhFactor)
     {
         var typeStr = bloodType == BloodType.AB ? "AB" : bloodType.ToString();
@@ -67,6 +72,8 @@ public static class BloodBagMappings
         Status = b.Status.ToString(),
         StorageLocationId = b.LocationId,
         StorageLocationName = b.Location != null ? $"{b.Location.RefrigeratorName} - {b.Location.ShelfNumber}" : null,
+        LocationZone = b.Location?.Zone,
+        RequiresZoneRelocation = b.RequiresZoneRelocation(),
         CollectedAt = b.CollectedAt,
         ExpiredAt = b.ExpiredAt,
         CreatedAt = b.CreatedAt
@@ -178,11 +185,14 @@ public static class BloodBagMappings
             IsExpired = isExpired,
             ExpiredAt = bag.ExpiredAt,
             CollectedAt = bag.CollectedAt,
+            LocationZone = bag.Location?.Zone,
+            RequiresZoneRelocation = bag.RequiresZoneRelocation(),
             StorageLocation = bag.Location != null
                 ? new StorageLocationSummaryDto
                 {
                     LocationId = bag.Location.LocationId,
-                    LocationName = $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber}"
+                    LocationName = $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber}",
+                    Zone = bag.Location.Zone
                 }
                 : null,
             Timeline = timeline

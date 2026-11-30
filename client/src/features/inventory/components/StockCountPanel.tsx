@@ -47,7 +47,7 @@ export default function StockCountPanel() {
                 columns={[
                     { title: 'Vị trí kho', render: (_: unknown, r) => `${r.refrigeratorName} - ${r.shelfNumber}` },
                     {
-                        title: 'Phân khu', dataIndex: 'zone', width: 165,
+                        title: 'Phân khu', dataIndex: 'zone', width: 245,
                         render: (z: StorageLocation['zone']) => {
                             const m = storageZoneMeta(z)
                             return <StatusPill tone={m.tone} dot={false}>{m.label}</StatusPill>

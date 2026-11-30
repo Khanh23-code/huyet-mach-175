@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Popconfirm, Segmented, Select, message } from 'antd'
-import { CheckCircleOutlined, CloseCircleOutlined, WarningOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, CloseCircleOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
+import Can from '@/features/auth/components/Can'
+import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { fmtDateTime } from '@/shared/formatters/date'
 import { BloodGroupTag, SectionCard } from '@/shared/components'
 import { useRecordLabTest } from '../labTestsHooks'
 import { ABO_OPTIONS, INDICATORS, RH_OPTIONS, formatGroup } from '../labTestsFormat'
+import { storageZoneMeta } from '../stockFormat'
+import type { RelocatableBag } from '../stockTypes'
 import BagOriginPanel from './BagOriginPanel'
+import RelocateBagModal from './RelocateBagModal'
 import type { AboType, IndicatorKey, LabQueueItem, LabTestResult, RhValue, TestResultValue } from '../labTestsTypes'
 
 interface Props {
@@ -40,6 +45,8 @@ export default function LabTestWorkspace({ item, canEdit, canDispose, onDone }: 
     const [abo, setAbo] = useState<AboType | null>(null)
     const [rh, setRh] = useState<RhValue | null>(null)
     const [result, setResult] = useState<LabTestResult | null>(null)
+    const [relocating, setRelocating] = useState<RelocatableBag | null>(null)
+    const [relocatedToHold, setRelocatedToHold] = useState(false)
 
     const allFilled = INDICATORS.every((i) => draft[i.key] !== null)
     const positives = INDICATORS.filter((i) => draft[i.key] === 'POSITIVE')
@@ -70,6 +77,24 @@ export default function LabTestWorkspace({ item, canEdit, canDispose, onDone }: 
 
     if (result) {
         const failed = result.overallConclusion === 'FAILED'
+        const needsZoneRelocation =
+            !relocatedToHold &&
+            (result.requiresZoneRelocation ?? (failed && result.newBagStatus === 'LOCKED' && result.locationZone !== 'DISPOSAL_HOLD'))
+
+        const openRelocate = () => {
+            setRelocating({
+                bagId: result.bagId,
+                barcode: result.barcode,
+                bloodGroup: result.confirmedBloodGroup || item.expectedBloodGroup,
+                componentTypeCode: item.componentTypeCode,
+                storageLocationId: item.storageLocationId ?? null,
+                storageLocationName: item.storageLocationName ?? null,
+                status: result.newBagStatus,
+                locationZone: result.locationZone ?? null,
+                requiresZoneRelocation: needsZoneRelocation,
+            })
+        }
+
         return (
             <SectionCard
                 title={
@@ -91,7 +116,44 @@ export default function LabTestWorkspace({ item, canEdit, canDispose, onDone }: 
                     title={result.message}
                     description={failed ? result.discardReason : undefined}
                 />
+
+                {needsZoneRelocation && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        icon={<WarningOutlined />}
+                        title="Cần điều chuyển vật lý sang tủ Cách ly chờ hủy (Biohazard)"
+                        description={
+                            <span>
+                                Túi máu đã bị khóa (<b>{result.newBagStatus}</b>) nhưng hiện vẫn đang nằm tại phân vùng{' '}
+                                <b>{storageZoneMeta(result.locationZone ?? 'QUARANTINE').label}</b>
+                                {item.storageLocationName ? ` (${item.storageLocationName})` : ''}. Vui lòng chuyển túi sang tủ{' '}
+                                <b>{storageZoneMeta('DISPOSAL_HOLD').label}</b> để tránh nhầm lẫn.
+                            </span>
+                        }
+                    />
+                )}
+
+                {relocatedToHold && (
+                    <Alert
+                        type="success"
+                        showIcon
+                        title="Đã điều chuyển túi máu sang phân vùng Cách ly chờ hủy (Biohazard)."
+                    />
+                )}
+
                 <div className="inv-actions">
+                    {needsZoneRelocation && (
+                        <Can do={PERMISSIONS.INVENTORY_EDIT}>
+                            <Button
+                                type="primary"
+                                icon={<SwapOutlined />}
+                                onClick={openRelocate}
+                            >
+                                Chuyển sang tủ Chờ hủy
+                            </Button>
+                        </Can>
+                    )}
                     {failed && canDispose && (
                         <Button
                             type="primary"
@@ -112,6 +174,11 @@ export default function LabTestWorkspace({ item, canEdit, canDispose, onDone }: 
                         title="Túi đã bị khóa cách ly. Chuyển cho nhân viên có quyền lập biên bản tiêu hủy."
                     />
                 )}
+                <RelocateBagModal
+                    bag={relocating}
+                    onClose={() => setRelocating(null)}
+                    onRelocated={() => setRelocatedToHold(true)}
+                />
             </SectionCard>
         )
     }

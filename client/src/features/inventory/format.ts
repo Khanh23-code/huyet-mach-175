@@ -25,19 +25,23 @@ export const storageHint = (code: ComponentCode) =>
     ({ WB: '1°C đến 10°C', PRBC: '1°C đến 10°C', FFP: '-18°C hoặc thấp hơn', PLT: '20°C đến 24°C' })[code]
 
 const ZONE_SHORT_LABEL: Record<StorageLocation['zone'], string> = {
-    QUARANTINE: 'Cách ly',
-    RELEASED: 'Kho sạch',
+    QUARANTINE: 'Biệt trữ',
+    RELEASED: 'Kho an toàn',
     DISPOSAL_HOLD: 'Chờ hủy',
 }
 
-export const locationOptions = (locations: StorageLocation[], code: ComponentCode) =>
+export const locationOptions = (
+    locations: StorageLocation[],
+    code: ComponentCode,
+    requiredZone?: StorageLocation['zone'],
+) =>
     locations
         .filter(
             (l) =>
                 l.isActive &&
                 !l.isFull &&
-                l.zone !== 'DISPOSAL_HOLD' &&
-                isLocationSuitable(code, l.targetTemperature),
+                (requiredZone ? l.zone === requiredZone : l.zone !== 'DISPOSAL_HOLD') &&
+                (requiredZone === 'DISPOSAL_HOLD' || isLocationSuitable(code, l.targetTemperature)),
         )
         .map((l) => ({
             value: l.locationId,

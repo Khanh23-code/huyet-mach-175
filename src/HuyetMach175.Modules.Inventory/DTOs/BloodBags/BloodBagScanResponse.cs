@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HuyetMach175.Api.Data.Enums;
 
 namespace HuyetMach175.Modules.Inventory.DTOs.BloodBags;
 
@@ -61,6 +62,12 @@ public class BloodBagScanResponse
     [JsonPropertyName("collectedAt")]
     public DateTime CollectedAt { get; set; }
 
+    [JsonPropertyName("locationZone")]
+    public StorageZone? LocationZone { get; set; }
+
+    [JsonPropertyName("requiresZoneRelocation")]
+    public bool RequiresZoneRelocation { get; set; }
+
     [JsonPropertyName("storageLocation")]
     public StorageLocationSummaryDto? StorageLocation { get; set; }
 
@@ -75,6 +82,9 @@ public class StorageLocationSummaryDto
 
     [JsonPropertyName("locationName")]
     public string LocationName { get; set; } = string.Empty;
+
+    [JsonPropertyName("zone")]
+    public StorageZone Zone { get; set; }
 }
 
 public class BloodBagTimelineStepDto

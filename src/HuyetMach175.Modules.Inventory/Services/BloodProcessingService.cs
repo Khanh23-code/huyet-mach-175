@@ -235,9 +235,10 @@ public class BloodProcessingService : IBloodProcessingService
                 throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{locName}' hiện đã đầy.");
             }
 
-            if (loc.Zone == StorageZone.DISPOSAL_HOLD)
+            if (!BagRules.IsZoneCompatibleWithStatus(loc.Zone, BagStatus.AVAILABLE))
             {
-                throw new HttpException(StatusCodes.Status400BadRequest, $"Không thể lưu trữ chế phẩm mới phân tách vào khu vực chờ hủy '{locName}'.");
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Vị trí '{locName}' thuộc phân khu '{BagRules.StorageZoneHint(loc.Zone)}' ({loc.Zone}). Chế phẩm {code} sau điều chế ở trạng thái AVAILABLE bắt buộc phải lưu trữ tại tủ phân khu Sẵn sàng cấp phát (RELEASED).");
             }
 
             if (!BagRules.IsStorageSuitable(compType, loc.TargetTemperature))

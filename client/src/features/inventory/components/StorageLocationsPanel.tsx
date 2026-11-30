@@ -58,7 +58,7 @@ export default function StorageLocationsPanel() {
                         allowClear
                     />
                     <Select
-                        style={{ width: 195 }}
+                        style={{ width: 250 }}
                         allowClear
                         placeholder="Mọi phân khu"
                         value={zone}
@@ -84,14 +84,14 @@ export default function StorageLocationsPanel() {
                 rowKey="locationId"
                 loading={isLoading || isFetching}
                 dataSource={data?.items ?? []}
-                scroll={{ x: 960 }}
+                scroll={{ x: 1020 }}
                 locale={{ emptyText: 'Chưa có tủ lưu trữ nào' }}
                 pagination={{ current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage }}
                 columns={[
                     { title: 'Tên tủ', dataIndex: 'refrigeratorName', render: (v: string) => <b>{v}</b> },
                     { title: 'Ngăn / kệ', dataIndex: 'shelfNumber', width: 110 },
                     {
-                        title: 'Phân khu', dataIndex: 'zone', width: 175,
+                        title: 'Phân khu', dataIndex: 'zone', width: 245,
                         render: (z: StorageZone) => {
                             const meta = storageZoneMeta(z)
                             return <StatusPill tone={meta.tone} dot={false}>{meta.label}</StatusPill>

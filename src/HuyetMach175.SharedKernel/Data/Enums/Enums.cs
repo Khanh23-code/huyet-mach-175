@@ -211,10 +211,21 @@ public enum DisposalStatus
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum HandoverSessionStatus
 {
-    PENDING,
-    CONFIRMED,
+    PREPARING,
+    DISPATCHED,
+    RECEIVED,
     CANCELLED,
     EXPIRED
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ReturnBatchStatus
+{
+    PREPARING,
+    DISPATCHED,
+    RECEIVED_AT_BBNK,
+    COMPLETED,
+    CANCELLED
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

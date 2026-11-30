@@ -46,6 +46,48 @@ public class CancelHandoverSessionRequest
     public string? CancelReason { get; set; }
 }
 
+public class OpenHandoverBatchRequest
+{
+    [Required(ErrorMessage = "Mã phiếu yêu cầu (requestId) là bắt buộc.")]
+    public Guid RequestId { get; set; }
+
+    public List<string>? Barcodes { get; set; }
+
+    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    public int TimeoutMinutes { get; set; } = 5;
+
+    [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
+    public string? Notes { get; set; }
+}
+
+public class ScanBagForDispatchRequest
+{
+    [Required(ErrorMessage = "Mã barcode túi máu (bagCode) là bắt buộc.")]
+    public string BagCode { get; set; } = string.Empty;
+}
+
+public class DispatchHandoverBatchRequest
+{
+    public bool AllowPartialDispatch { get; set; } = false;
+
+    [MaxLength(255, ErrorMessage = "Lý do chốt xuất một phần tối đa 255 ký tự.")]
+    public string? PartialDispatchReason { get; set; }
+
+    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    public int TimeoutMinutes { get; set; } = 5;
+
+    [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
+    public string? Notes { get; set; }
+}
+
+public class ConfirmReceiveHandoverBatchRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Số lượng túi xác nhận vật lý (confirmedBagCount) phải lớn hơn 0.")]
+    public int? ConfirmedBagCount { get; set; }
+
+    public string? ExpectedPatientCode { get; set; }
+}
+
 public class HandoverSessionItemDto
 {
     public Guid AllocationId { get; set; }
@@ -59,21 +101,28 @@ public class HandoverSessionItemDto
     public DateTime ExpiredAt { get; set; }
     public BagStatus BagStatus { get; set; }
     public string? LocationName { get; set; }
+    public bool IsScannedAtDispatch { get; set; }
+    public DateTime? ScannedAt { get; set; }
 }
 
 public class HandoverSessionDto
 {
     public Guid HandoverSessionId { get; set; }
     public string SessionCode { get; set; } = string.Empty;
+    public string BatchCode { get; set; } = string.Empty;
     public HandoverSessionStatus Status { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? DispatchedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
     public int RemainingSeconds { get; set; }
     public DateTime? ConfirmedAt { get; set; }
     public DateTime? CancelledAt { get; set; }
+    public string? Notes { get; set; }
     public string? CancelReason { get; set; }
     public Guid InitiatedById { get; set; }
     public string? InitiatedByName { get; set; }
+    public Guid? DispatchedById { get; set; }
+    public string? DispatchedByName { get; set; }
     public Guid? ConfirmedById { get; set; }
     public string? ConfirmedByName { get; set; }
     public Guid? CancelledById { get; set; }
@@ -90,6 +139,8 @@ public class HandoverSessionDto
     public string PatientBloodType { get; set; } = string.Empty;
     public RequestStatus RequestStatus { get; set; }
     public int CurrentStep { get; set; }
+    public int TotalItemsCount { get; set; }
+    public int ScannedItemsCount { get; set; }
     public List<HandoverSessionItemDto> Items { get; set; } = new List<HandoverSessionItemDto>();
 }
 

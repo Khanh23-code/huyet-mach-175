@@ -43,7 +43,7 @@ export default function ExternalBagPage() {
 
     const register = useRegisterExternal()
     const { data: locData, isLoading: locLoading } = useStorageLocations()
-    const locations = useMemo(() => locationOptions(locData?.items ?? [], 'WB'), [locData])
+    const locations = useMemo(() => locationOptions(locData?.items ?? [], 'WB', 'QUARANTINE'), [locData])
 
     const onFinish = async (v: FormValues) => {
         const { bloodType, rhFactor } = splitBloodGroup(v.bloodGroup)
@@ -149,15 +149,15 @@ export default function ExternalBagPage() {
                             </Form.Item>
                             <Form.Item
                                 name="storageLocationId"
-                                label="Vị trí lưu trữ"
-                                extra={`Chỉ hiện tủ phù hợp máu toàn phần (${storageHint('WB')})`}
+                                label="Vị trí lưu trữ (Biệt trữ chờ xét nghiệm)"
+                                extra={`Chỉ hiển thị tủ phân khu Biệt trữ chờ xét nghiệm phù hợp máu toàn phần (${storageHint('WB')})`}
                                 rules={[{ required: true, message: 'Vui lòng chọn vị trí lưu trữ' }]}
                             >
                                 <Select
-                                    placeholder="Chọn tủ / ngăn..."
+                                    placeholder="Chọn tủ / ngăn biệt trữ..."
                                     loading={locLoading}
                                     options={locations}
-                                    notFoundContent="Không có tủ phù hợp đang trống"
+                                    notFoundContent="Không có tủ Biệt trữ phù hợp đang trống"
                                 />
                             </Form.Item>
                         </div>

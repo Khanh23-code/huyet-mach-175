@@ -22,6 +22,8 @@ public static class BloodReturnMappings
         {
             ReturnId = bloodReturn.ReturnId,
             ReturnCode = bloodReturn.ReturnCode,
+            BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
+            BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
             AllocationId = allocation.AllocationId,
             RequestId = request.RequestId,
             RequestCode = request.RequestCode,
@@ -81,6 +83,8 @@ public static class BloodReturnMappings
         {
             ReturnId = bloodReturn.ReturnId,
             ReturnCode = bloodReturn.ReturnCode,
+            BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
+            BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
             AllocationId = bloodReturn.AllocationId,
             BagId = bag.BagId,
             Barcode = bag.Barcode,
@@ -135,6 +139,8 @@ public static class BloodReturnMappings
         {
             ReturnId = bloodReturn.ReturnId,
             ReturnCode = bloodReturn.ReturnCode,
+            BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
+            BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
             AllocationId = bloodReturn.AllocationId,
             BagId = bag.BagId,
             Barcode = bag.Barcode,
@@ -187,6 +193,9 @@ public static class BloodReturnMappings
         {
             ReturnId = bloodReturn.ReturnId,
             ReturnCode = bloodReturn.ReturnCode,
+            BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
+            BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
+            BatchStatus = bloodReturn.BloodReturnBatch?.Status,
             AllocationId = bloodReturn.AllocationId,
             BagId = bag.BagId,
             Barcode = bag.Barcode,
@@ -203,6 +212,88 @@ public static class BloodReturnMappings
             InspectedByName = inspectedByUser.FullName,
             ProcessedAt = bloodReturn.ProcessedAt,
             Message = message
+        };
+    }
+
+    public static ReturnBatchDto ToReturnBatchDto(
+        this BloodReturnBatch batch,
+        Dictionary<Guid, int> restockCounts,
+        Dictionary<Guid, List<string>> clinicalWarningsMap,
+        DateTime nowUtc)
+    {
+        var items = batch.Returns
+            .OrderBy(r => r.ProcessedAt)
+            .ThenBy(r => r.ReturnId)
+            .Select(r =>
+            {
+                var allocation = r.Allocation!;
+                var bag = allocation.Bag!;
+                var request = allocation.Request!;
+                var componentType = bag.ComponentType;
+                var prevRestockCount = restockCounts.GetValueOrDefault(bag.BagId, 0);
+                var mandatoryReasons = BloodReturnProcessing.EvaluateRestockEligibility(bag, prevRestockCount, nowUtc);
+                var warnings = clinicalWarningsMap.GetValueOrDefault(r.ReturnId) ?? new List<string>();
+
+                return new ReturnBatchItemDto
+                {
+                    ReturnId = r.ReturnId,
+                    ReturnCode = r.ReturnCode,
+                    AllocationId = r.AllocationId,
+                    BagId = bag.BagId,
+                    Barcode = bag.Barcode,
+                    ComponentCode = componentType?.TypeCode ?? ComponentCode.WB,
+                    ComponentName = componentType?.TypeName ?? string.Empty,
+                    BloodType = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor),
+                    VolumeMl = bag.VolumeMl,
+                    ExpiredAt = bag.ExpiredAt,
+                    IsExpired = bag.ExpiredAt <= nowUtc,
+                    RequestId = request.RequestId,
+                    RequestCode = request.RequestCode,
+                    PatientCode = request.PatientCode,
+                    PatientName = request.PatientName,
+                    ReturnReason = r.ReturnReason,
+                    Qualified = r.Qualified,
+                    FinalAction = r.FinalAction,
+                    BagStatus = bag.Status,
+                    ProcessedAt = r.ProcessedAt,
+                    AllowRestock = componentType?.AllowRestock ?? true,
+                    PreviousRestockCount = prevRestockCount,
+                    MaxRestockCount = componentType?.MaxRestockCount ?? 1,
+                    MaxOutsideMinutesForRestock = componentType?.MaxOutsideMinutesForRestock,
+                    MinTemp = componentType?.MinTemp ?? 0m,
+                    MaxTemp = componentType?.MaxTemp ?? 0m,
+                    StorageTemperatureLabel = BloodComponentStorageRules.StorageHint(componentType),
+                    RequiresMandatoryDiscard = mandatoryReasons.Count > 0,
+                    MandatoryDiscardReasons = mandatoryReasons,
+                    ClinicalChecklistWarnings = warnings
+                };
+            })
+            .ToList();
+
+        return new ReturnBatchDto
+        {
+            BatchId = batch.Id,
+            BatchCode = batch.BatchCode,
+            Status = batch.Status,
+            DepartmentId = batch.DepartmentId,
+            DepartmentName = batch.Department?.DepartmentName ?? string.Empty,
+            CreatedByUserId = batch.CreatedByUserId,
+            CreatedByName = batch.CreatedByUser?.FullName,
+            CreatedAt = batch.CreatedAt,
+            DispatchedByUserId = batch.DispatchedByUserId,
+            DispatchedByName = batch.DispatchedByUser?.FullName,
+            DispatchedAt = batch.DispatchedAt,
+            ReceivedByUserId = batch.ReceivedByUserId,
+            ReceivedByName = batch.ReceivedByUser?.FullName,
+            ReceivedAt = batch.ReceivedAt,
+            CompletedAt = batch.CompletedAt,
+            Notes = batch.Notes,
+            TotalItems = items.Count,
+            PendingInspectionCount = items.Count(i => i.FinalAction == ReturnFinalAction.PENDING_INSPECTION),
+            RestockedCount = items.Count(i => i.FinalAction == ReturnFinalAction.RESTOCK),
+            DiscardedCount = items.Count(i => i.FinalAction == ReturnFinalAction.DISCARD),
+            CancelledCount = items.Count(i => i.FinalAction == ReturnFinalAction.CANCELLED),
+            Items = items
         };
     }
 }

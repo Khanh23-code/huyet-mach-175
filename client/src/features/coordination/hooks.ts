@@ -8,10 +8,13 @@ import type {
     BloodCoordinationQueueFilter,
     CancelHandoverSessionRequest,
     CreateHandoverSessionRequest,
+    DispatchHandoverBatchRequest,
     HandoverSessionDto,
+    OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     RejectBloodRequestDto,
     ReservedHandoverFilter,
+    ScanBagForDispatchRequest,
 } from './types'
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000 // 5 phút
@@ -43,6 +46,8 @@ export const COORDINATION_QUERY_KEYS = {
         ['coordination', 'reservedRequests', filter] as const,
     sessionDetail: (sessionId: string) =>
         ['coordination', 'handoverSessions', sessionId] as const,
+    batchDetail: (batchCode: string) =>
+        ['coordination', 'handoverBatches', batchCode] as const,
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string | null {
@@ -321,6 +326,83 @@ export function useCancelHandoverSession() {
             queryClient.invalidateQueries({ queryKey: ['coordination'] })
             queryClient.invalidateQueries({ queryKey: COORDINATION_QUERY_KEYS.detail(res.requestId) })
             queryClient.invalidateQueries({ queryKey: COORDINATION_QUERY_KEYS.sessionDetail(res.handoverSessionId) })
+            queryClient.invalidateQueries({ queryKey: ['clinical'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+        },
+    })
+}
+
+export function useHandoverBatchByCode(
+    batchCode: string | null,
+    options?: {
+        enabled?: boolean
+        refetchInterval?: number | false | ((data?: HandoverSessionDto) => number | false)
+    },
+) {
+    const { can } = usePermission()
+    const canView = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
+    const validCode = batchCode?.trim() || ''
+    const intervalOption = options?.refetchInterval
+
+    return useQuery({
+        queryKey: COORDINATION_QUERY_KEYS.batchDetail(validCode),
+        queryFn: () => coordinationApi.getHandoverBatchByCode(validCode),
+        enabled: canView && validCode.length > 0 && (options?.enabled ?? true),
+        refetchInterval:
+            typeof intervalOption === 'function'
+                ? (query) => intervalOption(query.state.data)
+                : (intervalOption ?? false),
+        ...SESSION_CACHE_OPTIONS,
+    })
+}
+
+export function useOpenHandoverBatch() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: (data: OpenHandoverBatchRequest) => coordinationApi.openHandoverBatch(data),
+        onSuccess: (res) => {
+            queryClient.invalidateQueries({ queryKey: ['coordination'] })
+            queryClient.invalidateQueries({ queryKey: COORDINATION_QUERY_KEYS.detail(res.requestId) })
+            queryClient.invalidateQueries({ queryKey: COORDINATION_QUERY_KEYS.sessionDetail(res.handoverSessionId) })
+            if (res.batchCode) {
+                queryClient.invalidateQueries({ queryKey: COORDINATION_QUERY_KEYS.batchDetail(res.batchCode) })
+            }
+            queryClient.invalidateQueries({ queryKey: ['clinical'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+        },
+    })
+}
+
+export function useScanBagForDispatch() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: ({ sessionId, data }: { sessionId: string; data: ScanBagForDispatchRequest }) =>
+            coordinationApi.scanBagForDispatch(sessionId, data),
+        onSuccess: (res) => {
+            queryClient.setQueryData(COORDINATION_QUERY_KEYS.sessionDetail(res.handoverSessionId), res)
+            if (res.batchCode) {
+                queryClient.setQueryData(COORDINATION_QUERY_KEYS.batchDetail(res.batchCode), res)
+            }
+            queryClient.invalidateQueries({ queryKey: ['coordination', 'handoverSessions', 'pending'] })
+            queryClient.invalidateQueries({ queryKey: ['coordination', 'reservedRequests'] })
+        },
+    })
+}
+
+export function useDispatchHandoverBatch() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: ({ sessionId, data }: { sessionId: string; data?: DispatchHandoverBatchRequest }) =>
+            coordinationApi.dispatchHandoverBatch(sessionId, data),
+        onSuccess: (res) => {
+            queryClient.setQueryData(COORDINATION_QUERY_KEYS.sessionDetail(res.handoverSessionId), res)
+            if (res.batchCode) {
+                queryClient.setQueryData(COORDINATION_QUERY_KEYS.batchDetail(res.batchCode), res)
+            }
+            queryClient.invalidateQueries({ queryKey: ['coordination'] })
             queryClient.invalidateQueries({ queryKey: ['clinical'] })
             queryClient.invalidateQueries({ queryKey: ['inventory'] })
         },

@@ -19,6 +19,12 @@ public class BloodHandoverSessionItem
     [Column("bag_id")]
     public Guid BagId { get; set; }
 
+    [Column("is_scanned_at_dispatch")]
+    public bool IsScannedAtDispatch { get; set; } = false;
+
+    [Column("scanned_at")]
+    public DateTime? ScannedAt { get; set; }
+
     [ForeignKey(nameof(HandoverSessionId))]
     public BloodHandoverSession? HandoverSession { get; set; }
 

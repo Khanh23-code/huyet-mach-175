@@ -116,6 +116,515 @@ public class BloodReturnsService : IBloodReturnsService
         return bloodReturn.ToCreateResponse(allocation, currentUser, isEligibleForRestockEvaluation, failedChecklistFlags);
     }
 
+    public async Task<ReturnBatchDto> CreateAndDispatchReturnBatchAsync(
+        CreateAndDispatchReturnBatchRequest request,
+        Guid userId,
+        string? ipAddress)
+    {
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(
+            _context,
+            userId,
+            "Thông tin người đóng lô hoàn trả không hợp lệ.");
+
+        if (request.DepartmentId.HasValue && request.DepartmentId.Value == Guid.Empty)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Mã khoa lâm sàng (departmentId) không hợp lệ.");
+        }
+
+        var targetDepartmentId = request.DepartmentId ?? currentUser.DepartmentId;
+        var department = await _context.Departments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.DepartmentId == targetDepartmentId);
+
+        if (department == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy khoa/phòng ban với ID {targetDepartmentId}.");
+        }
+
+        var hasCrossDepartmentAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_RETURN_APPROVE");
+
+        if (!hasCrossDepartmentAccess && targetDepartmentId != currentUser.DepartmentId)
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền đóng lô hoàn trả cho khoa của mình.");
+        }
+
+        var notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        if (notes != null && notes.Length > 500)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Ghi chú lô hoàn trả tối đa 500 ký tự.");
+        }
+
+        if (request.Items == null || request.Items.Count == 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Lô hoàn trả phải có ít nhất 1 túi máu.");
+        }
+
+        var normalizedItems = new List<(string BagCode, string ReturnReason, BloodReturnChecklistDto? Checklist)>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            var bagCode = item.BagCode?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(bagCode))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Mã barcode túi máu (bagCode) không được để trống.");
+            }
+
+            var returnReason = item.ReturnReason?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(returnReason))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Lý do hoàn trả cho túi máu '{bagCode}' không được để trống.");
+            }
+
+            if (returnReason.Length > 255)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Lý do hoàn trả cho túi máu '{bagCode}' tối đa 255 ký tự.");
+            }
+
+            normalizedItems.Add((bagCode, returnReason, item.Checklist));
+        }
+
+        var duplicateBagCodes = normalizedItems
+            .GroupBy(i => i.BagCode, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToList();
+
+        if (duplicateBagCodes.Count > 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Danh sách túi hoàn trả bị trùng mã barcode: {string.Join(", ", duplicateBagCodes)}.");
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var loweredBarcodes = normalizedItems.Select(i => i.BagCode.ToLowerInvariant()).ToList();
+        var bags = await _context.BloodBags
+            .Include(b => b.ComponentType)
+            .Where(b => loweredBarcodes.Contains(b.Barcode.ToLower()))
+            .ToListAsync();
+
+        var bagByBarcode = bags.ToDictionary(b => b.Barcode, StringComparer.OrdinalIgnoreCase);
+        var missingBarcodes = normalizedItems
+            .Select(i => i.BagCode)
+            .Where(code => !bagByBarcode.ContainsKey(code))
+            .ToList();
+
+        if (missingBarcodes.Count > 0)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu với mã barcode: {string.Join(", ", missingBarcodes)}.");
+        }
+
+        var bagIds = bags.Select(b => b.BagId).ToList();
+        var allocations = await _context.BloodAllocations
+            .Include(a => a.BloodReturns)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Doctor)
+                    .ThenInclude(d => d!.Department)
+            .Where(a =>
+                bagIds.Contains(a.BagId) &&
+                (a.Status == AllocationStatus.ISSUED || a.Status == AllocationStatus.COMPLETED))
+            .OrderByDescending(a => a.AllocationId)
+            .ToListAsync();
+
+        var latestAllocationByBagId = allocations
+            .GroupBy(a => a.BagId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var validatedEntries = new List<(BloodBag Bag, BloodAllocation Allocation, string ReturnReason, BloodReturnChecklistDto? Checklist)>(normalizedItems.Count);
+        foreach (var item in normalizedItems)
+        {
+            var bag = bagByBarcode[item.BagCode];
+            if (!latestAllocationByBagId.TryGetValue(bag.BagId, out var allocation) || allocation.Request == null)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu {bag.Barcode} không có lượt cấp phát/xuất kho hợp lệ để hoàn trả.");
+            }
+
+            if (allocation.Request.Doctor == null || allocation.Request.Doctor.DepartmentId != targetDepartmentId)
+            {
+                var actualDepartmentName = allocation.Request.Doctor?.Department?.DepartmentName ?? "khác";
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Túi máu {bag.Barcode} thuộc khoa '{actualDepartmentName}', không thuộc khoa '{department.DepartmentName}'.");
+            }
+
+            var activeReturn = allocation.BloodReturns
+                .FirstOrDefault(r => r.FinalAction != ReturnFinalAction.CANCELLED);
+
+            if (activeReturn != null)
+            {
+                var returnLabel = !string.IsNullOrWhiteSpace(activeReturn.ReturnCode)
+                    ? activeReturn.ReturnCode
+                    : activeReturn.ReturnId.ToString();
+                throw new HttpException(StatusCodes.Status409Conflict,
+                    $"Túi máu {bag.Barcode} đã được lập phiếu hoàn trả trước đó ({returnLabel}).");
+            }
+
+            if (bag.Status == BagStatus.TRANSFUSED)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Túi máu {bag.Barcode} đã được xác nhận truyền cho người bệnh (TRANSFUSED), không thể hoàn trả.");
+            }
+
+            if (bag.Status != BagStatus.ISSUED)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Túi máu {bag.Barcode} đang ở trạng thái '{bag.Status}', chỉ có thể hoàn trả túi đang xuất kho tại khoa lâm sàng (ISSUED).");
+            }
+
+            validatedEntries.Add((bag, allocation, item.ReturnReason, item.Checklist));
+        }
+
+        var now = DateTime.UtcNow;
+        var restockCounts = await BloodReturnProcessing.CountPreviousRestocksByBagIdsAsync(_context, bagIds);
+        var batchCode = await BloodReturnProcessing.GenerateReturnBatchCodeAsync(_context, now);
+        var returnCodes = await BloodReturnProcessing.GenerateReturnCodesAsync(_context, now, validatedEntries.Count);
+
+        var batch = new BloodReturnBatch
+        {
+            BatchCode = batchCode,
+            DepartmentId = targetDepartmentId,
+            Status = ReturnBatchStatus.DISPATCHED,
+            CreatedByUserId = userId,
+            CreatedAt = now,
+            DispatchedByUserId = userId,
+            DispatchedAt = now,
+            Notes = notes
+        };
+
+        _context.BloodReturnBatches.Add(batch);
+
+        var createdEntries = new List<(BloodReturn Return, BloodBag Bag, BloodAllocation Allocation, BagStatus OldStatus, bool IsEligible, List<string> Warnings, BloodReturnChecklistDto? Checklist)>(validatedEntries.Count);
+
+        for (var i = 0; i < validatedEntries.Count; i++)
+        {
+            var (bag, allocation, returnReason, checklist) = validatedEntries[i];
+            var oldBagStatus = bag.Status;
+            var prevRestockCount = restockCounts.GetValueOrDefault(bag.BagId, 0);
+
+            var failedFlags = checklist != null
+                ? BloodReturnProcessing.GetFailedCreateChecklistCriteria(checklist, bag.ComponentType)
+                : new List<string>();
+            failedFlags.AddRange(BloodReturnProcessing.EvaluateRestockEligibility(bag, prevRestockCount, now));
+
+            var isEligible = failedFlags.Count == 0;
+
+            var bloodReturn = new BloodReturn
+            {
+                ReturnCode = returnCodes[i],
+                BloodReturnBatch = batch,
+                AllocationId = allocation.AllocationId,
+                ReturnedBy = userId,
+                ReceivedBy = userId,
+                ReturnReason = returnReason,
+                Qualified = false,
+                FinalAction = ReturnFinalAction.PENDING_INSPECTION,
+                ProcessedAt = now
+            };
+
+            bag.Status = BagStatus.LOCKED;
+
+            _context.BloodReturns.Add(bloodReturn);
+            createdEntries.Add((bloodReturn, bag, allocation, oldBagStatus, isEligible, failedFlags, checklist));
+        }
+
+        await _context.SaveChangesAsync();
+
+        var batchAuditLog = BloodHandoverProcessing.BuildAuditLog(
+            "blood_return_batches",
+            batch.Id,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                batchId = batch.Id,
+                batchCode = batch.BatchCode,
+                departmentId = batch.DepartmentId,
+                departmentName = department.DepartmentName,
+                status = batch.Status.ToString(),
+                dispatchedByUserId = batch.DispatchedByUserId,
+                dispatchedAt = batch.DispatchedAt,
+                notes = batch.Notes,
+                itemCount = createdEntries.Count,
+                bagBarcodes = createdEntries.Select(e => e.Bag.Barcode).ToList()
+            },
+            userId,
+            ipAddress,
+            BloodReturnProcessing.Truncate255($"Khoa {department.DepartmentName} đóng và xuất lô hoàn trả {batch.BatchCode} gồm {createdEntries.Count} túi máu."),
+            now);
+
+        _context.AuditLogs.Add(batchAuditLog);
+
+        var returnAuditPairs = new List<(BloodReturn Return, BloodBag Bag, AuditLog AuditLog, bool IsEligible, List<string> Warnings)>(createdEntries.Count);
+        foreach (var entry in createdEntries)
+        {
+            var reasonText = entry.IsEligible
+                ? $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode}."
+                : $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode} (Cảnh báo: {string.Join("; ", entry.Warnings)}).";
+
+            var itemAuditLog = BloodHandoverProcessing.BuildAuditLog(
+                "blood_returns",
+                entry.Return.ReturnId,
+                ActionType.INSERT,
+                new { bagId = entry.Bag.BagId, bagStatus = entry.OldStatus.ToString() },
+                new
+                {
+                    returnId = entry.Return.ReturnId,
+                    returnCode = entry.Return.ReturnCode,
+                    bloodReturnBatchId = batch.Id,
+                    batchCode = batch.BatchCode,
+                    allocationId = entry.Allocation.AllocationId,
+                    bagId = entry.Bag.BagId,
+                    barcode = entry.Bag.Barcode,
+                    bagStatus = entry.Bag.Status.ToString(),
+                    finalAction = entry.Return.FinalAction.ToString(),
+                    qualified = entry.Return.Qualified,
+                    returnReason = entry.Return.ReturnReason,
+                    isEligibleForRestockEvaluation = entry.IsEligible,
+                    failedChecklistFlags = entry.Warnings,
+                    checklist = entry.Checklist
+                },
+                userId,
+                ipAddress,
+                BloodReturnProcessing.Truncate255(reasonText),
+                now);
+
+            _context.AuditLogs.Add(itemAuditLog);
+            returnAuditPairs.Add((entry.Return, entry.Bag, itemAuditLog, entry.IsEligible, entry.Warnings));
+        }
+
+        await _context.SaveChangesAsync();
+
+        foreach (var pair in returnAuditPairs)
+        {
+            var statusNote = pair.IsEligible
+                ? $"Phong tỏa túi máu theo lô hoàn trả {batch.BatchCode} ({pair.Return.ReturnCode}): {pair.Return.ReturnReason}"
+                : $"Phong tỏa túi máu theo lô hoàn trả {batch.BatchCode} ({pair.Return.ReturnCode}) [Cảnh báo tiêu hủy: {string.Join("; ", pair.Warnings)}]: {pair.Return.ReturnReason}";
+
+            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+            {
+                BagId = pair.Bag.BagId,
+                FromStatus = BagStatus.ISSUED,
+                ToStatus = BagStatus.LOCKED,
+                PerformedById = userId,
+                AuditLogId = pair.AuditLog.LogId,
+                Notes = BloodReturnProcessing.Truncate255(statusNote),
+                CreatedAt = now
+            });
+        }
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return await LoadReturnBatchDtoAsync(batch.Id, now);
+    }
+
+    public async Task<ReturnBatchDto> GetReturnBatchByCodeAsync(string batchCode, Guid userId)
+    {
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(
+            _context,
+            userId,
+            "Thông tin người dùng không hợp lệ.");
+
+        var rawCode = batchCode?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawCode))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Mã barcode lô hoàn trả (batchCode) không được để trống.");
+        }
+
+        var normalizedCode = rawCode.ToLowerInvariant();
+        var batch = await BloodReturnProcessing.BuildReturnBatchDetailQuery(_context)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BatchCode.ToLower() == normalizedCode);
+
+        if (batch == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy lô hoàn trả có mã '{rawCode}'.");
+        }
+
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_RETURN_APPROVE");
+
+        if (!canViewAll && batch.DepartmentId != currentUser.DepartmentId)
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền xem lô hoàn trả thuộc khoa của mình.");
+        }
+
+        return await MapReturnBatchToDtoAsync(batch, DateTime.UtcNow);
+    }
+
+    public async Task<PagedResult<ReturnBatchDto>> GetReturnBatchesAsync(ReturnBatchFilterDto filter, Guid userId)
+    {
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(
+            _context,
+            userId,
+            "Thông tin người dùng không hợp lệ.");
+
+        BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
+
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_RETURN_APPROVE");
+
+        var query = BloodReturnProcessing.BuildReturnBatchDetailQuery(_context)
+            .AsNoTracking();
+
+        if (!canViewAll)
+        {
+            query = query.Where(b => b.DepartmentId == currentUser.DepartmentId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Status))
+        {
+            if (!Enum.TryParse<ReturnBatchStatus>(filter.Status.Trim(), true, out var statusFilter))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Trạng thái lô hoàn trả '{filter.Status}' không hợp lệ.");
+            }
+
+            query = query.Where(b => b.Status == statusFilter);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var kw = filter.Search.Trim();
+            query = query.Where(b =>
+                EF.Functions.ILike(b.BatchCode, $"%{kw}%") ||
+                (b.Department != null && EF.Functions.ILike(b.Department.DepartmentName, $"%{kw}%")) ||
+                b.Returns.Any(r =>
+                    EF.Functions.ILike(r.ReturnCode, $"%{kw}%") ||
+                    (r.Allocation != null && r.Allocation.Bag != null && EF.Functions.ILike(r.Allocation.Bag.Barcode, $"%{kw}%"))));
+        }
+
+        var totalCount = await query.CountAsync();
+        var batches = await query
+            .OrderByDescending(b => b.CreatedAt)
+            .ThenByDescending(b => b.Id)
+            .Skip((filter.PageNumber - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync();
+
+        var bagIds = batches
+            .SelectMany(b => b.Returns)
+            .Where(r => r.Allocation != null)
+            .Select(r => r.Allocation!.BagId)
+            .Distinct()
+            .ToList();
+
+        var returnIds = batches
+            .SelectMany(b => b.Returns)
+            .Select(r => r.ReturnId)
+            .Distinct()
+            .ToList();
+
+        var restockCounts = await BloodReturnProcessing.CountPreviousRestocksByBagIdsAsync(_context, bagIds);
+        var clinicalWarningsMap = await BloodReturnProcessing.GetClinicalChecklistWarningsAsync(_context, returnIds);
+        var now = DateTime.UtcNow;
+
+        return new PagedResult<ReturnBatchDto>
+        {
+            Items = batches.Select(b => b.ToReturnBatchDto(restockCounts, clinicalWarningsMap, now)).ToList(),
+            TotalCount = totalCount,
+            PageNumber = filter.PageNumber,
+            PageSize = filter.PageSize
+        };
+    }
+
+    public async Task<ReturnBatchDto> ReceiveReturnBatchAsync(
+        string batchCode,
+        ReceiveReturnBatchRequest? request,
+        Guid userId,
+        string? ipAddress)
+    {
+        await BloodRequestProcessing.EnsureActiveUserAsync(
+            _context,
+            userId,
+            "Thông tin người nhận lô hoàn trả không hợp lệ.");
+
+        var rawCode = batchCode?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawCode))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Mã barcode lô hoàn trả (batchCode) không được để trống.");
+        }
+
+        var receiveNotes = string.IsNullOrWhiteSpace(request?.Notes) ? null : request!.Notes!.Trim();
+        if (receiveNotes != null && receiveNotes.Length > 500)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Ghi chú tiếp nhận tối đa 500 ký tự.");
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var normalizedCode = rawCode.ToLowerInvariant();
+        var batch = await BloodReturnProcessing.BuildReturnBatchDetailQuery(_context)
+            .FirstOrDefaultAsync(b => b.BatchCode.ToLower() == normalizedCode);
+
+        if (batch == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy lô hoàn trả có mã '{rawCode}'.");
+        }
+
+        if (batch.Status == ReturnBatchStatus.RECEIVED_AT_BBNK || batch.Status == ReturnBatchStatus.COMPLETED)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict, $"Lô hoàn trả {batch.BatchCode} đã được Ngân hàng máu xác nhận tiếp nhận trước đó.");
+        }
+
+        if (batch.Status == ReturnBatchStatus.CANCELLED)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict, $"Lô hoàn trả {batch.BatchCode} đã bị hủy trước đó.");
+        }
+
+        if (batch.Status != ReturnBatchStatus.DISPATCHED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Lô hoàn trả {batch.BatchCode} đang ở trạng thái '{batch.Status}', chỉ có thể nhận lô đang ở trạng thái DISPATCHED.");
+        }
+
+        var now = DateTime.UtcNow;
+        var oldStatus = batch.Status;
+
+        batch.Status = ReturnBatchStatus.RECEIVED_AT_BBNK;
+        batch.ReceivedByUserId = userId;
+        batch.ReceivedAt = now;
+
+        if (receiveNotes != null)
+        {
+            var mergedNotes = string.IsNullOrWhiteSpace(batch.Notes)
+                ? $"[BBNK nhận lô] {receiveNotes}"
+                : $"{batch.Notes}\n[BBNK nhận lô] {receiveNotes}";
+            batch.Notes = mergedNotes.Length <= 500 ? mergedNotes : mergedNotes[..500];
+        }
+
+        foreach (var item in batch.Returns.Where(r => r.FinalAction == ReturnFinalAction.PENDING_INSPECTION))
+        {
+            item.ReceivedBy = userId;
+        }
+
+        var auditLog = BloodHandoverProcessing.BuildAuditLog(
+            "blood_return_batches",
+            batch.Id,
+            ActionType.STATUS_CHANGE,
+            new { status = oldStatus.ToString() },
+            new
+            {
+                status = batch.Status.ToString(),
+                receivedByUserId = batch.ReceivedByUserId,
+                receivedAt = batch.ReceivedAt,
+                notes = batch.Notes,
+                itemCount = batch.Returns.Count
+            },
+            userId,
+            ipAddress,
+            BloodReturnProcessing.Truncate255($"Ngân hàng máu xác nhận nhận thùng lô hoàn trả {batch.BatchCode} gồm {batch.Returns.Count} túi máu."),
+            now);
+
+        _context.AuditLogs.Add(auditLog);
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return await LoadReturnBatchDtoAsync(batch.Id, now);
+    }
+
     public async Task<CancelBloodReturnResponse> CancelBloodReturnAsync(Guid returnId, CancelBloodReturnRequest? request, Guid userId, string? ipAddress)
     {
         var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, userId, "Thông tin người hủy phiếu hoàn trả không hợp lệ.");
@@ -134,6 +643,7 @@ public class BloodReturnsService : IBloodReturnsService
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         var bloodReturn = await _context.BloodReturns
+            .Include(br => br.BloodReturnBatch)
             .Include(br => br.Allocation)
                 .ThenInclude(a => a!.Bag)
             .Include(br => br.Allocation)
@@ -147,6 +657,14 @@ public class BloodReturnsService : IBloodReturnsService
                 currentUser,
                 bloodReturn.Allocation.Request,
                 "Bạn chỉ có quyền hủy phiếu hoàn trả thuộc khoa của mình.");
+        }
+
+        if (bloodReturn?.BloodReturnBatch != null &&
+            (bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.RECEIVED_AT_BBNK ||
+             bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.COMPLETED))
+        {
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} đã được Ngân hàng máu tiếp nhận, không thể hủy phiếu hoàn trả.");
         }
 
         BloodReturnProcessing.ValidatePendingReturnForInspection(
@@ -219,6 +737,32 @@ public class BloodReturnsService : IBloodReturnsService
             CreatedAt = now
         });
 
+        if (bloodReturn.BloodReturnBatch != null && bloodReturn.BloodReturnBatch.Status != ReturnBatchStatus.CANCELLED)
+        {
+            var hasRemainingActiveItems = await _context.BloodReturns
+                .AnyAsync(r =>
+                    r.BloodReturnBatchId == bloodReturn.BloodReturnBatch.Id &&
+                    r.ReturnId != bloodReturn.ReturnId &&
+                    r.FinalAction != ReturnFinalAction.CANCELLED);
+
+            if (!hasRemainingActiveItems)
+            {
+                var oldBatchStatus = bloodReturn.BloodReturnBatch.Status;
+                bloodReturn.BloodReturnBatch.Status = ReturnBatchStatus.CANCELLED;
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_return_batches",
+                    bloodReturn.BloodReturnBatch.Id,
+                    ActionType.STATUS_CHANGE,
+                    new { status = oldBatchStatus.ToString() },
+                    new { status = ReturnBatchStatus.CANCELLED.ToString(), cancelReason = appliedCancelReason },
+                    userId,
+                    ipAddress,
+                    BloodReturnProcessing.Truncate255($"Tự động hủy lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} do toàn bộ túi trong lô đã hủy hoàn trả."),
+                    now));
+            }
+        }
+
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
@@ -234,6 +778,7 @@ public class BloodReturnsService : IBloodReturnsService
 
         var query = _context.BloodReturns
             .AsNoTracking()
+            .Include(br => br.BloodReturnBatch)
             .Include(br => br.ReturnedByUser)
             .Include(br => br.Allocation)
                 .ThenInclude(a => a!.Bag)
@@ -261,6 +806,7 @@ public class BloodReturnsService : IBloodReturnsService
             var kw = filter.Search.Trim();
             query = query.Where(br =>
                 EF.Functions.ILike(br.ReturnCode, $"%{kw}%") ||
+                (br.BloodReturnBatch != null && EF.Functions.ILike(br.BloodReturnBatch.BatchCode, $"%{kw}%")) ||
                 EF.Functions.ILike(br.Allocation!.Bag!.Barcode, $"%{kw}%") ||
                 EF.Functions.ILike(br.Allocation.Request!.RequestCode, $"%{kw}%") ||
                 EF.Functions.ILike(br.Allocation.Request.PatientCode, $"%{kw}%") ||
@@ -318,6 +864,7 @@ public class BloodReturnsService : IBloodReturnsService
 
         var bloodReturn = await _context.BloodReturns
             .AsNoTracking()
+            .Include(br => br.BloodReturnBatch)
             .Include(br => br.ReturnedByUser)
             .Include(br => br.Allocation)
                 .ThenInclude(a => a!.Bag)
@@ -378,6 +925,7 @@ public class BloodReturnsService : IBloodReturnsService
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         var bloodReturn = await _context.BloodReturns
+            .Include(br => br.BloodReturnBatch)
             .Include(br => br.Allocation)
                 .ThenInclude(a => a!.Bag)
                     .ThenInclude(b => b!.ComponentType)
@@ -392,7 +940,23 @@ public class BloodReturnsService : IBloodReturnsService
                 ? $"Túi máu {bloodReturn.Allocation.Bag.Barcode} đang ở trạng thái '{bloodReturn.Allocation.Bag.Status}', chỉ có thể kiểm định túi đang phong tỏa (LOCKED)."
                 : "Túi máu không ở trạng thái LOCKED.");
 
-        var bag = bloodReturn!.Allocation!.Bag!;
+        if (bloodReturn!.BloodReturnBatch != null)
+        {
+            var batchStatus = bloodReturn.BloodReturnBatch.Status;
+            if (batchStatus is ReturnBatchStatus.PREPARING or ReturnBatchStatus.DISPATCHED)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} đang ở trạng thái '{batchStatus}'. Ngân hàng máu phải quét mã lô xác nhận nhận thùng (RECEIVED_AT_BBNK) trước khi kiểm định từng túi.");
+            }
+
+            if (batchStatus is ReturnBatchStatus.CANCELLED or ReturnBatchStatus.COMPLETED)
+            {
+                throw new HttpException(StatusCodes.Status409Conflict,
+                    $"Lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} đang ở trạng thái '{batchStatus}', không thể kiểm định thêm túi.");
+            }
+        }
+
+        var bag = bloodReturn.Allocation!.Bag!;
         var now = DateTime.UtcNow;
         var oldFinalAction = bloodReturn.FinalAction;
         var oldQualified = bloodReturn.Qualified;
@@ -404,7 +968,7 @@ public class BloodReturnsService : IBloodReturnsService
         bloodReturn.ProcessedAt = now;
         bloodReturn.Allocation.Status = AllocationStatus.RETURNED;
 
-        StorageLocation? targetLocation = null;
+        StorageLocation targetLocation;
         string? appliedDiscardReason = null;
         string responseMessage;
 
@@ -434,12 +998,10 @@ public class BloodReturnsService : IBloodReturnsService
             bloodReturn.Qualified = false;
             bloodReturn.FinalAction = ReturnFinalAction.DISCARD;
             bag.Status = BagStatus.LOCKED;
-            bag.LocationId = targetLocation?.LocationId;
+            bag.LocationId = targetLocation.LocationId;
             bag.DiscardReason = appliedDiscardReason;
 
-            responseMessage = targetLocation != null
-                ? $"Từ chối tái nhập kho: Túi máu {bag.Barcode} được giữ trạng thái tạm khóa (LOCKED), đưa vào khu vực chờ hủy '{targetLocation.RefrigeratorName} - {targetLocation.ShelfNumber}' để lập biên bản tiêu hủy."
-                : $"Từ chối tái nhập kho: Túi máu {bag.Barcode} được giữ trạng thái tạm khóa (LOCKED) để chờ lập biên bản tiêu hủy.";
+            responseMessage = $"Từ chối tái nhập kho: Túi máu {bag.Barcode} được giữ trạng thái tạm khóa (LOCKED), đưa vào khu vực chờ hủy '{targetLocation.RefrigeratorName} - {targetLocation.ShelfNumber}' để lập biên bản tiêu hủy.";
         }
 
         var auditLog = BloodHandoverProcessing.BuildAuditLog(
@@ -484,8 +1046,69 @@ public class BloodReturnsService : IBloodReturnsService
         });
 
         await _context.SaveChangesAsync();
+
+        if (bloodReturn.BloodReturnBatch != null)
+        {
+            var hasRemainingPending = await _context.BloodReturns
+                .AnyAsync(r =>
+                    r.BloodReturnBatchId == bloodReturn.BloodReturnBatch.Id &&
+                    r.FinalAction == ReturnFinalAction.PENDING_INSPECTION);
+
+            if (!hasRemainingPending)
+            {
+                var oldBatchStatus = bloodReturn.BloodReturnBatch.Status;
+                bloodReturn.BloodReturnBatch.Status = ReturnBatchStatus.COMPLETED;
+                bloodReturn.BloodReturnBatch.CompletedAt = now;
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_return_batches",
+                    bloodReturn.BloodReturnBatch.Id,
+                    ActionType.STATUS_CHANGE,
+                    new { status = oldBatchStatus.ToString() },
+                    new
+                    {
+                        status = ReturnBatchStatus.COMPLETED.ToString(),
+                        completedAt = now
+                    },
+                    userId,
+                    ipAddress,
+                    BloodReturnProcessing.Truncate255($"Hoàn tất kiểm định toàn bộ túi máu trong lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode}."),
+                    now));
+
+                await _context.SaveChangesAsync();
+            }
+        }
+
         await transaction.CommitAsync();
 
         return bloodReturn.ToProcessResponse(bag, targetLocation, appliedDiscardReason, currentUser, responseMessage);
+    }
+
+    private async Task<ReturnBatchDto> LoadReturnBatchDtoAsync(Guid batchId, DateTime nowUtc)
+    {
+        var batch = await BloodReturnProcessing.BuildReturnBatchDetailQuery(_context)
+            .AsNoTracking()
+            .FirstAsync(b => b.Id == batchId);
+
+        return await MapReturnBatchToDtoAsync(batch, nowUtc);
+    }
+
+    private async Task<ReturnBatchDto> MapReturnBatchToDtoAsync(BloodReturnBatch batch, DateTime nowUtc)
+    {
+        var bagIds = batch.Returns
+            .Where(r => r.Allocation != null)
+            .Select(r => r.Allocation!.BagId)
+            .Distinct()
+            .ToList();
+
+        var returnIds = batch.Returns
+            .Select(r => r.ReturnId)
+            .Distinct()
+            .ToList();
+
+        var restockCounts = await BloodReturnProcessing.CountPreviousRestocksByBagIdsAsync(_context, bagIds);
+        var clinicalWarningsMap = await BloodReturnProcessing.GetClinicalChecklistWarningsAsync(_context, returnIds);
+
+        return batch.ToReturnBatchDto(restockCounts, clinicalWarningsMap, nowUtc);
     }
 }

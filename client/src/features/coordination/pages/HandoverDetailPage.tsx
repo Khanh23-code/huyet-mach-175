@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, App, Button, Input, Modal, Result, Select, Spin } from 'antd'
+import { Alert, App, Button, Input, Modal, Result, Spin, Table } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
 import {
     ArrowLeftOutlined,
     CheckCircleOutlined,
     ClockCircleOutlined,
     CloseCircleOutlined,
     InboxOutlined,
+    PrinterOutlined,
+    QrcodeOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
@@ -16,7 +19,9 @@ import type { BagScan } from '@/features/inventory/stockTypes'
 import { parseApiError } from '@/services/apiError'
 import { computeRemainingSeconds, formatCountdown, formatDateTime } from '@/shared/formatters/date'
 import { getStatusMeta, getStatusTone } from '@/features/clinical/format'
+import { playScanBeep, printBatchLabelSlip } from '@/shared/utils/scanSound'
 import {
+    BarcodeScanBox,
     BarcodeSvg,
     BloodGroupTag,
     PageContainer,
@@ -26,36 +31,39 @@ import {
 } from '@/shared/components'
 import {
     useCancelHandoverSession,
-    useCreateHandoverSession,
+    useDispatchHandoverBatch,
+    useHandoverBatchByCode,
     useHandoverSessionDetail,
+    useOpenHandoverBatch,
     usePendingHandoverSessions,
+    useReservedHandoverRequests,
+    useScanBagForDispatch,
 } from '../hooks'
-import type { HandoverSessionStatus } from '../types'
+import type { HandoverSessionDto, HandoverSessionItemDto, HandoverSessionStatus } from '../types'
 import '@/shared/styles/HandoverLayout.css'
 
 interface LocationState {
     scannedBag?: BagScan
+    session?: HandoverSessionDto
 }
-
-const TIMEOUT_OPTIONS = [
-    { value: 3, label: '3 phút' },
-    { value: 4, label: '4 phút' },
-    { value: 5, label: '5 phút (Mặc định)' },
-]
 
 function getSessionStatusBadge(status: HandoverSessionStatus): {
     label: string
-    tone: 'info' | 'success' | 'warning' | 'danger'
+    tone: 'info' | 'success' | 'warning' | 'danger' | 'primary'
 } {
     switch (status) {
-        case 'CONFIRMED':
-            return { label: 'Đã xác nhận bàn giao', tone: 'success' }
+        case 'PREPARING':
+            return { label: 'Đang quét đóng gói lô', tone: 'primary' }
+        case 'DISPATCHED':
+            return { label: 'Đã chốt xuất kho — Chờ Lâm sàng nhận', tone: 'info' }
+        case 'RECEIVED':
+            return { label: 'Lâm sàng đã nhận đủ lô', tone: 'success' }
         case 'CANCELLED':
-            return { label: 'Đã hủy sớm', tone: 'warning' }
+            return { label: 'Đã hủy phiên', tone: 'warning' }
         case 'EXPIRED':
-            return { label: 'Đã hết hạn - tự hoàn tác', tone: 'danger' }
+            return { label: 'Đã hết hạn', tone: 'danger' }
         default:
-            return { label: 'Đang chờ Lâm sàng xác nhận', tone: 'info' }
+            return { label: 'Đang xử lý', tone: 'info' }
     }
 }
 
@@ -71,47 +79,68 @@ export default function HandoverDetailPage() {
     const { can } = usePermission()
     const canApprove = can(PERMISSIONS.BLOOD_REQUEST_APPROVE)
 
-    const createSessionMutation = useCreateHandoverSession()
+    const openBatchMutation = useOpenHandoverBatch()
+    const scanDispatchMutation = useScanBagForDispatch()
+    const dispatchBatchMutation = useDispatchHandoverBatch()
     const cancelSessionMutation = useCancelHandoverSession()
 
-    const decodedBarcode = rawParam ? decodeURIComponent(rawParam) : ''
+    const decodedParam = rawParam ? decodeURIComponent(rawParam).trim() : ''
+    const isBatchCodeParam = /^LOT-HO-/i.test(decodedParam)
     const querySessionId = searchParams.get('sessionId')?.trim() || null
 
     const [bag, setBag] = useState<BagScan | null>(() =>
-        state?.scannedBag && state.scannedBag.barcode === decodedBarcode ? state.scannedBag : null,
+        !isBatchCodeParam && state?.scannedBag && state.scannedBag.barcode === decodedParam
+            ? state.scannedBag
+            : null,
     )
     const [loadingBag, setLoadingBag] = useState<boolean>(
-        () => !(state?.scannedBag && state.scannedBag.barcode === decodedBarcode),
+        () => !isBatchCodeParam && Boolean(decodedParam) && !(state?.scannedBag && state.scannedBag.barcode === decodedParam),
     )
     const [loadError, setLoadError] = useState<string | null>(null)
-    const [timeoutMinutes, setTimeoutMinutes] = useState<number>(5)
-    const [createdSessionId, setCreatedSessionId] = useState<string | null>(querySessionId)
-    const [confirmError, setConfirmError] = useState<string | null>(null)
+    const [createdSessionId, setCreatedSessionId] = useState<string | null>(
+        querySessionId || state?.session?.handoverSessionId || null,
+    )
+    const [scanError, setScanError] = useState<string | null>(null)
+    const [actionError, setActionError] = useState<string | null>(null)
     const [cancelModalOpen, setCancelModalOpen] = useState(false)
     const [cancelReason, setCancelReason] = useState('')
+    const [slipModalBatch, setSlipModalBatch] = useState<HandoverSessionDto | null>(null)
     const [nowMs, setNowMs] = useState(() => Date.now())
 
     const pendingSessionsQuery = usePendingHandoverSessions(undefined, {
-        enabled: !createdSessionId && Boolean(decodedBarcode),
+        enabled: !createdSessionId && !isBatchCodeParam && Boolean(decodedParam),
+    })
+    const reservedRequestsQuery = useReservedHandoverRequests(undefined, {
+        enabled: !isBatchCodeParam && canApprove,
     })
 
     const matchedPendingSessionId = useMemo(() => {
         if (createdSessionId) return createdSessionId
-        if (!decodedBarcode) return null
-        const normalized = decodedBarcode.trim().toLowerCase()
-        const hit = (pendingSessionsQuery.data ?? []).find((s) =>
-            s.items.some((i) => i.barcode.trim().toLowerCase() === normalized),
+        if (!decodedParam || isBatchCodeParam) return null
+        const normalized = decodedParam.toLowerCase()
+        const hit = (pendingSessionsQuery.data ?? []).find(
+            (s) =>
+                s.batchCode?.toLowerCase() === normalized ||
+                s.sessionCode?.toLowerCase() === normalized ||
+                s.items.some((i) => i.barcode.trim().toLowerCase() === normalized),
         )
         return hit?.handoverSessionId ?? null
-    }, [createdSessionId, decodedBarcode, pendingSessionsQuery.data])
+    }, [createdSessionId, decodedParam, isBatchCodeParam, pendingSessionsQuery.data])
+
+    const batchByCodeQuery = useHandoverBatchByCode(isBatchCodeParam ? decodedParam : null, {
+        enabled: isBatchCodeParam,
+        refetchInterval: (data) => (data?.status === 'DISPATCHED' ? 4000 : false),
+    })
 
     const sessionDetailQuery = useHandoverSessionDetail(matchedPendingSessionId, {
-        refetchInterval: (data) => (data?.status === 'PENDING' ? 4000 : false),
+        enabled: !isBatchCodeParam && Boolean(matchedPendingSessionId),
+        refetchInterval: (data) => (data?.status === 'DISPATCHED' ? 4000 : false),
     })
-    const activeSession = sessionDetailQuery.data ?? null
+
+    const activeSession = (isBatchCodeParam ? batchByCodeQuery.data : sessionDetailQuery.data) ?? state?.session ?? null
 
     useEffect(() => {
-        if (activeSession?.status !== 'PENDING') return
+        if (activeSession?.status !== 'DISPATCHED') return
         const timer = window.setInterval(() => {
             setNowMs(Date.now())
         }, 1000)
@@ -119,13 +148,18 @@ export default function HandoverDetailPage() {
     }, [activeSession?.status])
 
     useEffect(() => {
-        if (state?.scannedBag && state.scannedBag.barcode === decodedBarcode) {
+        if (isBatchCodeParam) {
+            setLoadingBag(false)
+            setLoadError(null)
             return
         }
-
-        if (!decodedBarcode) {
+        if (state?.scannedBag && state.scannedBag.barcode === decodedParam) {
             setLoadingBag(false)
-            setLoadError('Không có mã barcode túi máu để hiển thị.')
+            return
+        }
+        if (!decodedParam) {
+            setLoadingBag(false)
+            setLoadError('Không có mã barcode túi máu hoặc mã lô để hiển thị.')
             return
         }
 
@@ -134,12 +168,14 @@ export default function HandoverDetailPage() {
         setLoadError(null)
 
         stockApi
-            .scan(decodedBarcode)
+            .scan(decodedParam)
             .then((res) => {
                 if (!cancelled) setBag(res)
             })
             .catch((err) => {
-                if (!cancelled) setLoadError(parseApiError(err).message)
+                if (!cancelled && !matchedPendingSessionId) {
+                    setLoadError(parseApiError(err).message)
+                }
             })
             .finally(() => {
                 if (!cancelled) setLoadingBag(false)
@@ -148,34 +184,81 @@ export default function HandoverDetailPage() {
         return () => {
             cancelled = true
         }
-    }, [decodedBarcode, state])
+    }, [decodedParam, isBatchCodeParam, matchedPendingSessionId, state])
 
-    const isExpired = Boolean(
-        bag && (bag.isExpired || new Date(bag.expiredAt).getTime() <= nowMs),
-    )
-    const isEligibleToOpenSession = Boolean(
-        bag &&
-            !activeSession &&
+    const matchedReservedRequest = useMemo(() => {
+        if (!bag) return null
+        const normalized = bag.barcode.trim().toLowerCase()
+        return (
+            (reservedRequestsQuery.data ?? []).find((r) =>
+                r.bags.some((b) => b.barcode.trim().toLowerCase() === normalized),
+            ) ?? null
+        )
+    }, [bag, reservedRequestsQuery.data])
+
+    const isBagExpired = Boolean(bag && (bag.isExpired || new Date(bag.expiredAt).getTime() <= nowMs))
+    const canOpenBatchForBag = Boolean(
+        !activeSession &&
+            bag &&
+            matchedReservedRequest &&
             bag.currentStatus === 'RESERVED' &&
             !bag.isLocked &&
             !bag.isDiscarded &&
-            !isExpired,
+            !isBagExpired,
     )
 
-    const handleCreateSession = async (barcodesToOpen: string[]) => {
-        if (!canApprove || barcodesToOpen.length === 0 || createSessionMutation.isPending) return
-        setConfirmError(null)
+    const handleOpenBatchForRequest = async () => {
+        if (!canApprove || !matchedReservedRequest || openBatchMutation.isPending) return
+        setActionError(null)
         try {
-            const session = await createSessionMutation.mutateAsync({
-                barcodes: barcodesToOpen,
-                timeoutMinutes,
+            const session = await openBatchMutation.mutateAsync({
+                requestId: matchedReservedRequest.requestId,
             })
             setCreatedSessionId(session.handoverSessionId)
-            setSearchParams({ sessionId: String(session.handoverSessionId) }, { replace: true })
-            message.success(`Đã mở phiên bàn giao ${session.sessionCode}. Chờ Lâm sàng quét xác nhận!`)
+            setSearchParams({ sessionId: session.handoverSessionId }, { replace: true })
+            message.success(`Đã mở lô ${session.batchCode} (${session.totalItemsCount} túi). Vui lòng quét từng túi để đóng thùng!`)
         } catch (err) {
             const msg = parseApiError(err).message
-            setConfirmError(msg)
+            setActionError(msg)
+            message.error(msg)
+        }
+    }
+
+    const handleScanBagIntoBatch = async (rawBarcode: string) => {
+        if (!activeSession || activeSession.status !== 'PREPARING' || scanDispatchMutation.isPending) return
+        const bagCode = rawBarcode.trim()
+        if (!bagCode) return
+
+        setScanError(null)
+        try {
+            const updated = await scanDispatchMutation.mutateAsync({
+                sessionId: activeSession.handoverSessionId,
+                data: { bagCode },
+            })
+            playScanBeep('success')
+            message.success(`Đã xác nhận túi ${bagCode} (${updated.scannedItemsCount}/${updated.totalItemsCount})`)
+        } catch (err) {
+            playScanBeep('error')
+            const msg = parseApiError(err).message
+            setScanError(msg)
+            message.error(msg)
+        }
+    }
+
+    const handleDispatchBatch = async () => {
+        if (!activeSession || activeSession.status !== 'PREPARING' || dispatchBatchMutation.isPending) return
+        setActionError(null)
+        try {
+            const dispatched = await dispatchBatchMutation.mutateAsync({
+                sessionId: activeSession.handoverSessionId,
+            })
+            playScanBeep('success')
+            setSlipModalBatch(dispatched)
+            message.success(`Đã chốt xuất kho lô ${dispatched.batchCode}!`)
+        } catch (err) {
+            playScanBeep('error')
+            const msg = parseApiError(err).message
+            setActionError(msg)
             message.error(msg)
         }
     }
@@ -189,21 +272,104 @@ export default function HandoverDetailPage() {
             })
             setCancelModalOpen(false)
             setCancelReason('')
-            message.success(`Đã hủy sớm phiên ${res.sessionCode}. Toàn bộ túi máu giữ nguyên trạng thái giữ chỗ.`)
+            message.success(`Đã hủy lô ${res.batchCode || res.sessionCode}. Toàn bộ túi máu giữ nguyên trạng thái giữ chỗ.`)
         } catch (err) {
             message.error(parseApiError(err).message)
         }
     }
 
-    const handleBackToScan = () => {
-        navigate('/coordination/handover')
+    const handlePrintBatchSlip = (batch: HandoverSessionDto) => {
+        const code = batch.batchCode || batch.sessionCode
+        printBatchLabelSlip({
+            title: 'PHIẾU GIAO NHẬN LÔ MÁU XUẤT KHO',
+            batchCode: code,
+            metaRows: [
+                { label: 'Mã lô (Barcode)', value: code },
+                { label: 'Phiếu yêu cầu', value: batch.requestCode },
+                { label: 'Người bệnh', value: `${batch.patientName} (${batch.patientCode}) - ${batch.patientBloodType}` },
+                { label: 'Khoa / Bác sĩ', value: `${batch.departmentName || '—'} - ${batch.doctorName || '—'}` },
+                { label: 'Thời gian chốt xuất', value: formatDateTime(batch.dispatchedAt || batch.createdAt) },
+                { label: 'Tổng số túi trong lô', value: `${batch.totalItemsCount} túi` },
+            ],
+            items: batch.items.map((item) => ({
+                barcode: item.barcode,
+                detail: `${item.componentName} (${item.componentCode}) · ${item.bloodType} · ${item.volumeMl} ml`,
+                extra: `HSD: ${formatDateTime(item.expiredAt)}`,
+            })),
+        })
     }
 
     const sessionBadge = activeSession ? getSessionStatusBadge(activeSession.status) : null
     const remainingSeconds =
-        activeSession && activeSession.status === 'PENDING'
+        activeSession && activeSession.status === 'DISPATCHED'
             ? computeRemainingSeconds(activeSession.expiresAt, nowMs)
             : 0
+    const allBagsScanned = Boolean(
+        activeSession && activeSession.totalItemsCount > 0 && activeSession.scannedItemsCount >= activeSession.totalItemsCount,
+    )
+
+    const batchItemColumns: ColumnsType<HandoverSessionItemDto> = useMemo(
+        () => [
+            {
+                title: 'TÚI MÁU',
+                dataIndex: 'barcode',
+                key: 'barcode',
+                render: (barcode: string) => <span className="handover-code-mono">{barcode}</span>,
+            },
+            {
+                title: 'NHÓM MÁU',
+                dataIndex: 'bloodType',
+                key: 'bloodType',
+                align: 'center',
+                width: 100,
+                render: (bt: string) => <BloodGroupTag value={bt} size="sm" />,
+            },
+            {
+                title: 'CHẾ PHẨM / THỂ TÍCH',
+                key: 'component',
+                render: (_, item) => (
+                    <div>
+                        <div style={{ fontWeight: 600 }}>{item.componentName}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)' }}>
+                            {item.componentCode} · {item.volumeMl} ml
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                title: 'VỊ TRÍ TỦ',
+                dataIndex: 'locationName',
+                key: 'locationName',
+                render: (loc?: string | null) =>
+                    loc ? <StatusPill tone="info" dot={false}>{loc}</StatusPill> : '—',
+            },
+            {
+                title: 'KIỂM TRA ĐÓNG LÔ',
+                key: 'scanState',
+                width: 210,
+                render: (_, item) =>
+                    item.isScannedAtDispatch ? (
+                        <div>
+                            <StatusPill tone="success">
+                                <CheckCircleOutlined /> Đã quét vào lô
+                            </StatusPill>
+                            {item.scannedAt && (
+                                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)', marginTop: 2 }}>
+                                    {formatDateTime(item.scannedAt)}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <StatusPill tone="warning">Chờ quét barcode</StatusPill>
+                    ),
+            },
+        ],
+        [],
+    )
+
+    const isLoadingInitial = isBatchCodeParam
+        ? batchByCodeQuery.isLoading
+        : loadingBag && !activeSession && sessionDetailQuery.isLoading
 
     return (
         <PageContainer className="handover-page">
@@ -211,13 +377,13 @@ export default function HandoverDetailPage() {
                 breadcrumb={[
                     { title: 'Điều phối Kho máu', path: '/coordination/queue' },
                     { title: 'Bàn giao cấp phát máu', path: '/coordination/handover' },
-                    { title: 'Thông tin phiên & túi máu bàn giao' },
+                    { title: activeSession?.batchCode || decodedParam || 'Chi tiết lô bàn giao' },
                 ]}
-                title="Bàn giao cấp phát máu"
-                subtitle="Mở phiên bàn giao 2 pha và theo dõi trạng thái xác nhận từ khoa Lâm sàng tại quầy."
+                title="Đóng gói & Bàn giao Lô máu"
+                subtitle="Quét từng túi máu vào lô, chốt xuất kho để sinh mã barcode lô và in phiếu giao nhận dán lên thùng lạnh."
                 extra={
                     <StatusPill tone={sessionBadge ? sessionBadge.tone : 'info'}>
-                        {sessionBadge ? sessionBadge.label : 'Chuẩn bị mở phiên bàn giao'}
+                        {sessionBadge ? sessionBadge.label : 'Chuẩn bị mở lô xuất kho'}
                     </StatusPill>
                 }
             />
@@ -238,122 +404,54 @@ export default function HandoverDetailPage() {
                     <span className="handover-role-badge">BBNK</span>
                 </div>
 
-                {loadingBag ? (
+                {isLoadingInitial ? (
                     <div style={{ padding: 48, textAlign: 'center' }}>
-                        <Spin tip="Đang tải thông tin túi máu từ hệ thống..." />
+                        <Spin tip="Đang tải thông tin lô / túi máu..." />
                     </div>
-                ) : loadError || !bag ? (
+                ) : !activeSession && (loadError || !bag) ? (
                     <Result
                         status="warning"
-                        title="Không thể tải thông tin túi máu"
-                        subTitle={loadError || 'Vui lòng quét lại mã barcode túi máu.'}
+                        title="Không thể tải thông tin lô / túi máu"
+                        subTitle={
+                            (batchByCodeQuery.error ? parseApiError(batchByCodeQuery.error).message : null) ||
+                            loadError ||
+                            'Vui lòng kiểm tra lại mã barcode.'
+                        }
                         extra={
-                            <Button type="primary" icon={<ArrowLeftOutlined />} onClick={handleBackToScan}>
-                                Quay lại màn hình quét
+                            <Button type="primary" icon={<ArrowLeftOutlined />} onClick={() => navigate('/coordination/handover')}>
+                                Quay lại màn hình bàn giao
                             </Button>
                         }
                     />
                 ) : (
                     <>
-                        <div className="handover-bag-banner">
-                            <div className="handover-bag-banner__left">
-                                <BloodGroupTag value={bag.bloodGroup} size="lg" />
-                                <div>
-                                    <div className="handover-bag-banner__label">Túi máu đang xem</div>
-                                    <div className="handover-bag-banner__code">{bag.barcode}</div>
-                                    <div className="handover-bag-banner__meta">
-                                        {bag.componentType} - {bag.volumeMl} ml - Hạn {formatDateTime(bag.expiredAt)}
-                                    </div>
-                                </div>
-                            </div>
-                            <StatusPill
-                                tone={
-                                    activeSession?.status === 'CONFIRMED'
-                                        ? 'success'
-                                        : bag.currentStatus === 'RESERVED'
-                                          ? 'primary'
-                                          : 'warning'
-                                }
-                            >
-                                {activeSession?.status === 'CONFIRMED'
-                                    ? 'Đã xuất kho'
-                                    : bag.currentStatusLabel}
-                            </StatusPill>
-                        </div>
-
-                        <div className="handover-detail-box">
-                            <div className="handover-detail-box__header">
-                                <div>
-                                    <div className="handover-detail-box__eyebrow">Thông tin túi máu</div>
-                                    <div className="handover-detail-box__code">{bag.barcode}</div>
-                                </div>
-                                <div style={{ width: 180 }}>
-                                    <BarcodeSvg value={bag.barcode} height={42} />
-                                </div>
-                            </div>
-
-                            <div className="handover-detail-grid">
-                                <div className="handover-kv">
-                                    <span>Mã barcode</span>
-                                    <strong>{bag.barcode}</strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Nhóm máu</span>
-                                    <strong><BloodGroupTag value={bag.bloodGroup} size="sm" /></strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Chế phẩm</span>
-                                    <strong>{bag.componentType} ({bag.componentTypeCode})</strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Thể tích</span>
-                                    <strong>{bag.volumeMl} ml</strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Ngày lấy máu</span>
-                                    <strong>{formatDateTime(bag.collectedAt)}</strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Hạn sử dụng</span>
-                                    <strong>{formatDateTime(bag.expiredAt)}</strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Vị trí kho hiện tại</span>
-                                    <strong>
-                                        {activeSession?.status === 'CONFIRMED'
-                                            ? 'Đã xuất khỏi tủ kho'
-                                            : bag.storageLocation?.locationName || '—'}
-                                    </strong>
-                                </div>
-                                <div className="handover-kv">
-                                    <span>Trạng thái túi</span>
-                                    <strong>
-                                        {activeSession?.status === 'CONFIRMED'
-                                            ? 'Đã xuất kho bàn giao'
-                                            : bag.currentStatusLabel}
-                                    </strong>
-                                </div>
-                            </div>
-                        </div>
-
                         {activeSession ? (
                             <>
-                                {activeSession.status === 'PENDING' && (
+                                {activeSession.status === 'PREPARING' && (
+                                    <Alert
+                                        type="info"
+                                        showIcon
+                                        message={`Đang đóng gói lô ${activeSession.batchCode} (${activeSession.scannedItemsCount}/${activeSession.totalItemsCount} túi đã quét)`}
+                                        description="Quét liên tiếp barcode từng túi máu trong danh sách bên dưới. Khi đủ số lượng, bấm 'Chốt xuất kho & Tạo mã lô' để khóa lô và sinh mã barcode lô."
+                                    />
+                                )}
+
+                                {activeSession.status === 'DISPATCHED' && (
                                     <Alert
                                         type="warning"
                                         showIcon
                                         icon={<ClockCircleOutlined />}
-                                        message={`Phiên ${activeSession.sessionCode} đang chờ Lâm sàng xác nhận (${remainingSeconds > 0 ? `còn ${formatCountdown(remainingSeconds)}` : 'hết giờ - đang tự động hoàn tác'})`}
-                                        description="Quy tắc tại quầy: Túi máu vẫn đang giữ chỗ trong tủ bảo quản. Chỉ trao túi vào thùng bảo ôn sau khi màn hình báo đã xác nhận."
+                                        message={`Lô ${activeSession.batchCode} đã chốt xuất kho — Chờ Lâm sàng quét nhận (${remainingSeconds > 0 ? `còn ${formatCountdown(remainingSeconds)}` : 'đang chờ xác nhận'})`}
+                                        description="In phiếu mã vạch lô dán lên thùng lạnh. Điều dưỡng khoa lâm sàng chỉ cần quét mã lô 1 lần để nhận toàn bộ túi."
                                     />
                                 )}
 
-                                {activeSession.status === 'CONFIRMED' && (
+                                {activeSession.status === 'RECEIVED' && (
                                     <Alert
                                         type="success"
                                         showIcon
-                                        message={`Phiên ${activeSession.sessionCode} đã xác nhận thành công`}
-                                        description={`Lâm sàng (${activeSession.confirmedByName || 'Nhân sự lâm sàng'}) đã xác nhận lúc ${formatDateTime(activeSession.confirmedAt)}. Toàn bộ túi đã xuất kho — có thể trao túi máu cho người lĩnh.`}
+                                        message={`Lô ${activeSession.batchCode} đã bàn giao thành công`}
+                                        description={`Lâm sàng (${activeSession.confirmedByName || 'Điều dưỡng'}) đã quét mã lô xác nhận nhận đủ ${activeSession.items.length} túi lúc ${formatDateTime(activeSession.confirmedAt)}.`}
                                     />
                                 )}
 
@@ -363,12 +461,12 @@ export default function HandoverDetailPage() {
                                         showIcon
                                         message={
                                             activeSession.status === 'EXPIRED'
-                                                ? `Phiên ${activeSession.sessionCode} đã quá thời gian chờ`
-                                                : `Phiên ${activeSession.sessionCode} đã được hủy sớm`
+                                                ? `Lô ${activeSession.batchCode} đã quá thời gian chờ`
+                                                : `Lô ${activeSession.batchCode} đã hủy`
                                         }
                                         description={
                                             activeSession.cancelReason ||
-                                            'Toàn bộ túi máu trong phiên đã quay về trạng thái giữ chỗ và giữ nguyên vị trí tủ để có thể mở lại phiên mới.'
+                                            'Toàn bộ túi máu giữ nguyên trạng thái giữ chỗ để mở lại lô mới.'
                                         }
                                     />
                                 )}
@@ -376,14 +474,24 @@ export default function HandoverDetailPage() {
                                 <div className="handover-detail-box">
                                     <div className="handover-detail-box__header">
                                         <div>
-                                            <div className="handover-detail-box__eyebrow">Chi tiết phiên & Phiếu yêu cầu</div>
+                                            <div className="handover-detail-box__eyebrow">Mã Lô & Phiếu yêu cầu</div>
                                             <div className="handover-detail-box__code">
-                                                {activeSession.sessionCode} - {activeSession.requestCode}
+                                                {activeSession.batchCode || activeSession.sessionCode} · {activeSession.requestCode}
                                             </div>
                                         </div>
-                                        <StatusPill tone={getStatusTone(activeSession.requestStatus)}>
-                                            {getStatusMeta(activeSession.requestStatus).label}
-                                        </StatusPill>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                            {activeSession.status !== 'PREPARING' && (
+                                                <div style={{ width: 200 }}>
+                                                    <BarcodeSvg
+                                                        value={activeSession.batchCode || activeSession.sessionCode}
+                                                        height={46}
+                                                    />
+                                                </div>
+                                            )}
+                                            <StatusPill tone={getStatusTone(activeSession.requestStatus)}>
+                                                {getStatusMeta(activeSession.requestStatus).label}
+                                            </StatusPill>
+                                        </div>
                                     </div>
 
                                     <div className="handover-detail-grid">
@@ -405,121 +513,170 @@ export default function HandoverDetailPage() {
                                             <span>Mức ưu tiên</span>
                                             <strong><UrgencyTag level={activeSession.urgencyLevel} /></strong>
                                         </div>
-                                    </div>
-
-                                    <div className="handover-detail-box__eyebrow" style={{ marginTop: 8 }}>
-                                        Danh sách túi trong phiên ({activeSession.items.length} túi)
-                                    </div>
-                                    <div className="handover-session-items">
-                                        {activeSession.items.map((item) => (
-                                            <div key={item.allocationId} className="handover-session-chip">
-                                                <span className="text-mono" style={{ fontWeight: 700, color: 'var(--c-text)' }}>
-                                                    {item.barcode}
-                                                </span>
-                                                <span>
-                                                    {item.componentCode} - {item.bloodType} - {item.volumeMl}ml - {item.bagStatus}
-                                                </span>
-                                            </div>
-                                        ))}
+                                        <div className="handover-kv">
+                                            <span>Tiến độ quét túi</span>
+                                            <strong>
+                                                {activeSession.scannedItemsCount} / {activeSession.totalItemsCount} túi
+                                            </strong>
+                                        </div>
+                                        <div className="handover-kv">
+                                            <span>Thời điểm xuất kho</span>
+                                            <strong>
+                                                {activeSession.dispatchedAt ? formatDateTime(activeSession.dispatchedAt) : 'Chưa chốt xuất'}
+                                            </strong>
+                                        </div>
                                     </div>
                                 </div>
+
+                                {activeSession.status === 'PREPARING' && (
+                                    <div style={{ display: 'grid', gap: 12 }}>
+                                        <BarcodeScanBox
+                                            title={`Quét từng túi máu vào lô (${activeSession.scannedItemsCount}/${activeSession.totalItemsCount})`}
+                                            description="Bắn barcode từng túi máu bên dưới. Hệ thống tự động đánh dấu tích xanh hoặc cảnh báo nếu quét sai túi."
+                                            placeholder="Quét hoặc nhập mã barcode túi máu..."
+                                            submitLabel="Xác nhận túi"
+                                            loading={scanDispatchMutation.isPending}
+                                            errorMessage={scanError}
+                                            onClearError={() => setScanError(null)}
+                                            onScan={handleScanBagIntoBatch}
+                                            clearOnSuccess
+                                        />
+                                    </div>
+                                )}
+
+                                <Table<HandoverSessionItemDto>
+                                    size="small"
+                                    rowKey="allocationId"
+                                    columns={batchItemColumns}
+                                    dataSource={activeSession.items}
+                                    pagination={false}
+                                    rowClassName={(record) => (record.isScannedAtDispatch ? 'handover-row-matched' : '')}
+                                />
                             </>
                         ) : (
-                            <>
-                                {bag.currentStatus !== 'RESERVED' && (
-                                    <Alert
-                                        type="warning"
-                                        showIcon
-                                        message="Túi máu không còn ở trạng thái chờ bàn giao"
-                                        description={`Trạng thái hiện tại từ hệ thống là "${bag.currentStatusLabel}" (${bag.currentStatus}). Không thể mở phiên bàn giao.`}
-                                    />
-                                )}
+                            bag && (
+                                <>
+                                    <div className="handover-bag-banner">
+                                        <div className="handover-bag-banner__left">
+                                            <BloodGroupTag value={bag.bloodGroup} size="lg" />
+                                            <div>
+                                                <div className="handover-bag-banner__label">Túi máu đang xem</div>
+                                                <div className="handover-bag-banner__code">{bag.barcode}</div>
+                                                <div className="handover-bag-banner__meta">
+                                                    {bag.componentType} - {bag.volumeMl} ml - Hạn {formatDateTime(bag.expiredAt)}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <StatusPill tone={bag.currentStatus === 'RESERVED' ? 'primary' : 'warning'}>
+                                            {bag.currentStatusLabel}
+                                        </StatusPill>
+                                    </div>
 
-                                {bag.currentStatus === 'RESERVED' && isExpired && (
-                                    <Alert
-                                        type="error"
-                                        showIcon
-                                        message="Túi máu đã hết hạn sử dụng"
-                                        description="Không thể mở phiên bàn giao túi máu đã quá hạn."
-                                    />
-                                )}
-
-                                {isEligibleToOpenSession && (
-                                    <Alert
-                                        type="info"
-                                        showIcon
-                                        message="Sẵn sàng mở phiên bàn giao 2 pha (Pha 1 - BBNK)"
-                                        description="Chọn thời gian chờ Lâm sàng xác nhận (3–5 phút). Để bàn giao nhiều túi cùng lúc trong 1 lô, bạn có thể quay lại trang chính và thêm nhiều túi vào khay."
-                                    />
-                                )}
-                            </>
+                                    {matchedReservedRequest ? (
+                                        <Alert
+                                            type="info"
+                                            showIcon
+                                            message={`Túi thuộc đơn yêu cầu ${matchedReservedRequest.requestCode} (${matchedReservedRequest.patientName})`}
+                                            description={`Đơn có ${matchedReservedRequest.totalReservedBags} túi đang giữ chỗ. Bấm 'Mở lô xuất kho cho phiếu này' để bắt đầu quét từng túi đóng thùng.`}
+                                        />
+                                    ) : (
+                                        <Alert
+                                            type="warning"
+                                            showIcon
+                                            message="Túi máu chưa gắn với đơn giữ chỗ sẵn sàng mở lô"
+                                            description={`Trạng thái hiện tại: ${bag.currentStatusLabel} (${bag.currentStatus}).`}
+                                        />
+                                    )}
+                                </>
+                            )
                         )}
 
-                        {confirmError && (
+                        {actionError && (
                             <Alert
                                 type="error"
                                 showIcon
                                 closable
-                                onClose={() => setConfirmError(null)}
-                                message="Thao tác phiên bàn giao thất bại"
-                                description={confirmError}
+                                onClose={() => setActionError(null)}
+                                message="Thao tác lô bàn giao thất bại"
+                                description={actionError}
                             />
                         )}
 
                         <div className="handover-footer-actions">
                             <Button
                                 icon={<ArrowLeftOutlined />}
-                                onClick={handleBackToScan}
-                                disabled={createSessionMutation.isPending || cancelSessionMutation.isPending}
+                                onClick={() => navigate('/coordination/handover')}
+                                disabled={
+                                    openBatchMutation.isPending ||
+                                    dispatchBatchMutation.isPending ||
+                                    cancelSessionMutation.isPending
+                                }
                             >
                                 Quay lại danh sách bàn giao
                             </Button>
 
-                            {!activeSession && isEligibleToOpenSession && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                                    <Select
-                                        value={timeoutMinutes}
-                                        options={TIMEOUT_OPTIONS}
-                                        style={{ width: 165 }}
-                                        onChange={setTimeoutMinutes}
-                                    />
+                            {canOpenBatchForBag && (
+                                <Button
+                                    type="primary"
+                                    size="large"
+                                    icon={<QrcodeOutlined />}
+                                    loading={openBatchMutation.isPending}
+                                    disabled={!canApprove}
+                                    onClick={() => void handleOpenBatchForRequest()}
+                                >
+                                    Mở lô xuất kho cho phiếu này
+                                </Button>
+                            )}
+
+                            {activeSession?.status === 'PREPARING' && (
+                                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                                    <Button
+                                        danger
+                                        icon={<CloseCircleOutlined />}
+                                        disabled={!canApprove || cancelSessionMutation.isPending}
+                                        onClick={() => {
+                                            setCancelModalOpen(true)
+                                            setCancelReason('')
+                                        }}
+                                    >
+                                        Hủy lô
+                                    </Button>
                                     <Button
                                         type="primary"
                                         size="large"
                                         icon={<CheckCircleOutlined />}
-                                        loading={createSessionMutation.isPending}
-                                        disabled={!canApprove || createSessionMutation.isPending}
-                                        onClick={() => void handleCreateSession([bag.barcode])}
+                                        loading={dispatchBatchMutation.isPending}
+                                        disabled={!canApprove || !allBagsScanned}
+                                        onClick={() => void handleDispatchBatch()}
                                     >
-                                        Mở phiên bàn giao (Pha 1)
+                                        Chốt xuất kho & Tạo mã lô ({activeSession.scannedItemsCount}/{activeSession.totalItemsCount})
                                     </Button>
                                 </div>
                             )}
 
-                            {activeSession?.status === 'PENDING' && (
-                                <Button
-                                    danger
-                                    icon={<CloseCircleOutlined />}
-                                    disabled={!canApprove || cancelSessionMutation.isPending}
-                                    onClick={() => {
-                                        setCancelModalOpen(true)
-                                        setCancelReason('')
-                                    }}
-                                >
-                                    Hủy phiên sớm
-                                </Button>
-                            )}
-
-                            {(activeSession?.status === 'CANCELLED' || activeSession?.status === 'EXPIRED') && (
-                                <Button
-                                    type="primary"
-                                    icon={<CheckCircleOutlined />}
-                                    loading={createSessionMutation.isPending}
-                                    disabled={!canApprove || createSessionMutation.isPending}
-                                    onClick={() => void handleCreateSession(activeSession.items.map((i) => i.barcode))}
-                                >
-                                    Mở lại phiên cho lô này
-                                </Button>
+                            {activeSession && (activeSession.status === 'DISPATCHED' || activeSession.status === 'RECEIVED') && (
+                                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                                    <Button
+                                        type="primary"
+                                        icon={<PrinterOutlined />}
+                                        onClick={() => setSlipModalBatch(activeSession)}
+                                    >
+                                        Xem & In phiếu mã lô
+                                    </Button>
+                                    {activeSession.status === 'DISPATCHED' && (
+                                        <Button
+                                            danger
+                                            icon={<CloseCircleOutlined />}
+                                            disabled={!canApprove || cancelSessionMutation.isPending}
+                                            onClick={() => {
+                                                setCancelModalOpen(true)
+                                                setCancelReason('')
+                                            }}
+                                        >
+                                            Hủy phiên sớm
+                                        </Button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </>
@@ -527,13 +684,13 @@ export default function HandoverDetailPage() {
             </section>
 
             <Modal
-                title={activeSession ? `Hủy sớm phiên ${activeSession.sessionCode}` : 'Hủy sớm phiên'}
+                title={activeSession ? `Hủy lô bàn giao ${activeSession.batchCode || activeSession.sessionCode}` : 'Hủy lô bàn giao'}
                 open={cancelModalOpen}
                 onCancel={() => {
                     if (!cancelSessionMutation.isPending) setCancelModalOpen(false)
                 }}
                 onOk={() => void handleCancelSession()}
-                okText="Xác nhận hủy phiên"
+                okText="Xác nhận hủy"
                 cancelText="Đóng"
                 okButtonProps={{ danger: true, loading: cancelSessionMutation.isPending }}
             >
@@ -541,10 +698,98 @@ export default function HandoverDetailPage() {
                     rows={3}
                     maxLength={255}
                     showCount
-                    placeholder="Nhập lý do hủy phiên tại quầy (không bắt buộc)..."
+                    placeholder="Nhập lý do hủy lô bàn giao (không bắt buộc)..."
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
                 />
+            </Modal>
+
+            <Modal
+                title={`Phiếu giao nhận Lô máu ${slipModalBatch?.batchCode || slipModalBatch?.sessionCode || ''}`}
+                open={Boolean(slipModalBatch)}
+                width={680}
+                onCancel={() => setSlipModalBatch(null)}
+                footer={[
+                    <Button key="close" onClick={() => setSlipModalBatch(null)}>
+                        Đóng
+                    </Button>,
+                    <Button
+                        key="print"
+                        type="primary"
+                        icon={<PrinterOutlined />}
+                        onClick={() => slipModalBatch && handlePrintBatchSlip(slipModalBatch)}
+                    >
+                        In phiếu giao nhận
+                    </Button>,
+                ]}
+            >
+                {slipModalBatch && (
+                    <div style={{ display: 'grid', gap: 16 }}>
+                        <div style={{ textAlign: 'center', padding: 16, border: '1px dashed var(--c-border)', borderRadius: 10 }}>
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)', marginBottom: 6 }}>
+                                MÃ BARCODE LÔ CẤP PHÁT (DÁN LÊN THÙNG LẠNH)
+                            </div>
+                            <div style={{ maxWidth: 320, margin: '0 auto' }}>
+                                <BarcodeSvg value={slipModalBatch.batchCode || slipModalBatch.sessionCode} height={70} />
+                            </div>
+                            <div className="handover-code-mono" style={{ fontSize: 18, marginTop: 6 }}>
+                                {slipModalBatch.batchCode || slipModalBatch.sessionCode}
+                            </div>
+                        </div>
+
+                        <div className="handover-detail-grid">
+                            <div className="handover-kv">
+                                <span>Phiếu yêu cầu</span>
+                                <strong>{slipModalBatch.requestCode}</strong>
+                            </div>
+                            <div className="handover-kv">
+                                <span>Người bệnh</span>
+                                <strong>
+                                    {slipModalBatch.patientName} ({slipModalBatch.patientCode})
+                                </strong>
+                            </div>
+                            <div className="handover-kv">
+                                <span>Khoa / Bác sĩ</span>
+                                <strong>
+                                    {slipModalBatch.departmentName || '—'} - {slipModalBatch.doctorName || '—'}
+                                </strong>
+                            </div>
+                            <div className="handover-kv">
+                                <span>Thời điểm chốt xuất</span>
+                                <strong>{formatDateTime(slipModalBatch.dispatchedAt || slipModalBatch.createdAt)}</strong>
+                            </div>
+                        </div>
+
+                        <Table<HandoverSessionItemDto>
+                            size="small"
+                            rowKey="allocationId"
+                            pagination={false}
+                            dataSource={slipModalBatch.items}
+                            columns={[
+                                {
+                                    title: 'MÃ TÚI',
+                                    dataIndex: 'barcode',
+                                    render: (val: string) => <span className="handover-code-mono">{val}</span>,
+                                },
+                                {
+                                    title: 'NHÓM',
+                                    dataIndex: 'bloodType',
+                                    align: 'center',
+                                    render: (bt: string) => <BloodGroupTag value={bt} size="sm" />,
+                                },
+                                {
+                                    title: 'CHẾ PHẨM',
+                                    render: (_, r) => `${r.componentName} (${r.volumeMl} ml)`,
+                                },
+                                {
+                                    title: 'HSD',
+                                    dataIndex: 'expiredAt',
+                                    render: (v: string) => formatDateTime(v),
+                                },
+                            ]}
+                        />
+                    </div>
+                )}
             </Modal>
         </PageContainer>
     )

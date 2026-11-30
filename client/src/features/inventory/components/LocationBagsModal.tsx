@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Input, Modal, Table } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { Alert, Input, Modal, Space, Table, Tag } from 'antd'
+import { SearchOutlined, WarningOutlined } from '@ant-design/icons'
+import { StatusPill } from '@/shared/components'
 import { useBags } from '../stockHooks'
-import { fmtDay } from '../stockFormat'
+import { fmtDay, isBagMisplacedZone, storageZoneMeta } from '../stockFormat'
 import type { BloodBag } from '../stockTypes'
 import type { StorageLocation } from '../types'
 import { BagStatusTag, BloodGroupTag } from './StockBadges'
@@ -31,16 +32,38 @@ export default function LocationBagsModal({ location, onClose }: Props) {
     )
 
     const close = () => { setKeyword(''); setSearch(''); setPage(1); onClose() }
+    const items = data?.items ?? []
+    const misplacedCount = items.filter((b) => isBagMisplacedZone(b)).length
+    const zoneMeta = location ? storageZoneMeta(location.zone) : null
 
     return (
         <Modal
             open={location !== null}
             onCancel={close}
             footer={null}
-            width={860}
+            width={920}
             destroyOnHidden
-            title={location ? `Túi máu trong ${location.refrigeratorName} - ${location.shelfNumber} (${location.targetTemperature}°C)` : ''}
+            title={
+                location ? (
+                    <Space size={8} wrap>
+                        <span>
+                            Túi máu trong {location.refrigeratorName} - {location.shelfNumber} ({location.targetTemperature}°C)
+                        </span>
+                        {zoneMeta && <StatusPill tone={zoneMeta.tone} dot={false}>{zoneMeta.label}</StatusPill>}
+                    </Space>
+                ) : ''
+            }
         >
+            {misplacedCount > 0 && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    icon={<WarningOutlined />}
+                    style={{ marginBottom: 12 }}
+                    title={`Có ${misplacedCount} túi máu đang nằm lệch phân vùng trong ngăn tủ này`}
+                    description="Các túi đã tạm khóa (LOCKED) cần được điều chuyển vật lý sang tủ Cách ly chờ hủy (Biohazard)."
+                />
+            )}
             <div className="disp-tools">
                 <Input
                     style={{ maxWidth: 280 }}
@@ -55,8 +78,8 @@ export default function LocationBagsModal({ location, onClose }: Props) {
                 size="small"
                 rowKey="bagId"
                 loading={isLoading || isFetching}
-                dataSource={data?.items ?? []}
-                scroll={{ x: 700 }}
+                dataSource={items}
+                scroll={{ x: 760 }}
                 locale={{ emptyText: 'Tủ này đang trống' }}
                 pagination={{ current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage }}
                 columns={[
@@ -65,7 +88,19 @@ export default function LocationBagsModal({ location, onClose }: Props) {
                     { title: 'Sản phẩm', dataIndex: 'componentTypeName' },
                     { title: 'Thể tích', dataIndex: 'volumeMl', width: 90, render: (v: number) => `${v} ml` },
                     { title: 'Hết hạn', dataIndex: 'expiredAt', width: 110, render: fmtDay },
-                    { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v: string) => <BagStatusTag status={v} /> },
+                    {
+                        title: 'Trạng thái', dataIndex: 'status', width: 220,
+                        render: (v: string, r) => (
+                            <Space size={4} wrap>
+                                <BagStatusTag status={v} />
+                                {isBagMisplacedZone(r) && (
+                                    <Tag color="error" icon={<WarningOutlined />}>
+                                        {v === 'LOCKED' ? 'Cần chuyển sang tủ Chờ hủy' : 'Lệch phân vùng'}
+                                    </Tag>
+                                )}
+                            </Space>
+                        ),
+                    },
                 ]}
             />
         </Modal>

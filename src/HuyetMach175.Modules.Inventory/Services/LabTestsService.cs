@@ -204,9 +204,15 @@ public class LabTestsService : ILabTestsService
 
             var donor = bloodBag.Session?.Appointment?.Donor;
             var donorInfo = donor != null ? $" Người hiến: {donor.FullName} (CCCD: {donor.CitizenId})." : string.Empty;
+            var needsRelocation = bloodBag.RequiresZoneRelocation();
+            var relocationHint = needsRelocation
+                ? $" Cần điều chuyển vật lý khỏi '{bloodBag.Location!.RefrigeratorName} - {bloodBag.Location.ShelfNumber}' ({bloodBag.Location.Zone}) sang tủ cách ly chờ hủy (DISPOSAL_HOLD)."
+                : string.Empty;
             changeReason = $"CẢNH BÁO BỆNH TRUYỀN NHIỄM: Túi máu {bloodBag.Barcode} có kết quả FAILED ({failureDetails}). Túi máu bị KHÓA (LOCKED) chờ hội đồng duyệt hủy.{donorInfo}";
-            userMessage = $"CẢNH BÁO: Túi máu {bloodBag.Barcode} không đạt chuẩn an toàn do phát hiện dương tính với: {failureDetails}. Túi máu đã được KHÓA (LOCKED) niêm phong cách ly.";
+            userMessage = $"CẢNH BÁO: Túi máu {bloodBag.Barcode} không đạt chuẩn an toàn do phát hiện dương tính với: {failureDetails}. Túi máu đã được KHÓA (LOCKED) niêm phong cách ly.{relocationHint}";
         }
+
+        var requiresZoneRelocation = bloodBag.RequiresZoneRelocation();
 
         var auditLog = new AuditLog
         {
@@ -225,7 +231,9 @@ public class LabTestsService : ILabTestsService
                 bloodType = bloodBag.BloodType.ToString(),
                 rhFactor = bloodBag.RhFactor.ToString(),
                 overallConclusion = conclusion.ToString(),
-                discardReason = bloodBag.DiscardReason
+                discardReason = bloodBag.DiscardReason,
+                locationZone = bloodBag.Location?.Zone.ToString(),
+                requiresZoneRelocation
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
@@ -258,6 +266,8 @@ public class LabTestsService : ILabTestsService
             OverallConclusion = testResult.OverallConclusion.ToString(),
             NewBagStatus = bloodBag.Status.ToString(),
             DiscardReason = bloodBag.DiscardReason,
+            LocationZone = bloodBag.Location?.Zone,
+            RequiresZoneRelocation = requiresZoneRelocation,
             TechnicianId = userId,
             TechnicianName = technicianName,
             TestedAt = now,
@@ -277,6 +287,7 @@ public class LabTestsService : ILabTestsService
 
         var bloodBag = await _context.BloodBags
             .AsNoTracking()
+            .Include(b => b.Location)
             .Include(b => b.TestResults)
                 .ThenInclude(tr => tr.Technician)
             .FirstOrDefaultAsync(b => b.Barcode == trimmed || (parsedBagId.HasValue && b.BagId == parsedBagId.Value));
@@ -314,6 +325,8 @@ public class LabTestsService : ILabTestsService
             OverallConclusion = testResult.OverallConclusion.ToString(),
             NewBagStatus = bloodBag.Status.ToString(),
             DiscardReason = bloodBag.DiscardReason,
+            LocationZone = bloodBag.Location?.Zone,
+            RequiresZoneRelocation = bloodBag.RequiresZoneRelocation(),
             TechnicianId = testResult.TechnicianId,
             TechnicianName = technicianName,
             TestedAt = testResult.TestedAt,

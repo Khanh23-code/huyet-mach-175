@@ -20,6 +20,8 @@ export interface BloodBag {
     status: string
     storageLocationId?: string | null
     storageLocationName?: string | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
     collectedAt: string
     expiredAt: string
     createdAt: string
@@ -75,6 +77,8 @@ export interface ExpiringSoonBag {
     status: string
     storageLocationId?: string | null
     storageLocationName?: string | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
     collectedAt: string
     expiredAt: string
     daysRemaining: number
@@ -172,7 +176,9 @@ export interface BagScan {
     isExpired: boolean
     expiredAt: string
     collectedAt: string
-    storageLocation?: { locationId: string; locationName: string } | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
+    storageLocation?: { locationId: string; locationName: string; zone?: StorageZone } | null
     timeline: TimelineStep[]
 }
 
@@ -189,7 +195,9 @@ export interface TransitionResponse {
     previousStatusLabel: string
     currentStatus: string
     currentStatusLabel: string
-    storageLocation?: { locationId: string; locationName: string } | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
+    storageLocation?: { locationId: string; locationName: string; zone?: StorageZone } | null
     updatedAt: string
     message: string
 }
@@ -222,5 +230,13 @@ export interface OfflineTransition extends TransitionRequest {
 /** Tối thiểu để đổi vị trí một túi (BloodBag và ExpiringSoonBag đều thỏa). */
 export type RelocatableBag = Pick<
     BloodBag,
-    'bagId' | 'barcode' | 'bloodGroup' | 'componentTypeCode' | 'storageLocationId' | 'storageLocationName'
+    | 'bagId'
+    | 'barcode'
+    | 'bloodGroup'
+    | 'componentTypeCode'
+    | 'storageLocationId'
+    | 'storageLocationName'
+    | 'status'
+    | 'locationZone'
+    | 'requiresZoneRelocation'
 >

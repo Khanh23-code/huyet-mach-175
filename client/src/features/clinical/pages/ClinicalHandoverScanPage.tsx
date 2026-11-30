@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Empty, Spin, Tabs } from 'antd'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, App, Button, Empty, Input, Spin, Table, Tabs } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
 import {
     CheckCircleOutlined,
     ClockCircleOutlined,
@@ -14,8 +15,10 @@ import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { computeRemainingSeconds, formatCountdown, formatDateTime } from '@/shared/formatters/date'
+import { playScanBeep } from '@/shared/utils/scanSound'
 import {
     BarcodeScanBox,
+    BarcodeSvg,
     BloodGroupTag,
     PageContainer,
     PageHeader,
@@ -24,8 +27,13 @@ import {
 } from '@/shared/components'
 import { clinicalApi } from '../clinicalApi'
 import { ConfirmTransfusionModal } from '../components/ConfirmTransfusionModal'
-import { usePendingHandoverSessions } from '../hooks'
-import type { ConfirmTransfusionResponse, TransfusionScanDto } from '../types'
+import { useConfirmReceiveHandoverBatch, usePendingHandoverSessions } from '../hooks'
+import type {
+    ConfirmTransfusionResponse,
+    HandoverSessionDto,
+    HandoverSessionItemDto,
+    TransfusionScanDto,
+} from '../types'
 import '@/shared/styles/HandoverLayout.css'
 import './ClinicalHandoverPages.css'
 
@@ -38,6 +46,7 @@ export default function ClinicalHandoverScanPage() {
     const { displayName, roleLabel } = useCurrentUser()
     const { can } = usePermission()
     const canView = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
+    const canEdit = can(PERMISSIONS.BLOOD_REQUEST_EDIT)
 
     const initialTab: HandoverPageTab = searchParams.get('tab') === 'transfuse' ? 'transfuse' : 'receive'
     const [activeTab, setActiveTab] = useState<HandoverPageTab>(initialTab)
@@ -49,8 +58,13 @@ export default function ClinicalHandoverScanPage() {
         refetch: refetchPending,
     } = usePendingHandoverSessions(undefined, { enabled: canView, refetchInterval: 5000 })
 
+    const confirmReceiveMutation = useConfirmReceiveHandoverBatch()
+
     const [verifying, setVerifying] = useState(false)
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
+    const [scannedBatch, setScannedBatch] = useState<HandoverSessionDto | null>(null)
+    const [expectedPatientCode, setExpectedPatientCode] = useState('')
+    const [confirmError, setConfirmError] = useState<string | null>(null)
     const [nowMs, setNowMs] = useState(() => Date.now())
 
     // State cho sub-tab Truyền máu tại giường (ISSUED -> TRANSFUSED)
@@ -59,6 +73,11 @@ export default function ClinicalHandoverScanPage() {
     const [scannedTransfusionBag, setScannedTransfusionBag] = useState<TransfusionScanDto | null>(null)
     const [transfusionModalOpen, setTransfusionModalOpen] = useState(false)
     const [lastTransfusion, setLastTransfusion] = useState<ConfirmTransfusionResponse | null>(null)
+
+    const dispatchedSessions = useMemo(
+        () => pendingSessions.filter((s) => s.status === 'DISPATCHED'),
+        [pendingSessions],
+    )
 
     useEffect(() => {
         if (pendingSessions.length === 0) return
@@ -78,13 +97,13 @@ export default function ClinicalHandoverScanPage() {
         }
     }
 
-    const handleScan = useCallback(
-        async (rawBarcode: string) => {
-            const barcode = rawBarcode.trim()
-            if (!barcode) return
+    const handleScanBatch = useCallback(
+        async (rawCode: string) => {
+            const code = rawCode.trim()
+            if (!code) return
 
             if (!canView) {
-                const msg = 'Bạn chưa có quyền xem hoặc xác minh phiên bàn giao túi máu.'
+                const msg = 'Bạn chưa có quyền tra cứu hoặc xác nhận nhận lô máu.'
                 setErrorMsg(msg)
                 message.error(msg)
                 return
@@ -92,41 +111,69 @@ export default function ClinicalHandoverScanPage() {
 
             setVerifying(true)
             setErrorMsg(null)
+            setConfirmError(null)
+            setExpectedPatientCode('')
 
             try {
-                const latestSessions = await clinicalApi.getPendingHandoverSessions()
-                const normalized = barcode.toLowerCase()
-                const matchedSession = latestSessions.find((session) =>
-                    session.items.some((item) => item.barcode.trim().toLowerCase() === normalized),
-                )
-
-                if (!matchedSession) {
-                    const msg = `Không tìm thấy túi máu "${barcode}" trong bất kỳ phiên bàn giao nào đang chờ xác nhận tại khoa của bạn (BBNK chưa mở phiên, phiên đã hết hạn 3-5 phút, thuộc khoa khác hoặc đã xác nhận trước đó).`
-                    setErrorMsg(msg)
-                    message.error(msg)
-                    return
+                // Hỗ trợ quét trực tiếp batchCode (LOT-HO-...) 1 lần duy nhất
+                const batch = await clinicalApi.getHandoverBatchByCode(code)
+                playScanBeep('success')
+                setScannedBatch(batch)
+                message.success(`Đã tải thông tin lô ${batch.batchCode || batch.sessionCode} (${batch.items.length} túi máu).`)
+            } catch (batchErr) {
+                // Fallback nhẹ nếu người dùng lỡ quét barcode 1 túi thay vì barcode lô
+                try {
+                    const latestSessions = await clinicalApi.getPendingHandoverSessions()
+                    const normalized = code.toLowerCase()
+                    const matchedSession = latestSessions.find(
+                        (s) =>
+                            s.batchCode?.toLowerCase() === normalized ||
+                            s.sessionCode?.toLowerCase() === normalized ||
+                            s.items.some((item) => item.barcode.trim().toLowerCase() === normalized),
+                    )
+                    if (matchedSession) {
+                        playScanBeep('success')
+                        setScannedBatch(matchedSession)
+                        message.success(
+                            `Đã tìm thấy lô ${matchedSession.batchCode || matchedSession.sessionCode} (${matchedSession.items.length} túi).`,
+                        )
+                        return
+                    }
+                } catch {
+                    // ignore fallback fetch error
                 }
 
-                const matchedItem = matchedSession.items.find(
-                    (item) => item.barcode.trim().toLowerCase() === normalized,
-                )
-
-                navigate(`/clinical/handovers/${matchedSession.handoverSessionId}`, {
-                    state: {
-                        session: matchedSession,
-                        initialScannedBarcode: matchedItem?.barcode ?? barcode,
-                    },
-                })
-            } catch (err) {
-                const msg = parseApiError(err).message
+                playScanBeep('error')
+                const msg = parseApiError(batchErr).message
                 setErrorMsg(msg)
                 message.error(msg)
             } finally {
                 setVerifying(false)
             }
         },
-        [canView, message, navigate],
+        [canView, message],
     )
+
+    const handleConfirmReceiveBatch = async () => {
+        if (!scannedBatch || !canEdit || confirmReceiveMutation.isPending) return
+        const code = scannedBatch.batchCode || scannedBatch.sessionCode
+        setConfirmError(null)
+        try {
+            const received = await confirmReceiveMutation.mutateAsync({
+                batchCode: code,
+                data: {
+                    confirmedBagCount: scannedBatch.items.length,
+                    expectedPatientCode: !scannedBatch.isOwnRequest ? expectedPatientCode.trim() : undefined,
+                },
+            })
+            playScanBeep('success')
+            setScannedBatch(received)
+            setExpectedPatientCode('')
+        } catch (err) {
+            playScanBeep('error')
+            setConfirmError(parseApiError(err).message)
+        }
+    }
 
     const handleTransfusionScan = useCallback(
         async (rawBarcode: string) => {
@@ -165,6 +212,56 @@ export default function ClinicalHandoverScanPage() {
         [canView, message],
     )
 
+    const batchItemColumns: ColumnsType<HandoverSessionItemDto> = useMemo(
+        () => [
+            {
+                title: '#',
+                key: 'idx',
+                width: 50,
+                render: (_, __, idx) => idx + 1,
+            },
+            {
+                title: 'MÃ TÚI MÁU',
+                dataIndex: 'barcode',
+                key: 'barcode',
+                render: (val: string) => <span className="handover-code-mono">{val}</span>,
+            },
+            {
+                title: 'NHÓM MÁU',
+                dataIndex: 'bloodType',
+                key: 'bloodType',
+                align: 'center',
+                width: 95,
+                render: (bt: string) => <BloodGroupTag value={bt} size="sm" />,
+            },
+            {
+                title: 'CHẾ PHẨM / THỂ TÍCH',
+                key: 'component',
+                render: (_, item) => (
+                    <div>
+                        <strong>{item.componentName}</strong> ({item.componentCode} · {item.volumeMl} ml)
+                    </div>
+                ),
+            },
+            {
+                title: 'HẠN SỬ DỤNG',
+                dataIndex: 'expiredAt',
+                key: 'expiredAt',
+                render: (val: string) => formatDateTime(val),
+            },
+        ],
+        [],
+    )
+
+    const requiresPatientVerify = Boolean(scannedBatch && !scannedBatch.isOwnRequest)
+    const canConfirmScannedBatch = Boolean(
+        scannedBatch &&
+            scannedBatch.status === 'DISPATCHED' &&
+            canEdit &&
+            (!requiresPatientVerify || expectedPatientCode.trim().length > 0) &&
+            !confirmReceiveMutation.isPending,
+    )
+
     return (
         <PageContainer className="handover-page">
             <PageHeader
@@ -172,13 +269,13 @@ export default function ClinicalHandoverScanPage() {
                     { title: 'Yêu cầu máu Lâm sàng', path: '/clinical/requests' },
                     { title: 'Nhận & truyền túi máu' },
                 ]}
-                title="Nhận bàn giao & Truyền máu tại giường"
-                subtitle="Xác nhận nhận lô túi máu tại quầy Ngân hàng máu hoặc quét barcode túi máu đã xuất kho để bắt đầu truyền cho người bệnh."
+                title="Nhận Lô máu & Truyền tại giường"
+                subtitle="Quét 1 lần mã barcode lô trên thùng lạnh để kiểm đếm và tiếp nhận toàn bộ túi máu, hoặc quét túi đã xuất kho để truyền tại giường."
                 extra={
-                    <StatusPill tone={pendingSessions.length > 0 ? 'warning' : 'neutral'} pulse={pendingSessions.length > 0}>
-                        {pendingSessions.length > 0
-                            ? `${pendingSessions.length} phiên chờ quét nhận`
-                            : 'Chưa có phiên chờ'}
+                    <StatusPill tone={dispatchedSessions.length > 0 ? 'warning' : 'neutral'} pulse={dispatchedSessions.length > 0}>
+                        {dispatchedSessions.length > 0
+                            ? `${dispatchedSessions.length} lô chờ nhận`
+                            : 'Chưa có lô chờ nhận'}
                     </StatusPill>
                 }
             />
@@ -207,7 +304,7 @@ export default function ClinicalHandoverScanPage() {
                                 }}
                                 disabled={isPendingLoading || isPendingFetching}
                             >
-                                Làm mới danh sách chờ
+                                Làm mới danh sách lô
                             </Button>
                         )}
                         <span className="handover-role-badge is-clin">CLIN</span>
@@ -222,8 +319,8 @@ export default function ClinicalHandoverScanPage() {
                             key: 'receive',
                             label: (
                                 <span>
-                                    <ScanOutlined /> Nhận bàn giao tại quầy
-                                    {pendingSessions.length > 0 ? ` (${pendingSessions.length})` : ''}
+                                    <ScanOutlined /> Quét mã Lô nhận máu
+                                    {dispatchedSessions.length > 0 ? ` (${dispatchedSessions.length})` : ''}
                                 </span>
                             ),
                             children: (
@@ -231,53 +328,198 @@ export default function ClinicalHandoverScanPage() {
                                     <Alert
                                         type="info"
                                         showIcon
-                                        message="Quy trình nhận máu 2 pha tại quầy Ngân hàng máu"
-                                        description="Mỗi phiên bàn giao chỉ có hiệu lực 3-5 phút kể từ lúc BBNK khởi tạo. Quét barcode một túi bất kỳ hoặc chọn phiên bên dưới để quét đủ 100% số túi trong lô và xác nhận nhận máu."
+                                        message="Nhận cả lô chỉ với 1 lần quét mã Lô (LOT-HO-...)"
+                                        description="Điều dưỡng quét trực tiếp barcode mã lô dán trên thùng lạnh (không cần quét lại từng túi). Kiểm đếm số lượng túi vật lý khớp danh sách hiển thị và bấm 'Xác nhận đã nhận đủ lô'."
                                     />
+
+                                    <BarcodeScanBox
+                                        title="Quét mã barcode Lô máu để tiếp nhận"
+                                        description="Đưa máy quét vào mã vạch lô trên phiếu giao nhận / thùng lạnh (LOT-HO-yyyyMMdd-XXXX)."
+                                        placeholder="Quét hoặc nhập mã lô (LOT-HO-...)..."
+                                        submitLabel="Tải thông tin lô"
+                                        loading={verifying}
+                                        errorMessage={errorMsg}
+                                        onClearError={() => setErrorMsg(null)}
+                                        onScan={handleScanBatch}
+                                    />
+
+                                    {scannedBatch && (
+                                        <div className="handover-detail-box" style={{ borderColor: 'var(--c-info)', gap: 16 }}>
+                                            <div className="handover-detail-box__header">
+                                                <div>
+                                                    <div className="handover-detail-box__eyebrow">
+                                                        Thông tin lô bàn giao ({scannedBatch.isOwnRequest ? 'Phiếu của bạn' : 'Nhận hộ trong khoa'})
+                                                    </div>
+                                                    <div className="handover-detail-box__code">
+                                                        {scannedBatch.batchCode || scannedBatch.sessionCode} · {scannedBatch.requestCode}
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                    <div style={{ width: 190 }}>
+                                                        <BarcodeSvg
+                                                            value={scannedBatch.batchCode || scannedBatch.sessionCode}
+                                                            height={46}
+                                                        />
+                                                    </div>
+                                                    <StatusPill
+                                                        tone={
+                                                            scannedBatch.status === 'RECEIVED'
+                                                                ? 'success'
+                                                                : scannedBatch.status === 'DISPATCHED'
+                                                                  ? 'info'
+                                                                  : 'warning'
+                                                        }
+                                                    >
+                                                        {scannedBatch.status === 'RECEIVED'
+                                                            ? 'Đã nhận đủ lô'
+                                                            : scannedBatch.status === 'DISPATCHED'
+                                                              ? 'Chờ nhận tại lâm sàng'
+                                                              : scannedBatch.status === 'PREPARING'
+                                                                ? 'BBNK đang đóng gói'
+                                                                : scannedBatch.status}
+                                                    </StatusPill>
+                                                </div>
+                                            </div>
+
+                                            <div className="handover-detail-grid">
+                                                <div className="handover-kv">
+                                                    <span>Mã lô</span>
+                                                    <strong className="text-mono">{scannedBatch.batchCode || scannedBatch.sessionCode}</strong>
+                                                </div>
+                                                <div className="handover-kv">
+                                                    <span>Thời gian xuất kho</span>
+                                                    <strong>{formatDateTime(scannedBatch.dispatchedAt || scannedBatch.createdAt)}</strong>
+                                                </div>
+                                                <div className="handover-kv">
+                                                    <span>Tổng số túi trong lô</span>
+                                                    <strong>{scannedBatch.totalItemsCount || scannedBatch.items.length} túi máu</strong>
+                                                </div>
+                                                <div className="handover-kv">
+                                                    <span>Người bệnh</span>
+                                                    <strong>
+                                                        {scannedBatch.patientName} ({scannedBatch.patientCode}) ·{' '}
+                                                        <BloodGroupTag value={scannedBatch.patientBloodType} size="sm" />
+                                                    </strong>
+                                                </div>
+                                            </div>
+
+                                            <Table<HandoverSessionItemDto>
+                                                size="small"
+                                                rowKey="allocationId"
+                                                columns={batchItemColumns}
+                                                dataSource={scannedBatch.items}
+                                                pagination={false}
+                                            />
+
+                                            {scannedBatch.status === 'DISPATCHED' && requiresPatientVerify && (
+                                                <div style={{ display: 'grid', gap: 8 }}>
+                                                    <Alert
+                                                        type="warning"
+                                                        showIcon
+                                                        message="Nhận hộ trong khoa — Bắt buộc đối soát mã người bệnh"
+                                                        description={`Bạn đang nhận lô máu cho phiếu của BS ${scannedBatch.doctorName || 'khác'}. Vui lòng nhập chính xác Mã người bệnh.`}
+                                                    />
+                                                    <Input
+                                                        size="large"
+                                                        placeholder={`Nhập mã người bệnh (ví dụ: ${scannedBatch.patientCode})`}
+                                                        value={expectedPatientCode}
+                                                        onChange={(e) => setExpectedPatientCode(e.target.value)}
+                                                        disabled={confirmReceiveMutation.isPending}
+                                                    />
+                                                </div>
+                                            )}
+
+                                            {confirmError && (
+                                                <Alert
+                                                    type="error"
+                                                    showIcon
+                                                    closable
+                                                    onClose={() => setConfirmError(null)}
+                                                    message="Xác nhận nhận lô thất bại"
+                                                    description={confirmError}
+                                                />
+                                            )}
+
+                                            {scannedBatch.status === 'RECEIVED' && (
+                                                <Alert
+                                                    type="success"
+                                                    showIcon
+                                                    message={`Đã tiếp nhận đủ lô ${scannedBatch.batchCode || scannedBatch.sessionCode} (${scannedBatch.items.length} túi)`}
+                                                    description={`Toàn bộ túi đã chuyển sang trạng thái Đã xuất kho lâm sàng lúc ${formatDateTime(scannedBatch.confirmedAt)} bởi ${scannedBatch.confirmedByName || displayName}.`}
+                                                />
+                                            )}
+
+                                            <div className="handover-footer-actions">
+                                                <Button
+                                                    onClick={() =>
+                                                        navigate(
+                                                            `/clinical/handovers/${encodeURIComponent(scannedBatch.batchCode || scannedBatch.handoverSessionId)}`,
+                                                            { state: { session: scannedBatch } },
+                                                        )
+                                                    }
+                                                >
+                                                    Mở trang chi tiết lô
+                                                </Button>
+
+                                                {scannedBatch.status === 'DISPATCHED' && (
+                                                    <Button
+                                                        type="primary"
+                                                        size="large"
+                                                        icon={<CheckCircleOutlined />}
+                                                        loading={confirmReceiveMutation.isPending}
+                                                        disabled={!canConfirmScannedBatch}
+                                                        onClick={() => void handleConfirmReceiveBatch()}
+                                                    >
+                                                        Xác nhận đã nhận đủ lô ({scannedBatch.items.length} túi)
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {isPendingLoading ? (
                                         <div style={{ padding: 36, textAlign: 'center' }}>
-                                            <Spin tip="Đang tải danh sách phiên bàn giao chờ nhận tại khoa..." />
+                                            <Spin tip="Đang tải danh sách lô bàn giao chờ nhận tại khoa..." />
                                         </div>
-                                    ) : pendingSessions.length > 0 ? (
+                                    ) : dispatchedSessions.length > 0 ? (
                                         <div className="handover-session-list">
-                                            {pendingSessions.map((session) => {
+                                            {dispatchedSessions.map((session) => {
                                                 const remaining = computeRemainingSeconds(session.expiresAt, nowMs)
                                                 const isExpiring = remaining <= 60
+                                                const batchCode = session.batchCode || session.sessionCode
                                                 return (
                                                     <div key={session.handoverSessionId} className="clin-pending-item" style={{ display: 'grid', gap: 12 }}>
                                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                                                             <div>
                                                                 <div className="clin-pending-item__eyebrow">
-                                                                    Phiên {session.sessionCode} - {session.isOwnRequest ? 'Phiếu của bạn' : 'Nhận hộ trong khoa'}
+                                                                    Lô {batchCode} - {session.isOwnRequest ? 'Phiếu của bạn' : 'Nhận hộ trong khoa'}
                                                                 </div>
                                                                 <div className="clin-pending-item__title">
                                                                     {session.requestCode} - {session.patientName} ({session.patientCode})
                                                                 </div>
                                                                 <div className="clin-pending-item__sub">
-                                                                    {session.departmentName || 'Khoa điều trị'} - BS {session.doctorName || '—'} - Mở lúc{' '}
-                                                                    {formatDateTime(session.createdAt)} bởi {session.initiatedByName || 'KTV BBNK'}
+                                                                    {session.departmentName || 'Khoa điều trị'} - BS {session.doctorName || '—'} - Xuất kho lúc{' '}
+                                                                    {formatDateTime(session.dispatchedAt || session.createdAt)} bởi {session.dispatchedByName || session.initiatedByName || 'KTV BBNK'}
                                                                 </div>
                                                             </div>
 
                                                             <div className="clin-pending-item__right" style={{ flexWrap: 'wrap' }}>
                                                                 <UrgencyTag level={session.urgencyLevel} />
                                                                 <BloodGroupTag value={session.patientBloodType} size="lg" />
-                                                                <StatusPill tone={isExpiring ? 'danger' : 'warning'} pulse={remaining > 0}>
+                                                                <StatusPill tone={isExpiring ? 'danger' : 'info'} pulse={remaining > 0}>
                                                                     <ClockCircleOutlined />{' '}
-                                                                    {remaining > 0 ? `Còn ${formatCountdown(remaining)}` : 'Hết giờ'}
+                                                                    {remaining > 0 ? `Còn ${formatCountdown(remaining)}` : 'Chờ nhận'}
                                                                 </StatusPill>
                                                                 <Button
                                                                     type="primary"
                                                                     icon={<ScanOutlined />}
-                                                                    disabled={remaining <= 0}
                                                                     onClick={() =>
-                                                                        navigate(`/clinical/handovers/${session.handoverSessionId}`, {
+                                                                        navigate(`/clinical/handovers/${encodeURIComponent(batchCode)}`, {
                                                                             state: { session },
                                                                         })
                                                                     }
                                                                 >
-                                                                    Đối soát &amp; Nhận ({session.items.length} túi)
+                                                                    Kiểm đếm &amp; Nhận lô ({session.items.length} túi)
                                                                 </Button>
                                                             </div>
                                                         </div>
@@ -301,20 +543,9 @@ export default function ClinicalHandoverScanPage() {
                                     ) : (
                                         <Empty
                                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                            description="Hiện không có phiên bàn giao nào đang chờ xác nhận tại khoa của bạn."
+                                            description="Hiện không có lô bàn giao nào đã chốt xuất chờ nhận tại khoa của bạn."
                                         />
                                     )}
-
-                                    <BarcodeScanBox
-                                        title="Quét nhanh barcode túi máu để mở phiên đối soát"
-                                        description="Quét mã vạch của một túi máu trong lô được giao; hệ thống sẽ tự động mở đúng phiên bàn giao chứa túi đó."
-                                        placeholder="Nhập hoặc quét mã barcode túi máu..."
-                                        submitLabel="Quét & mở phiên"
-                                        loading={verifying}
-                                        errorMessage={errorMsg}
-                                        onClearError={() => setErrorMsg(null)}
-                                        onScan={handleScan}
-                                    />
                                 </div>
                             ),
                         },

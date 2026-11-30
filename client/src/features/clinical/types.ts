@@ -1,10 +1,19 @@
 import type { AboGroup, RhValue } from '@/shared/types/medical'
 export type {
     ConfirmHandoverSessionRequest,
+    ConfirmReceiveHandoverBatchRequest,
+    CreateAndDispatchReturnBatchRequest,
+    CreateReturnBatchItemRequest,
     HandoverSessionDto,
     HandoverSessionItemDto,
     HandoverSessionStatus,
     PendingHandoverSessionFilter,
+    ReceiveReturnBatchRequest,
+    ReturnBatchChecklistDto,
+    ReturnBatchDto,
+    ReturnBatchFilter,
+    ReturnBatchItemDto,
+    ReturnBatchStatus,
 } from '@/shared/types/handover'
 
 export type BloodType = AboGroup // 'A' | 'B' | 'AB' | 'O'
@@ -192,6 +201,8 @@ export interface CreateBloodReturnRequest {
 export interface CreateBloodReturnResponse {
     returnId: string
     returnCode: string
+    bloodReturnBatchId?: string | null
+    batchCode?: string | null
     allocationId: string
     requestId: string
     requestCode: string
@@ -239,6 +250,8 @@ export interface PendingBloodReturnFilter {
 export interface PendingBloodReturnDto {
     returnId: string
     returnCode: string
+    bloodReturnBatchId?: string | null
+    batchCode?: string | null
     allocationId: string
     bagId: string
     barcode: string

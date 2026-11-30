@@ -31,6 +31,38 @@ public static class BloodReturnProcessing
         return returnCode;
     }
 
+    public static async Task<string> GenerateReturnBatchCodeAsync(ApplicationDbContext context, DateTime nowUtc)
+    {
+        var localDate = nowUtc.AddHours(7);
+        var prefix = $"LOT-RT-{localDate:yyyyMMdd}-";
+
+        var existingCodes = await context.BloodReturnBatches
+            .Where(b => b.BatchCode.StartsWith(prefix))
+            .Select(b => b.BatchCode)
+            .ToListAsync();
+
+        var maxSeq = 0;
+        foreach (var code in existingCodes)
+        {
+            var suffix = code[prefix.Length..];
+            if (int.TryParse(suffix, out var parsed) && parsed > maxSeq)
+            {
+                maxSeq = parsed;
+            }
+        }
+
+        var seq = maxSeq + 1;
+        var batchCode = $"{prefix}{seq:D4}";
+
+        while (await context.BloodReturnBatches.AnyAsync(b => b.BatchCode == batchCode))
+        {
+            seq++;
+            batchCode = $"{prefix}{seq:D4}";
+        }
+
+        return batchCode;
+    }
+
     public static (string ReturnReason, List<string> FailedChecklistFlags) ValidateCreateReturnInput(CreateBloodReturnRequest request)
     {
         if (request.AllocationId == Guid.Empty)
@@ -272,7 +304,7 @@ public static class BloodReturnProcessing
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{targetLocationName}' hiện đã đầy.");
         }
 
-        if (targetLocation.Zone != StorageZone.RELEASED)
+        if (!BloodComponentStorageRules.IsZoneCompatibleWithStatus(targetLocation.Zone, BagStatus.AVAILABLE))
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Vị trí tái nhập kho '{targetLocationName}' thuộc phân khu '{targetLocation.Zone}', bắt buộc phải thuộc phân khu sẵn sàng cấp phát (RELEASED).");
@@ -288,48 +320,99 @@ public static class BloodReturnProcessing
         return targetLocation;
     }
 
-    public static async Task<StorageLocation?> ResolveDiscardHoldLocationAsync(ApplicationDbContext context, Guid? requestedLocationId)
+    public static async Task<List<string>> GenerateReturnCodesAsync(ApplicationDbContext context, DateTime nowUtc, int count)
     {
-        if (requestedLocationId.HasValue)
+        if (count <= 0)
         {
-            if (requestedLocationId.Value == Guid.Empty)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest, "Mã vị trí lưu trữ chờ hủy (newStorageLocationId) không hợp lệ.");
-            }
-
-            var requestedLocation = await context.StorageLocations
-                .FirstOrDefaultAsync(l => l.LocationId == requestedLocationId.Value);
-
-            if (requestedLocation == null)
-            {
-                throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy vị trí lưu trữ với ID {requestedLocationId.Value}.");
-            }
-
-            var requestedName = $"{requestedLocation.RefrigeratorName} - {requestedLocation.ShelfNumber}";
-
-            if (!requestedLocation.IsActive)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{requestedName}' đang ngừng hoạt động.");
-            }
-
-            if (requestedLocation.IsFull)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{requestedName}' hiện đã đầy.");
-            }
-
-            if (requestedLocation.Zone != StorageZone.DISPOSAL_HOLD)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest,
-                    $"Vị trí '{requestedName}' thuộc phân khu '{requestedLocation.Zone}'. Túi máu không đạt hoàn trả bắt buộc đưa vào phân khu cách ly chờ hủy (DISPOSAL_HOLD).");
-            }
-
-            return requestedLocation;
+            return new List<string>();
         }
 
-        return await context.StorageLocations
-            .Where(l => l.IsActive && !l.IsFull && l.Zone == StorageZone.DISPOSAL_HOLD)
-            .OrderBy(l => l.LocationId)
-            .FirstOrDefaultAsync();
+        var localDate = nowUtc.AddHours(7);
+        var prefix = $"HT-{localDate:yyMMdd}-";
+
+        var existingCodes = await context.BloodReturns
+            .Where(r => r.ReturnCode.StartsWith(prefix))
+            .Select(r => r.ReturnCode)
+            .ToListAsync();
+
+        var existingSet = existingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var maxSeq = 0;
+        foreach (var code in existingCodes)
+        {
+            var suffix = code[prefix.Length..];
+            if (int.TryParse(suffix, out var parsed) && parsed > maxSeq)
+            {
+                maxSeq = parsed;
+            }
+        }
+
+        var result = new List<string>(count);
+        var seq = maxSeq + 1;
+        while (result.Count < count)
+        {
+            var candidate = $"{prefix}{seq:D3}";
+            seq++;
+            if (existingSet.Add(candidate))
+            {
+                result.Add(candidate);
+            }
+        }
+
+        return result;
+    }
+
+    public static IQueryable<BloodReturnBatch> BuildReturnBatchDetailQuery(ApplicationDbContext context)
+    {
+        return context.BloodReturnBatches
+            .Include(b => b.Department)
+            .Include(b => b.CreatedByUser)
+            .Include(b => b.DispatchedByUser)
+            .Include(b => b.ReceivedByUser)
+            .Include(b => b.Returns)
+                .ThenInclude(r => r.Allocation)
+                    .ThenInclude(a => a!.Bag)
+                        .ThenInclude(bg => bg!.ComponentType)
+            .Include(b => b.Returns)
+                .ThenInclude(r => r.Allocation)
+                    .ThenInclude(a => a!.Request)
+                        .ThenInclude(req => req!.Doctor)
+                            .ThenInclude(d => d!.Department);
+    }
+
+    public static async Task<StorageLocation> ResolveDiscardHoldLocationAsync(ApplicationDbContext context, Guid? requestedLocationId)
+    {
+        if (!requestedLocationId.HasValue || requestedLocationId.Value == Guid.Empty)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Vị trí ngăn tủ cách ly chờ hủy (newStorageLocationId) thuộc phân khu DISPOSAL_HOLD là bắt buộc khi từ chối tái nhập kho (DISCARD).");
+        }
+
+        var requestedLocation = await context.StorageLocations
+            .FirstOrDefaultAsync(l => l.LocationId == requestedLocationId.Value);
+
+        if (requestedLocation == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy vị trí lưu trữ với ID {requestedLocationId.Value}.");
+        }
+
+        var requestedName = $"{requestedLocation.RefrigeratorName} - {requestedLocation.ShelfNumber}";
+
+        if (!requestedLocation.IsActive)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{requestedName}' đang ngừng hoạt động.");
+        }
+
+        if (requestedLocation.IsFull)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{requestedName}' hiện đã đầy.");
+        }
+
+        if (!BloodComponentStorageRules.IsZoneCompatibleWithStatus(requestedLocation.Zone, BagStatus.LOCKED))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Vị trí '{requestedName}' thuộc phân khu '{requestedLocation.Zone}'. Túi máu không đạt hoàn trả bắt buộc đưa vào phân khu cách ly chờ hủy (DISPOSAL_HOLD).");
+        }
+
+        return requestedLocation;
     }
 
     public static async Task<(Guid? LocationId, string? LocationName)> ResolvePreviousLocationAsync(

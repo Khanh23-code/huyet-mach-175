@@ -2,6 +2,8 @@ using System.Text.Json;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.SharedKernel.Common;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -61,10 +63,12 @@ public class BloodBagExpirationWorker : BackgroundService
         {
             using var scope = _serviceProvider.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var notificationService = scope.ServiceProvider.GetService<INotificationIngestionService>();
 
             var now = DateTime.UtcNow;
 
             var expiredBags = await context.BloodBags
+                .Include(b => b.Location)
                 .Where(b => b.ExpiredAt <= now &&
                             b.Status != BagStatus.LOCKED &&
                             b.Status != BagStatus.DISCARDED &&
@@ -79,22 +83,58 @@ public class BloodBagExpirationWorker : BackgroundService
 
             _logger.LogInformation("Found {Count} expired blood bag(s) to automatically lock.", expiredBags.Count);
 
+            var bagsRequiringRelocation = new List<BloodBag>();
+
             foreach (var bag in expiredBags)
             {
                 var oldStatus = bag.Status;
+                var currentZone = bag.Location?.Zone;
+                var requiresZoneRelocation = bag.Location != null &&
+                    !BloodComponentStorageRules.IsZoneCompatibleWithStatus(bag.Location.Zone, BagStatus.LOCKED);
+
+                if (requiresZoneRelocation)
+                {
+                    bagsRequiringRelocation.Add(bag);
+                }
+
                 bag.Status = BagStatus.LOCKED;
                 bag.DiscardReason = "EXPIRED";
+
+                var locationLabel = bag.Location != null
+                    ? $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber} ({bag.Location.Zone})"
+                    : "Chưa phân bổ vị trí";
+
+                var changeReason = requiresZoneRelocation
+                    ? $"Hệ thống tự động khóa do hết hạn ({bag.ExpiredAt:dd/MM/yyyy HH:mm}). Cảnh báo lệch phân vùng tại '{locationLabel}', cần chuyển sang tủ chờ hủy (DISPOSAL_HOLD)."
+                    : $"Hệ thống tự động tạm khóa do hết hạn sử dụng vào lúc {bag.ExpiredAt:dd/MM/yyyy HH:mm}.";
+
+                var statusNote = requiresZoneRelocation
+                    ? $"Tự động khóa do hết hạn lúc 00:00. Cảnh báo: cần chuyển vật lý từ {currentZone} sang tủ chờ hủy (DISPOSAL_HOLD)."
+                    : "Hệ thống tự động tạm khóa do hết hạn sử dụng lúc 00:00";
 
                 var auditLog = new AuditLog
                 {
                     TableName = "blood_bags",
                     RecordId = bag.BagId,
                     ActionType = ActionType.STATUS_CHANGE,
-                    OldState = JsonSerializer.Serialize(new { status = oldStatus.ToString(), expiredAt = bag.ExpiredAt }),
-                    NewState = JsonSerializer.Serialize(new { status = BagStatus.LOCKED.ToString(), discardReason = "EXPIRED" }),
+                    OldState = JsonSerializer.Serialize(new
+                    {
+                        status = oldStatus.ToString(),
+                        expiredAt = bag.ExpiredAt,
+                        locationId = bag.LocationId,
+                        locationZone = currentZone?.ToString()
+                    }),
+                    NewState = JsonSerializer.Serialize(new
+                    {
+                        status = BagStatus.LOCKED.ToString(),
+                        discardReason = "EXPIRED",
+                        locationId = bag.LocationId,
+                        locationZone = currentZone?.ToString(),
+                        requiresZoneRelocation
+                    }),
                     PerformedBy = null,
                     IpAddress = "127.0.0.1 (System Worker)",
-                    ChangeReason = $"Hệ thống tự động tạm khóa do hết hạn sử dụng vào lúc {bag.ExpiredAt:dd/MM/yyyy HH:mm}.",
+                    ChangeReason = Truncate255(changeReason),
                     CreatedAt = now
                 };
                 context.AuditLogs.Add(auditLog);
@@ -107,14 +147,23 @@ public class BloodBagExpirationWorker : BackgroundService
                     ToStatus = BagStatus.LOCKED,
                     PerformedById = null,
                     AuditLogId = auditLog.LogId,
-                    Notes = "Hệ thống tự động tạm khóa do hết hạn sử dụng lúc 00:00",
+                    Notes = Truncate255(statusNote),
                     CreatedAt = now
                 };
                 context.BloodBagStatusLogs.Add(statusLog);
             }
 
             await context.SaveChangesAsync();
-            _logger.LogInformation("Successfully locked {Count} expired blood bag(s).", expiredBags.Count);
+            _logger.LogInformation(
+                "Successfully locked {Count} expired blood bag(s) ({RelocationCount} requiring physical zone relocation).",
+                expiredBags.Count,
+                bagsRequiringRelocation.Count);
+
+            if (notificationService != null && bagsRequiringRelocation.Count > 0)
+            {
+                await NotifyZoneRelocationRequiredAsync(notificationService, bagsRequiringRelocation, now);
+            }
+
             return expiredBags.Count;
         }
         catch (Exception ex)
@@ -123,6 +172,44 @@ public class BloodBagExpirationWorker : BackgroundService
             return 0;
         }
     }
+
+    private async Task NotifyZoneRelocationRequiredAsync(
+        INotificationIngestionService notificationService,
+        List<BloodBag> bagsRequiringRelocation,
+        DateTime nowUtc)
+    {
+        try
+        {
+            var localDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, GetVietnamTimeZone()).ToString("yyyy-MM-dd");
+            foreach (var bag in bagsRequiringRelocation)
+            {
+                var locationName = bag.Location != null
+                    ? $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber}"
+                    : "Chưa xác định";
+                var currentZone = bag.Location?.Zone.ToString() ?? "N/A";
+
+                await notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"Cần chuyển tủ chờ hủy: túi máu hết hạn {bag.Barcode}",
+                    Content: $"Túi máu {bag.Barcode} đã tự động chuyển sang trạng thái LOCKED do hết hạn sử dụng, nhưng hiện vẫn nằm tại '{locationName}' (phân khu {currentZone}). Vui lòng điều chuyển vật lý sang tủ cách ly chờ hủy (DISPOSAL_HOLD).",
+                    NotificationType: "INVENTORY_ZONE_RELOCATION_REQUIRED",
+                    SourceModule: "Inventory",
+                    PermissionCode: "INVENTORY_EDIT",
+                    SourceEventId: bag.BagId,
+                    DeduplicationKeyPrefix: $"bag-expired-relocation:{bag.BagId}:{localDate}",
+                    ResourceType: "blood_bag",
+                    ResourceId: bag.BagId,
+                    ActionPath: "/inventory/stock",
+                    Priority: NotificationPriority.Critical));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send zone relocation notifications for expired blood bags.");
+        }
+    }
+
+    private static string Truncate255(string value) =>
+        value.Length <= 255 ? value : value[..255];
 
     private static TimeZoneInfo GetVietnamTimeZone()
     {

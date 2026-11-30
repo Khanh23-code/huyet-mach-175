@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Radio, Select, Table } from 'antd'
-import { BarcodeOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Radio, Select, Space, Table, Tag } from 'antd'
+import { BarcodeOutlined, SearchOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import { SectionCard } from '@/shared/components'
 import { useBags } from '../stockHooks'
-import { BLOOD_GROUPS, STATUS_FILTER_OPTIONS, bloodGroupParams, fmtDay } from '../stockFormat'
+import {
+    BLOOD_GROUPS, STATUS_FILTER_OPTIONS, bloodGroupParams, fmtDay, isBagMisplacedZone, storageZoneMeta,
+} from '../stockFormat'
 import type { BloodBag, RelocatableBag } from '../stockTypes'
 import { BagStatusTag, BloodGroupTag } from './StockBadges'
 import RelocateBagModal from './RelocateBagModal'
@@ -32,6 +34,8 @@ export default function BagInventoryPanel() {
     })
 
     const nearExpiry = (iso: string) => new Date(iso).getTime() - Date.now() < NEAR_EXPIRY_HOURS * 3_600_000
+    const rows = data?.items ?? []
+    const misplacedCount = rows.filter((r) => isBagMisplacedZone(r)).length
 
     return (
         <SectionCard>
@@ -55,12 +59,23 @@ export default function BagInventoryPanel() {
                 </div>
             </div>
 
+            {misplacedCount > 0 && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    icon={<WarningOutlined />}
+                    style={{ marginBottom: 12 }}
+                    title={`Có ${misplacedCount} túi máu đang nằm lệch phân vùng trên trang hiện tại`}
+                    description="Các túi đã khóa (LOCKED) cần được bấm 'Đổi vị trí' để chuyển sang tủ Cách ly chờ hủy (Biohazard)."
+                />
+            )}
+
             <Table<BloodBag>
                 size="middle"
                 rowKey="bagId"
                 loading={isLoading || isFetching}
-                dataSource={data?.items ?? []}
-                scroll={{ x: 980 }}
+                dataSource={rows}
+                scroll={{ x: 1080 }}
                 locale={{ emptyText: 'Không có túi máu phù hợp' }}
                 pagination={{
                     current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage,
@@ -80,14 +95,44 @@ export default function BagInventoryPanel() {
                             </span>
                         ),
                     },
-                    { title: 'Vị trí', dataIndex: 'storageLocationName', width: 130, render: (v?: string | null) => v || '—' },
-                    { title: 'Trạng thái', dataIndex: 'status', width: 130, render: (v: string) => <BagStatusTag status={v} /> },
                     {
-                        title: '', width: 120, align: 'right',
+                        title: 'Vị trí', dataIndex: 'storageLocationName', width: 170,
+                        render: (v: string | null | undefined, r) => (
+                            <div>
+                                <div>{v || '—'}</div>
+                                {r.locationZone && (
+                                    <div className="stk-muted" style={{ fontSize: 12 }}>
+                                        {storageZoneMeta(r.locationZone).shortLabel}
+                                    </div>
+                                )}
+                            </div>
+                        ),
+                    },
+                    {
+                        title: 'Trạng thái', dataIndex: 'status', width: 210,
+                        render: (v: string, r) => (
+                            <Space size={4} wrap>
+                                <BagStatusTag status={v} />
+                                {isBagMisplacedZone(r) && (
+                                    <Tag color="error" icon={<WarningOutlined />}>
+                                        {v === 'LOCKED' ? 'Chưa chuyển tủ Chờ hủy' : 'Lệch phân vùng'}
+                                    </Tag>
+                                )}
+                            </Space>
+                        ),
+                    },
+                    {
+                        title: '', width: 130, align: 'right',
                         render: (_: unknown, r) => (
                             <Can do={PERMISSIONS.INVENTORY_EDIT}>
-                                <Button size="small" icon={<SwapOutlined />} disabled={NO_MOVE.includes(r.status)} onClick={() => setMoving(r)}>
-                                    Đổi vị trí
+                                <Button
+                                    size="small"
+                                    danger={isBagMisplacedZone(r)}
+                                    icon={<SwapOutlined />}
+                                    disabled={NO_MOVE.includes(r.status)}
+                                    onClick={() => setMoving(r)}
+                                >
+                                    {isBagMisplacedZone(r) && r.status === 'LOCKED' ? 'Chuyển chờ hủy' : 'Đổi vị trí'}
                                 </Button>
                             </Can>
                         ),

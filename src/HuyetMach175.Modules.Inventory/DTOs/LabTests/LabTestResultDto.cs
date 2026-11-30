@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HuyetMach175.Api.Data.Enums;
 
 namespace HuyetMach175.Modules.Inventory.DTOs.LabTests;
 
@@ -45,6 +46,12 @@ public class LabTestResultDto
 
     [JsonPropertyName("discardReason")]
     public string? DiscardReason { get; set; }
+
+    [JsonPropertyName("locationZone")]
+    public StorageZone? LocationZone { get; set; }
+
+    [JsonPropertyName("requiresZoneRelocation")]
+    public bool RequiresZoneRelocation { get; set; }
 
     [JsonPropertyName("technicianId")]
     public Guid TechnicianId { get; set; }

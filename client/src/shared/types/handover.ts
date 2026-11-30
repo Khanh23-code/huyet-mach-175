@@ -3,7 +3,8 @@ import type { AboGroup, RhValue } from './medical'
 export type HandoverComponentCode = 'WB' | 'PRBC' | 'FFP' | 'PLT'
 export type HandoverUrgencyLevel = 'ROUTINE' | 'URGENT' | 'EMERGENCY'
 export type HandoverRequestStatus = 'DRAFT' | 'PENDING' | 'READY' | 'COMPLETED' | 'REJECTED'
-export type HandoverSessionStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED'
+export type HandoverSessionStatus = 'PREPARING' | 'DISPATCHED' | 'RECEIVED' | 'CANCELLED' | 'EXPIRED'
+export type ReturnBatchStatus = 'PREPARING' | 'DISPATCHED' | 'RECEIVED_AT_BBNK' | 'COMPLETED' | 'CANCELLED'
 
 export interface PendingHandoverSessionFilter {
     sessionCode?: string
@@ -16,6 +17,29 @@ export interface CreateHandoverSessionRequest {
     barcodes: string[]
     requestId?: string
     timeoutMinutes?: number
+}
+
+export interface OpenHandoverBatchRequest {
+    requestId: string
+    barcodes?: string[]
+    timeoutMinutes?: number
+    notes?: string
+}
+
+export interface ScanBagForDispatchRequest {
+    bagCode: string
+}
+
+export interface DispatchHandoverBatchRequest {
+    allowPartialDispatch?: boolean
+    partialDispatchReason?: string
+    timeoutMinutes?: number
+    notes?: string
+}
+
+export interface ConfirmReceiveHandoverBatchRequest {
+    confirmedBagCount?: number
+    expectedPatientCode?: string
 }
 
 export interface ConfirmHandoverSessionRequest {
@@ -39,20 +63,27 @@ export interface HandoverSessionItemDto {
     expiredAt: string
     bagStatus: string
     locationName?: string | null
+    isScannedAtDispatch: boolean
+    scannedAt?: string | null
 }
 
 export interface HandoverSessionDto {
     handoverSessionId: string
     sessionCode: string
+    batchCode: string
     status: HandoverSessionStatus
     createdAt: string
+    dispatchedAt?: string | null
     expiresAt: string
     remainingSeconds: number
     confirmedAt?: string | null
     cancelledAt?: string | null
+    notes?: string | null
     cancelReason?: string | null
     initiatedById: string
     initiatedByName?: string | null
+    dispatchedById?: string | null
+    dispatchedByName?: string | null
     confirmedById?: string | null
     confirmedByName?: string | null
     cancelledById?: string | null
@@ -69,6 +100,8 @@ export interface HandoverSessionDto {
     patientBloodType: string
     requestStatus: HandoverRequestStatus
     currentStep: number
+    totalItemsCount: number
+    scannedItemsCount: number
     items: HandoverSessionItemDto[]
 }
 
@@ -115,4 +148,92 @@ export interface ReservedHandoverRequestDto {
     readyForSessionCount: number
     inPendingSessionCount: number
     bags: ReservedHandoverBagDto[]
+}
+
+export interface ReturnBatchChecklistDto {
+    isUnusedFullVolume: boolean
+    isBagIntact: boolean
+    isLabelClear: boolean
+    isStoredUnder30Mins: boolean
+}
+
+export interface CreateReturnBatchItemRequest {
+    bagCode: string
+    returnReason: string
+    checklist?: ReturnBatchChecklistDto
+}
+
+export interface CreateAndDispatchReturnBatchRequest {
+    departmentId?: string
+    notes?: string
+    items: CreateReturnBatchItemRequest[]
+}
+
+export interface ReceiveReturnBatchRequest {
+    notes?: string
+}
+
+export interface ReturnBatchFilter {
+    search?: string
+    status?: ReturnBatchStatus | string
+    pageNumber?: number
+    pageSize?: number
+}
+
+export interface ReturnBatchItemDto {
+    returnId: string
+    returnCode: string
+    allocationId: string
+    bagId: string
+    barcode: string
+    componentCode: HandoverComponentCode | string
+    componentName: string
+    bloodType: string
+    volumeMl: number
+    expiredAt: string
+    isExpired: boolean
+    requestId: string
+    requestCode: string
+    patientCode: string
+    patientName: string
+    returnReason: string
+    qualified: boolean
+    finalAction: 'PENDING_INSPECTION' | 'RESTOCK' | 'DISCARD' | 'CANCELLED'
+    bagStatus: string
+    processedAt: string
+    allowRestock: boolean
+    previousRestockCount: number
+    maxRestockCount: number
+    maxOutsideMinutesForRestock?: number | null
+    minTemp: number
+    maxTemp: number
+    storageTemperatureLabel: string
+    requiresMandatoryDiscard: boolean
+    mandatoryDiscardReasons: string[]
+    clinicalChecklistWarnings: string[]
+}
+
+export interface ReturnBatchDto {
+    batchId: string
+    batchCode: string
+    status: ReturnBatchStatus
+    departmentId: string
+    departmentName: string
+    createdByUserId?: string | null
+    createdByName?: string | null
+    createdAt: string
+    dispatchedByUserId?: string | null
+    dispatchedByName?: string | null
+    dispatchedAt?: string | null
+    receivedByUserId?: string | null
+    receivedByName?: string | null
+    receivedAt?: string | null
+    completedAt?: string | null
+    notes?: string | null
+    totalItems: number
+    pendingInspectionCount: number
+    restockedCount: number
+    discardedCount: number
+    cancelledCount: number
+    items: ReturnBatchItemDto[]
 }

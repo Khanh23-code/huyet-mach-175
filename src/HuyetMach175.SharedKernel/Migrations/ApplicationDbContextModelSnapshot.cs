@@ -492,6 +492,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispatched_at");
+
+                    b.Property<Guid?>("DispatchedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatched_by");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
@@ -499,6 +507,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Property<Guid>("InitiatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("initiated_by");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
 
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid")
@@ -520,6 +533,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasIndex("CancelledBy");
 
                     b.HasIndex("ConfirmedBy");
+
+                    b.HasIndex("DispatchedBy");
 
                     b.HasIndex("InitiatedBy");
 
@@ -552,6 +567,16 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Property<Guid>("HandoverSessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("handover_session_id");
+
+                    b.Property<bool>("IsScannedAtDispatch")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_scanned_at_dispatch");
+
+                    b.Property<DateTime?>("ScannedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scanned_at");
 
                     b.HasKey("ItemId");
 
@@ -681,6 +706,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("allocation_id");
 
+                    b.Property<Guid?>("BloodReturnBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("blood_return_batch_id");
+
                     b.Property<string>("FinalAction")
                         .IsRequired()
                         .HasColumnType("text")
@@ -721,6 +750,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasDatabaseName("uq_active_return_per_allocation")
                         .HasFilter("final_action <> 'CANCELLED'");
 
+                    b.HasIndex("BloodReturnBatchId");
+
                     b.HasIndex("ReceivedBy");
 
                     b.HasIndex("ReturnCode")
@@ -729,6 +760,78 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasIndex("ReturnedBy");
 
                     b.ToTable("blood_returns");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodReturnBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_batch_id");
+
+                    b.Property<string>("BatchCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("batch_code");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispatched_at");
+
+                    b.Property<Guid?>("DispatchedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatched_by_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<Guid?>("ReceivedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("received_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchCode")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DispatchedByUserId");
+
+                    b.HasIndex("ReceivedByUserId");
+
+                    b.HasIndex("DepartmentId", "Status")
+                        .HasDatabaseName("idx_blood_return_batches_dept_status");
+
+                    b.ToTable("blood_return_batches");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodTestResult", b =>
@@ -1608,6 +1711,9 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.HasKey("LocationId");
 
+                    b.HasIndex("Zone")
+                        .HasDatabaseName("idx_storage_locations_zone");
+
                     b.ToTable("storage_locations");
                 });
 
@@ -1864,6 +1970,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasForeignKey("ConfirmedBy")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "DispatchedByUser")
+                        .WithMany()
+                        .HasForeignKey("DispatchedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HuyetMach175.Api.Data.Entities.User", "InitiatedByUser")
                         .WithMany()
                         .HasForeignKey("InitiatedBy")
@@ -1879,6 +1990,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("CancelledByUser");
 
                     b.Navigation("ConfirmedByUser");
+
+                    b.Navigation("DispatchedByUser");
 
                     b.Navigation("InitiatedByUser");
 
@@ -1949,6 +2062,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodReturnBatch", "BloodReturnBatch")
+                        .WithMany("Returns")
+                        .HasForeignKey("BloodReturnBatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HuyetMach175.Api.Data.Entities.User", "ReceivedByUser")
                         .WithMany("ReceivedReturns")
                         .HasForeignKey("ReceivedBy")
@@ -1963,9 +2081,43 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.Navigation("Allocation");
 
+                    b.Navigation("BloodReturnBatch");
+
                     b.Navigation("ReceivedByUser");
 
                     b.Navigation("ReturnedByUser");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodReturnBatch", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "DispatchedByUser")
+                        .WithMany()
+                        .HasForeignKey("DispatchedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "ReceivedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReceivedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Department");
+
+                    b.Navigation("DispatchedByUser");
+
+                    b.Navigation("ReceivedByUser");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodTestResult", b =>
@@ -2207,6 +2359,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("HandoverSessions");
 
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodReturnBatch", b =>
+                {
+                    b.Navigation("Returns");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Department", b =>

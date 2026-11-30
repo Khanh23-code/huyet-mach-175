@@ -1,4 +1,5 @@
 import type { BagSource, SourceFilterValue } from './bagSource'
+import type { StorageZone } from './types'
 
 export type TestResultValue = 'NEGATIVE' | 'POSITIVE'
 export type AboType = 'A' | 'B' | 'AB' | 'O'
@@ -64,6 +65,8 @@ export interface LabTestResult {
     overallConclusion: 'PASSED' | 'FAILED'
     newBagStatus: string
     discardReason?: string | null
+    locationZone?: StorageZone | null
+    requiresZoneRelocation?: boolean
     technicianId: string
     technicianName: string
     testedAt: string
