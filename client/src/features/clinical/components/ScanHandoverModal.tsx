@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react'
-import { Modal, Input, Button, Alert, Form } from 'antd'
-import { ScanOutlined, CheckCircleOutlined } from '@ant-design/icons'
-import { BloodGroupTag, StatusPill } from '@/shared/components'
-import { useConfirmHandoverSession } from '../hooks'
-import type { HandoverSessionDto } from '../types'
+import React, { useState } from 'react'
+import { Alert, Button, Form, Input, Modal, Table } from 'antd'
+import { CheckCircleOutlined, ScanOutlined } from '@ant-design/icons'
+import { BarcodeSvg, BloodGroupTag, StatusPill } from '@/shared/components'
+import { useConfirmReceiveHandoverBatch } from '../hooks'
+import type { HandoverSessionDto, HandoverSessionItemDto } from '../types'
 import { formatDateTime } from '@/shared/formatters/date'
 import './ScanHandoverModal.css'
 
@@ -18,34 +18,21 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
     onClose,
     targetSession,
 }) => {
-    const [scannedInput, setScannedInput] = useState('')
     const [expectedPatientCode, setExpectedPatientCode] = useState('')
-    const confirmMutation = useConfirmHandoverSession()
-
-    const expectedBarcodes = useMemo(
-        () => (targetSession?.items ?? []).map((i) => i.barcode),
-        [targetSession],
-    )
+    const confirmReceiveMutation = useConfirmReceiveHandoverBatch()
 
     const handleSubmit = async () => {
         if (!targetSession) return
-
-        const barcodesToSend = scannedInput.trim()
-            ? scannedInput
-                  .split(/[\s,;]+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-            : expectedBarcodes
+        const batchCode = targetSession.batchCode || targetSession.sessionCode
 
         try {
-            await confirmMutation.mutateAsync({
-                sessionId: targetSession.handoverSessionId,
+            await confirmReceiveMutation.mutateAsync({
+                batchCode,
                 data: {
-                    scannedBarcodes: barcodesToSend,
+                    confirmedBagCount: targetSession.items.length,
                     expectedPatientCode: !targetSession.isOwnRequest ? expectedPatientCode.trim() : undefined,
                 },
             })
-            setScannedInput('')
             setExpectedPatientCode('')
             onClose()
         } catch {
@@ -58,7 +45,7 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
             open={open}
             onCancel={onClose}
             footer={null}
-            width={560}
+            width={620}
             centered
             destroyOnClose
             className="scan-handover-modal"
@@ -68,51 +55,83 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
                     <ScanOutlined />
                 </div>
                 <div>
-                    <h3 className="scan-modal__title">Xác nhận nhận lô túi máu theo phiên</h3>
+                    <h3 className="scan-modal__title">Xác nhận nhận Lô túi máu</h3>
                     <p className="scan-modal__subtitle">
-                        Đối soát thông tin các túi máu trong phiên bàn giao từ Ngân hàng máu để hoàn tất tiếp nhận.
+                        Kiểm đếm danh sách túi máu bên trong lô từ Ngân hàng máu và xác nhận tiếp nhận cả lô chỉ với 1 thao tác.
                     </p>
                 </div>
             </div>
 
             {targetSession ? (
-                <div className="scan-modal__bag-info">
-                    <div className="scan-modal__bag-row">
-                        <span>Mã phiên bàn giao</span>
-                        <strong style={{ color: 'var(--c-primary)', fontFamily: 'var(--font-mono)', fontSize: 15 }}>
-                            {targetSession.sessionCode}
-                        </strong>
+                <div style={{ display: 'grid', gap: 14 }}>
+                    <div className="scan-modal__bag-info">
+                        <div className="scan-modal__bag-row">
+                            <span>Mã Lô (Barcode)</span>
+                            <strong style={{ color: 'var(--c-primary)', fontFamily: 'var(--font-mono)', fontSize: 15 }}>
+                                {targetSession.batchCode || targetSession.sessionCode}
+                            </strong>
+                        </div>
+                        <div className="scan-modal__bag-row">
+                            <span>Người bệnh</span>
+                            <strong>{targetSession.patientName} ({targetSession.patientCode})</strong>
+                        </div>
+                        <div className="scan-modal__bag-row">
+                            <span>Tổng số túi trong lô</span>
+                            <strong>{targetSession.totalItemsCount || targetSession.items.length} túi máu</strong>
+                        </div>
+                        <div className="scan-modal__bag-row">
+                            <span>Nhóm máu người bệnh</span>
+                            <BloodGroupTag value={targetSession.patientBloodType} size="sm" />
+                        </div>
+                        <div className="scan-modal__bag-row">
+                            <span>Bác sĩ lập phiếu</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span>{targetSession.doctorName || 'Bác sĩ điều trị'}</span>
+                                <StatusPill tone={targetSession.isOwnRequest ? 'success' : 'warning'} dot={false}>
+                                    {targetSession.isOwnRequest ? 'Phiếu của bạn' : 'Nhận hộ trong khoa'}
+                                </StatusPill>
+                            </span>
+                        </div>
+                        <div className="scan-modal__bag-row">
+                            <span>Thời gian xuất kho</span>
+                            <span>{formatDateTime(targetSession.dispatchedAt || targetSession.createdAt)}</span>
+                        </div>
                     </div>
-                    <div className="scan-modal__bag-row">
-                        <span>Người bệnh</span>
-                        <strong>{targetSession.patientName} ({targetSession.patientCode})</strong>
+
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <div style={{ width: 220 }}>
+                            <BarcodeSvg value={targetSession.batchCode || targetSession.sessionCode} height={46} />
+                        </div>
                     </div>
-                    <div className="scan-modal__bag-row">
-                        <span>Số túi trong lô</span>
-                        <span>{targetSession.items.length} túi ({expectedBarcodes.join(', ')})</span>
-                    </div>
-                    <div className="scan-modal__bag-row">
-                        <span>Nhóm máu người bệnh</span>
-                        <BloodGroupTag value={targetSession.patientBloodType} size="sm" />
-                    </div>
-                    <div className="scan-modal__bag-row">
-                        <span>Bác sĩ lập phiếu</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <span>{targetSession.doctorName || 'Bác sĩ điều trị'}</span>
-                            <StatusPill tone={targetSession.isOwnRequest ? 'success' : 'warning'} dot={false}>
-                                {targetSession.isOwnRequest ? 'Phiếu của bạn' : 'Nhận hộ trong khoa'}
-                            </StatusPill>
-                        </span>
-                    </div>
-                    <div className="scan-modal__bag-row">
-                        <span>Hiệu lực đến</span>
-                        <span>{formatDateTime(targetSession.expiresAt)}</span>
-                    </div>
+
+                    <Table<HandoverSessionItemDto>
+                        size="small"
+                        rowKey="allocationId"
+                        pagination={false}
+                        dataSource={targetSession.items}
+                        columns={[
+                            {
+                                title: 'Mã túi máu',
+                                dataIndex: 'barcode',
+                                render: (v: string) => <span className="text-mono" style={{ fontWeight: 700 }}>{v}</span>,
+                            },
+                            {
+                                title: 'Nhóm',
+                                dataIndex: 'bloodType',
+                                align: 'center',
+                                render: (bt: string) => <BloodGroupTag value={bt} size="sm" />,
+                            },
+                            {
+                                title: 'Chế phẩm',
+                                render: (_, r) => `${r.componentName} (${r.volumeMl} ml)`,
+                            },
+                        ]}
+                    />
                 </div>
             ) : (
                 <Alert
                     type="info"
-                    message="Vui lòng chọn phiên bàn giao cần nhận từ danh sách chờ xác nhận."
+                    message="Vui lòng chọn hoặc quét mã lô bàn giao cần nhận."
                     showIcon
                     style={{ marginBottom: 16 }}
                 />
@@ -122,23 +141,13 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
                 <Alert
                     type="warning"
                     message="Lưu ý nhận hộ trong khoa"
-                    description="Bạn đang nhận lô túi máu của bác sĩ khác lập trong khoa. Theo quy định an toàn, bắt buộc đối soát mã người bệnh chính xác."
+                    description="Bạn đang nhận lô túi máu của bác sĩ khác lập trong khoa. Bắt buộc đối soát mã người bệnh chính xác."
                     showIcon
-                    style={{ marginBottom: 16 }}
+                    style={{ margin: '14px 0' }}
                 />
             )}
 
-            <Form layout="vertical">
-                <Form.Item label="Danh sách barcode đã quét (mặc định khớp đủ lô nếu để trống)">
-                    <Input
-                        prefix={<ScanOutlined style={{ color: 'var(--c-success)' }} />}
-                        placeholder={expectedBarcodes.join(', ') || 'Quét hoặc nhập các mã túi máu...'}
-                        value={scannedInput}
-                        onChange={(e) => setScannedInput(e.target.value)}
-                        size="large"
-                    />
-                </Form.Item>
-
+            <Form layout="vertical" style={{ marginTop: 12 }}>
                 {!targetSession?.isOwnRequest && targetSession && (
                     <Form.Item label="Mã người bệnh đối soát (Expected Patient Code)" required>
                         <Input
@@ -151,18 +160,18 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
                 )}
 
                 <div className="scan-modal__footer">
-                    <Button onClick={onClose} disabled={confirmMutation.isPending}>
+                    <Button onClick={onClose} disabled={confirmReceiveMutation.isPending}>
                         Hủy
                     </Button>
                     <Button
                         type="primary"
-                        loading={confirmMutation.isPending}
+                        loading={confirmReceiveMutation.isPending}
                         icon={<CheckCircleOutlined />}
                         onClick={() => void handleSubmit()}
                         disabled={!targetSession || (!targetSession.isOwnRequest && !expectedPatientCode.trim())}
                         className="scan-modal__submit-btn"
                     >
-                        Xác nhận nhận lô máu
+                        Xác nhận đã nhận đủ lô ({targetSession?.items.length ?? 0} túi)
                     </Button>
                 </div>
             </Form>
