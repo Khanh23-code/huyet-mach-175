@@ -25,6 +25,11 @@ public class BloodHandoverSessionConfiguration : IEntityTypeConfiguration<BloodH
             .HasForeignKey(hs => hs.InitiatedBy)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(hs => hs.DispatchedByUser)
+            .WithMany()
+            .HasForeignKey(hs => hs.DispatchedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(hs => hs.ConfirmedByUser)
             .WithMany()
             .HasForeignKey(hs => hs.ConfirmedBy)

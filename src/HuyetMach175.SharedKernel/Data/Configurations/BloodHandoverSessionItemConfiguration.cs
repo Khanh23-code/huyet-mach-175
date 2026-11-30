@@ -10,6 +10,8 @@ public class BloodHandoverSessionItemConfiguration : IEntityTypeConfiguration<Bl
     {
         builder.HasIndex(i => new { i.HandoverSessionId, i.AllocationId }).IsUnique();
 
+        builder.Property(i => i.IsScannedAtDispatch).HasDefaultValue(false);
+
         builder.HasOne(i => i.HandoverSession)
             .WithMany(hs => hs.Items)
             .HasForeignKey(i => i.HandoverSessionId)

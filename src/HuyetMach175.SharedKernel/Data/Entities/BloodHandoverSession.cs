@@ -11,6 +11,9 @@ public class BloodHandoverSession
     [Column("handover_session_id")]
     public Guid HandoverSessionId { get; set; } = Guid.CreateVersion7();
 
+    /// <summary>
+    /// Mã barcode lô bàn giao duy nhất (định dạng chuẩn: LOT-HO-yyyyMMdd-XXXX).
+    /// </summary>
     [Required]
     [MaxLength(30)]
     [Column("session_code")]
@@ -22,6 +25,9 @@ public class BloodHandoverSession
     [Column("initiated_by")]
     public Guid InitiatedBy { get; set; }
 
+    [Column("dispatched_by")]
+    public Guid? DispatchedBy { get; set; }
+
     [Column("confirmed_by")]
     public Guid? ConfirmedBy { get; set; }
 
@@ -29,7 +35,11 @@ public class BloodHandoverSession
     public Guid? CancelledBy { get; set; }
 
     [Column("status")]
-    public HandoverSessionStatus Status { get; set; } = HandoverSessionStatus.PENDING;
+    public HandoverSessionStatus Status { get; set; } = HandoverSessionStatus.PREPARING;
+
+    [MaxLength(500)]
+    [Column("notes")]
+    public string? Notes { get; set; }
 
     [MaxLength(255)]
     [Column("cancel_reason")]
@@ -37,6 +47,9 @@ public class BloodHandoverSession
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("dispatched_at")]
+    public DateTime? DispatchedAt { get; set; }
 
     [Column("expires_at")]
     public DateTime ExpiresAt { get; set; }
@@ -52,6 +65,9 @@ public class BloodHandoverSession
 
     [ForeignKey(nameof(InitiatedBy))]
     public User? InitiatedByUser { get; set; }
+
+    [ForeignKey(nameof(DispatchedBy))]
+    public User? DispatchedByUser { get; set; }
 
     [ForeignKey(nameof(ConfirmedBy))]
     public User? ConfirmedByUser { get; set; }

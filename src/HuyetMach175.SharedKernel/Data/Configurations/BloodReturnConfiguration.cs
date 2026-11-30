@@ -22,6 +22,11 @@ public class BloodReturnConfiguration : IEntityTypeConfiguration<BloodReturn>
             .HasForeignKey(br => br.AllocationId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasOne(br => br.BloodReturnBatch)
+            .WithMany(b => b.Returns)
+            .HasForeignKey(br => br.BloodReturnBatchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(br => br.ReturnedByUser)
             .WithMany(u => u.ReturnedReturns)
             .HasForeignKey(br => br.ReturnedBy)

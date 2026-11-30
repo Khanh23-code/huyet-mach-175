@@ -428,18 +428,26 @@ public static class ClinicalSeeder
 
         await context.SaveChangesAsync();
 
-        // Phiên bàn giao PENDING (BG-SEED-001) & CONFIRMED (BG-SEED-002, BG-SEED-003)
+        // Phiên bàn giao DISPATCHED (BG-SEED-001) & RECEIVED (BG-SEED-002, BG-SEED-003)
         var sessionPending = new BloodHandoverSession
         {
             SessionCode = "BG-SEED-001",
             RequestId = reqPendingHandoverSession.RequestId,
             InitiatedBy = bloodbank.UserId,
-            Status = HandoverSessionStatus.PENDING,
+            DispatchedBy = bloodbank.UserId,
+            Status = HandoverSessionStatus.DISPATCHED,
             CreatedAt = now.AddMinutes(-15),
+            DispatchedAt = now.AddMinutes(-15),
             ExpiresAt = now.AddHours(6),
             Items = new List<BloodHandoverSessionItem>
             {
-                new() { AllocationId = allocPendingHo.AllocationId, BagId = bagClinPendingHandover.BagId }
+                new()
+                {
+                    AllocationId = allocPendingHo.AllocationId,
+                    BagId = bagClinPendingHandover.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddMinutes(-15)
+                }
             }
         };
 
@@ -448,15 +456,29 @@ public static class ClinicalSeeder
             SessionCode = "BG-SEED-002",
             RequestId = reqAtWard.RequestId,
             InitiatedBy = bloodbank.UserId,
+            DispatchedBy = bloodbank.UserId,
             ConfirmedBy = nurseId,
-            Status = HandoverSessionStatus.CONFIRMED,
+            Status = HandoverSessionStatus.RECEIVED,
             CreatedAt = now.AddHours(-2).AddMinutes(-40),
+            DispatchedAt = now.AddHours(-2).AddMinutes(-40),
             ExpiresAt = now.AddHours(-2).AddMinutes(-10),
             ConfirmedAt = now.AddHours(-2).AddMinutes(-30),
             Items = new List<BloodHandoverSessionItem>
             {
-                new() { AllocationId = allocTransfused.AllocationId, BagId = bagClinTransfused.BagId },
-                new() { AllocationId = allocIssued.AllocationId, BagId = bagClinIssued.BagId }
+                new()
+                {
+                    AllocationId = allocTransfused.AllocationId,
+                    BagId = bagClinTransfused.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddHours(-2).AddMinutes(-40)
+                },
+                new()
+                {
+                    AllocationId = allocIssued.AllocationId,
+                    BagId = bagClinIssued.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddHours(-2).AddMinutes(-40)
+                }
             }
         };
 
@@ -465,16 +487,36 @@ public static class ClinicalSeeder
             SessionCode = "BG-SEED-003",
             RequestId = reqReturnCases.RequestId,
             InitiatedBy = bloodbank.UserId,
+            DispatchedBy = bloodbank.UserId,
             ConfirmedBy = doctor.UserId,
-            Status = HandoverSessionStatus.CONFIRMED,
+            Status = HandoverSessionStatus.RECEIVED,
             CreatedAt = now.AddHours(-4).AddMinutes(-15),
+            DispatchedAt = now.AddHours(-4).AddMinutes(-15),
             ExpiresAt = now.AddHours(-3).AddMinutes(-45),
             ConfirmedAt = now.AddHours(-4),
             Items = new List<BloodHandoverSessionItem>
             {
-                new() { AllocationId = allocRetPendingPrbc.AllocationId, BagId = bagRetPendingPrbc.BagId },
-                new() { AllocationId = allocRetPendingPlt.AllocationId, BagId = bagRetPendingPlt.BagId },
-                new() { AllocationId = allocRetRestocked.AllocationId, BagId = bagRetRestockedPrbc.BagId }
+                new()
+                {
+                    AllocationId = allocRetPendingPrbc.AllocationId,
+                    BagId = bagRetPendingPrbc.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddHours(-4).AddMinutes(-15)
+                },
+                new()
+                {
+                    AllocationId = allocRetPendingPlt.AllocationId,
+                    BagId = bagRetPendingPlt.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddHours(-4).AddMinutes(-15)
+                },
+                new()
+                {
+                    AllocationId = allocRetRestocked.AllocationId,
+                    BagId = bagRetRestockedPrbc.BagId,
+                    IsScannedAtDispatch = true,
+                    ScannedAt = now.AddHours(-4).AddMinutes(-15)
+                }
             }
         };
 
