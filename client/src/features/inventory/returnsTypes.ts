@@ -1,3 +1,11 @@
+export type {
+    ReceiveReturnBatchRequest,
+    ReturnBatchDto,
+    ReturnBatchFilter,
+    ReturnBatchItemDto,
+    ReturnBatchStatus,
+} from '@/shared/types/handover'
+
 export type ReturnFinalAction = 'PENDING_INSPECTION' | 'RESTOCK' | 'DISCARD' | 'CANCELLED'
 
 export interface PendingBloodReturnFilter {
@@ -9,6 +17,8 @@ export interface PendingBloodReturnFilter {
 export interface PendingBloodReturnDto {
     returnId: string
     returnCode: string
+    bloodReturnBatchId?: string | null
+    batchCode?: string | null
     allocationId: string
     bagId: string
     barcode: string
@@ -44,6 +54,9 @@ export interface PendingBloodReturnDto {
 export interface ReturnInspectionDto {
     returnId: string
     returnCode: string
+    bloodReturnBatchId?: string | null
+    batchCode?: string | null
+    batchStatus?: string | null
     allocationId: string
     bagId: string
     barcode: string
@@ -101,6 +114,9 @@ export interface ProcessBloodReturnRequest {
 export interface ProcessBloodReturnResponse {
     returnId: string
     returnCode: string
+    bloodReturnBatchId?: string | null
+    batchCode?: string | null
+    batchStatus?: string | null
     allocationId: string
     bagId: string
     barcode: string

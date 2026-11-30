@@ -8,8 +8,10 @@ import type {
     ClinicalBloodRequestFilter,
     ComponentTypeOption,
     ConfirmHandoverSessionRequest,
+    ConfirmReceiveHandoverBatchRequest,
     ConfirmTransfusionRequest,
     ConfirmTransfusionResponse,
+    CreateAndDispatchReturnBatchRequest,
     CreateBloodRequestDto,
     CreateBloodRequestResponse,
     CreateBloodReturnRequest,
@@ -18,6 +20,8 @@ import type {
     PendingBloodReturnDto,
     PendingBloodReturnFilter,
     PendingHandoverSessionFilter,
+    ReturnBatchDto,
+    ReturnBatchFilter,
     SubmitBloodRequestResponse,
     TransfusionScanDto,
     UpdateBloodRequestDto,
@@ -68,7 +72,22 @@ export const clinicalApi = {
             .get<HandoverSessionDto>(`/api/blood-handovers/sessions/${sessionId}`)
             .then((r) => r.data),
 
-    /** Quét đối soát & xác nhận nhận lô túi máu trong phiên bàn giao (Pha 2 - CLIN) */
+    /** Tra cứu lô bàn giao theo mã barcode lô (Bước 3 - CLIN quét 1 lần) */
+    getHandoverBatchByCode: (batchCode: string) =>
+        axiosClient
+            .get<HandoverSessionDto>(`/api/blood-handovers/batches/${encodeURIComponent(batchCode.trim())}`)
+            .then((r) => r.data),
+
+    /** Xác nhận tiếp nhận cả lô bàn giao theo mã barcode lô (Bước 3 - CLIN) */
+    confirmReceiveHandoverBatch: (batchCode: string, data?: ConfirmReceiveHandoverBatchRequest) =>
+        axiosClient
+            .post<HandoverSessionDto>(
+                `/api/blood-handovers/batches/${encodeURIComponent(batchCode.trim())}/receive`,
+                data ?? {},
+            )
+            .then((r) => r.data),
+
+    /** Quét đối soát & xác nhận nhận lô túi máu trong phiên bàn giao (legacy session flow) */
     confirmHandoverSession: (sessionId: string, data: ConfirmHandoverSessionRequest) =>
         axiosClient
             .post<HandoverSessionDto>(`/api/blood-handovers/sessions/${sessionId}/confirm`, data)
@@ -86,10 +105,28 @@ export const clinicalApi = {
             .post<ConfirmTransfusionResponse>('/api/blood-handovers/clinical/confirm-transfusion', data)
             .then((r) => r.data),
 
-    /** Lập phiếu hoàn trả túi máu chưa sử dụng */
+    /** Lập phiếu hoàn trả túi máu chưa sử dụng (đơn lẻ) */
     createReturn: (data: CreateBloodReturnRequest) =>
         axiosClient
             .post<CreateBloodReturnResponse>('/api/blood-returns', data)
+            .then((r) => r.data),
+
+    /** Đóng và xuất lô hoàn trả túi máu từ Lâm sàng (Bước 1 - CLIN) */
+    createAndDispatchReturnBatch: (data: CreateAndDispatchReturnBatchRequest) =>
+        axiosClient
+            .post<ReturnBatchDto>('/api/blood-returns/batches', data)
+            .then((r) => r.data),
+
+    /** Lấy danh sách lô hoàn trả máu */
+    getReturnBatches: (params?: ReturnBatchFilter) =>
+        axiosClient
+            .get<PagedResult<ReturnBatchDto>>('/api/blood-returns/batches', { params })
+            .then((r) => r.data),
+
+    /** Tra cứu chi tiết một lô hoàn trả theo mã barcode lô */
+    getReturnBatchByCode: (batchCode: string) =>
+        axiosClient
+            .get<ReturnBatchDto>(`/api/blood-returns/batches/${encodeURIComponent(batchCode.trim())}`)
             .then((r) => r.data),
 
     /** Hủy phiếu hoàn trả lập nhầm khi Ngân hàng máu chưa kiểm định */

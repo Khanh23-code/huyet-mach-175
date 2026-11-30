@@ -10,12 +10,15 @@ import type {
     ComponentTypeOption,
     CoordinationQueueItemDto,
     CreateHandoverSessionRequest,
+    DispatchHandoverBatchRequest,
     HandoverSessionDto,
+    OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     RejectBloodRequestDto,
     RejectBloodRequestResponse,
     ReservedHandoverFilter,
     ReservedHandoverRequestDto,
+    ScanBagForDispatchRequest,
     SupplyDemandResponse,
 } from './types'
 
@@ -140,5 +143,41 @@ export const coordinationApi = {
     cancelHandoverSession: (sessionId: string, data?: CancelHandoverSessionRequest) =>
         axiosClient
             .post<HandoverSessionDto>(`/api/blood-handovers/sessions/${sessionId}/cancel`, data ?? {})
+            .then((res) => res.data),
+
+    /**
+     * Mở lô bàn giao mới (PREPARING) cho một phiếu yêu cầu (Bước 1 - BBNK)
+     * POST /api/blood-handovers/batches/open
+     */
+    openHandoverBatch: (data: OpenHandoverBatchRequest) =>
+        axiosClient
+            .post<HandoverSessionDto>('/api/blood-handovers/batches/open', data)
+            .then((res) => res.data),
+
+    /**
+     * Quét từng túi máu vào lô khi xuất kho (Bước 1 - BBNK)
+     * POST /api/blood-handovers/sessions/{sessionId}/scan-dispatch
+     */
+    scanBagForDispatch: (sessionId: string, data: ScanBagForDispatchRequest) =>
+        axiosClient
+            .post<HandoverSessionDto>(`/api/blood-handovers/sessions/${sessionId}/scan-dispatch`, data)
+            .then((res) => res.data),
+
+    /**
+     * Chốt xuất kho & sinh mã lô bàn giao (Bước 2 - BBNK)
+     * POST /api/blood-handovers/sessions/{sessionId}/dispatch
+     */
+    dispatchHandoverBatch: (sessionId: string, data?: DispatchHandoverBatchRequest) =>
+        axiosClient
+            .post<HandoverSessionDto>(`/api/blood-handovers/sessions/${sessionId}/dispatch`, data ?? {})
+            .then((res) => res.data),
+
+    /**
+     * Tra cứu lô bàn giao theo mã barcode lô
+     * GET /api/blood-handovers/batches/{batchCode}
+     */
+    getHandoverBatchByCode: (batchCode: string) =>
+        axiosClient
+            .get<HandoverSessionDto>(`/api/blood-handovers/batches/${encodeURIComponent(batchCode.trim())}`)
             .then((res) => res.data),
 }

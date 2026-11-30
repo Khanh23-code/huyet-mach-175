@@ -1,13 +1,16 @@
 export type {
     CancelHandoverSessionRequest,
     CreateHandoverSessionRequest,
+    DispatchHandoverBatchRequest,
     HandoverSessionDto,
     HandoverSessionItemDto,
     HandoverSessionStatus,
+    OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     ReservedHandoverBagDto,
     ReservedHandoverFilter,
     ReservedHandoverRequestDto,
+    ScanBagForDispatchRequest,
 } from '@/shared/types/handover'
 
 export type ComponentCode = 'PRBC' | 'PLT' | 'FFP' | 'WB'

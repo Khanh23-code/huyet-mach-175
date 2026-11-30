@@ -5,6 +5,9 @@ import type {
     PendingBloodReturnFilter,
     ProcessBloodReturnRequest,
     ProcessBloodReturnResponse,
+    ReceiveReturnBatchRequest,
+    ReturnBatchDto,
+    ReturnBatchFilter,
     ReturnInspectionDto,
 } from './returnsTypes'
 
@@ -22,5 +25,23 @@ export const returnsApi = {
     process: (returnId: string, body: ProcessBloodReturnRequest) =>
         axiosClient
             .put<ProcessBloodReturnResponse>(`/api/blood-returns/${returnId}/process`, body)
+            .then((r) => r.data),
+
+    getBatches: (params?: ReturnBatchFilter) =>
+        axiosClient
+            .get<PagedResult<ReturnBatchDto>>('/api/blood-returns/batches', { params })
+            .then((r) => r.data),
+
+    getBatchByCode: (batchCode: string) =>
+        axiosClient
+            .get<ReturnBatchDto>(`/api/blood-returns/batches/${encodeURIComponent(batchCode.trim())}`)
+            .then((r) => r.data),
+
+    receiveBatch: (batchCode: string, body?: ReceiveReturnBatchRequest) =>
+        axiosClient
+            .post<ReturnBatchDto>(
+                `/api/blood-returns/batches/${encodeURIComponent(batchCode.trim())}/receive`,
+                body ?? {},
+            )
             .then((r) => r.data),
 }
