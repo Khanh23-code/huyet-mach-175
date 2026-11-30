@@ -41,6 +41,30 @@ public static class BloodComponentStorageRules
         _ => string.Empty
     };
 
+    public static StorageZone? GetRequiredZone(BagStatus status) => status switch
+    {
+        BagStatus.NEWLY_COLLECTED or BagStatus.READY_TESTING or BagStatus.TESTED_PASSED => StorageZone.QUARANTINE,
+        BagStatus.AVAILABLE or BagStatus.RESERVED => StorageZone.RELEASED,
+        BagStatus.LOCKED => StorageZone.DISPOSAL_HOLD,
+        _ => null
+    };
+
+    public static bool IsZoneCompatibleWithStatus(StorageZone zone, BagStatus status) => zone switch
+    {
+        StorageZone.QUARANTINE => status is BagStatus.NEWLY_COLLECTED or BagStatus.READY_TESTING or BagStatus.TESTED_PASSED,
+        StorageZone.RELEASED => status is BagStatus.AVAILABLE or BagStatus.RESERVED,
+        StorageZone.DISPOSAL_HOLD => status == BagStatus.LOCKED,
+        _ => false
+    };
+
+    public static string StorageZoneHint(StorageZone zone) => zone switch
+    {
+        StorageZone.QUARANTINE => "Biệt trữ chờ xét nghiệm",
+        StorageZone.RELEASED => "Sẵn sàng cấp phát (Kho an toàn)",
+        StorageZone.DISPOSAL_HOLD => "Cách ly chờ hủy (Biohazard)",
+        _ => string.Empty
+    };
+
     private static bool HasConfiguredTempRange(BloodComponentType componentType) =>
         componentType.MinTemp <= componentType.MaxTemp &&
         (componentType.MinTemp != 0m || componentType.MaxTemp != 0m);

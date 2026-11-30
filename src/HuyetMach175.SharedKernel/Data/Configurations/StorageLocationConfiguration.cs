@@ -10,5 +10,8 @@ public class StorageLocationConfiguration : IEntityTypeConfiguration<StorageLoca
     {
         builder.Property(sl => sl.Zone)
             .HasConversion<string>();
+
+        builder.HasIndex(sl => sl.Zone)
+            .HasDatabaseName("idx_storage_locations_zone");
     }
 }
