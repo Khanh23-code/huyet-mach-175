@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.Modules.Donation.DTOs.Campaigns;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 
@@ -32,6 +33,67 @@ public class CampaignValidator : ICampaignValidator
         if (targetDonations <= 0)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Chỉ tiêu thu gom phải lớn hơn 0 túi máu.");
+        }
+    }
+
+    public void ValidateMaxCapacity(int targetDonations, int? maxCapacity)
+    {
+        if (!maxCapacity.HasValue)
+        {
+            return;
+        }
+
+        if (maxCapacity.Value <= 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Sức chứa tối đa phải lớn hơn 0.");
+        }
+
+        if (maxCapacity.Value < targetDonations)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Sức chứa tối đa phải lớn hơn hoặc bằng chỉ tiêu thu gom.");
+        }
+    }
+
+    public void ValidateSlots(IReadOnlyCollection<CreateCampaignSlotDto>? slots)
+    {
+        if (slots == null || slots.Count == 0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Cần thiết lập ít nhất 1 khung giờ hiến máu.");
+        }
+
+        if (slots.Count > 12)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Tối đa 12 khung giờ trong một đợt hiến máu.");
+        }
+
+        foreach (var slot in slots)
+        {
+            if (slot.Capacity < 1 || slot.Capacity > 1000)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Sức chứa của mỗi khung giờ phải nằm trong khoảng từ 1 đến 1.000 người.");
+            }
+
+            if (slot.EndTime <= slot.StartTime)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Giờ kết thúc ({slot.EndTime:HH\\:mm}) phải sau giờ bắt đầu ({slot.StartTime:HH\\:mm}).");
+            }
+        }
+
+        var ordered = slots.OrderBy(s => s.StartTime).ToList();
+        for (int i = 1; i < ordered.Count; i++)
+        {
+            if (ordered[i].StartTime < ordered[i - 1].EndTime)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Khung giờ {ordered[i].StartTime:HH\\:mm}-{ordered[i].EndTime:HH\\:mm} bị chồng lấn với khung giờ {ordered[i - 1].StartTime:HH\\:mm}-{ordered[i - 1].EndTime:HH\\:mm}.");
+            }
         }
     }
 
