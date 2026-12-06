@@ -1,4 +1,4 @@
-import type { Answers } from './format'
+import { QUESTIONS, type Answers } from './format'
 import type {
     AboGroup,
     Conclusion,
@@ -111,6 +111,13 @@ export function validateClinical(
     const nums: Partial<Record<NumField, number>> = {}
     const qualified = status === 'QUALIFIED'
 
+    if (ctx.sendAnswers) {
+        const missing = QUESTIONS.some((q) => typeof ctx.answers[q.key] !== 'boolean')
+        if (missing) {
+            errors._form = 'Vui lòng hỏi và chọn đầy đủ Đáp án (Có/Không) cho tất cả 9 câu hỏi khảo sát sức khỏe.'
+        }
+    }
+
     for (const f of NUMERIC) {
         const raw = v[f.key].trim()
         if (raw === '') {
@@ -124,6 +131,14 @@ export function validateClinical(
     }
 
     if (qualified) {
+        if (!errors._form) {
+            if (ctx.answers.q7_infectious_risk === true) {
+                errors._form = 'Câu 7 (nguy cơ lây nhiễm HIV/Viêm gan B/C) là "Có" — không thể kết luận Đạt tiêu chuẩn.'
+            } else if (ctx.answers.q9_female_specific === true) {
+                errors._form = 'Câu 9 (mang thai / nuôi con nhỏ / kỳ kinh nguyệt) là "Có" — không thể kết luận Đạt tiêu chuẩn.'
+            }
+        }
+
         const isFemale = isFemaleGender(ctx.gender)
         const minWeight = isFemale ? 42 : 45
         if (nums.weightKg != null && nums.weightKg < minWeight) {
@@ -152,6 +167,7 @@ export function validateClinical(
 
         if (v.hbsag === '') errors.hbsag = 'Vui lòng chọn kết quả test nhanh HBsAg'
         else if (v.hbsag === 'POS') errors.hbsag = 'HBsAg dương tính, không thể kết luận Đạt tiêu chuẩn'
+
         if (v.targetVolume === '') errors.targetVolume = 'Vui lòng chọn thể tích máu chỉ định'
         if (v.bloodType === '') errors.bloodType = 'Vui lòng chọn nhóm máu ABO'
         if (v.rhFactor === '') errors.rhFactor = 'Vui lòng chọn yếu tố Rh'
@@ -195,7 +211,13 @@ export function validateClinical(
     } else {
         payload.deferralReason = v.deferralReason.trim()
     }
-    if (ctx.sendAnswers) payload.surveyAnswers = ctx.answers
+    if (ctx.sendAnswers) {
+        const cleanAnswers: Record<string, boolean> = {}
+        for (const q of QUESTIONS) {
+            cleanAnswers[q.key] = Boolean(ctx.answers[q.key])
+        }
+        payload.surveyAnswers = cleanAnswers
+    }
 
     return { ok: true, payload }
 }

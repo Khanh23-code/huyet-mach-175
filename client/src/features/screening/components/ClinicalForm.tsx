@@ -93,7 +93,7 @@ export default function ClinicalForm({ detail, editable, sendAnswers, answers, o
         })
         if (!res.ok) {
             setErrors(res.errors)
-            message.error('Vui lòng kiểm tra lại các trường được đánh dấu')
+            message.error(res.errors._form ?? 'Vui lòng kiểm tra lại các trường được đánh dấu')
             return
         }
         setErrors({})
@@ -214,6 +214,14 @@ export default function ClinicalForm({ detail, editable, sendAnswers, answers, o
             </SectionCard>
 
             <SectionCard className="sc-conclusion-card">
+                {errors._form && (
+                    <Alert
+                        type="error"
+                        showIcon
+                        title={errors._form}
+                        style={{ marginBottom: 16 }}
+                    />
+                )}
                 <div className="sc-conclusion">
                     <div>
                         <b>Kết luận sàng lọc</b>
