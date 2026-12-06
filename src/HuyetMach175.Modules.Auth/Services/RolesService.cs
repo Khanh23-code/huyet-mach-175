@@ -245,6 +245,11 @@ public class RolesService : IRolesService
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy vai trò trong hệ thống.");
         }
 
+        if (string.Equals(role.RoleCode, "SYS", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Không thể chỉnh sửa quyền hạn của vai trò quản trị hệ thống (SYS).");
+        }
+
         var distinctPermissionIds = (request.PermissionIds ?? new List<Guid>())
             .Distinct()
             .ToList();

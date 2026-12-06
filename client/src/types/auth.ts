@@ -22,7 +22,11 @@ export interface AuthTokens {
     refreshToken: string
 }
 
-export type LoginResponse = AuthTokens & { user?: AuthUser }
+export type LoginResponse = AuthTokens & {
+    expireAt?: string
+    userInfo?: AuthUser
+    user?: AuthUser
+}
 
 /* ------------------------------------------------------------------ */
 /* Hồ sơ cá nhân                                                       */

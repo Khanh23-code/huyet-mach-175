@@ -8,8 +8,8 @@ public interface IUsersService
     Task<PagedResult<UserListItemDto>> GetUsersAsync(UserFilterDto filter);
     Task<UserListItemDto> GetUserByIdAsync(Guid userId);
     Task<UserListItemDto> CreateUserAsync(CreateUserRequest request, bool isSysAdmin = true);
-    Task<UserListItemDto> UpdateUserAsync(Guid userId, UpdateUserRequest request);
-    Task<UserListItemDto> UpdateUserStatusAsync(Guid userId, UpdateUserStatusRequest request);
+    Task<UserListItemDto> UpdateUserAsync(Guid userId, UpdateUserRequest request, bool isSysAdmin = true);
+    Task<UserListItemDto> UpdateUserStatusAsync(Guid userId, UpdateUserStatusRequest request, Guid? currentUserId = null, bool isSysAdmin = true);
     Task<UserListItemDto> UpdateUserRolesAsync(Guid userId, UpdateUserRolesRequest request, bool isSysAdmin = true);
-    Task<bool> ResetPasswordAsync(Guid userId);
+    Task<string> ResetPasswordAsync(Guid userId, bool isSysAdmin = true);
 }
