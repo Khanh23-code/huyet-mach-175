@@ -5,6 +5,11 @@ import { BloodGroupTag, UrgencyTag } from '@/shared/components'
 import type { UrgencyLevel } from '../types'
 import './ConfirmSendRequestModal.css'
 
+export interface ConfirmSendRequestItem {
+    componentName: string
+    units: number
+}
+
 export interface ConfirmSendRequestData {
     requestCode?: string
     patientName: string
@@ -12,6 +17,7 @@ export interface ConfirmSendRequestData {
     bloodGroup: string
     componentName: string
     units: number
+    items?: ConfirmSendRequestItem[]
     urgencyLevel: UrgencyLevel
     departmentName?: string
     doctorName?: string
@@ -82,7 +88,17 @@ export const ConfirmSendRequestModal: React.FC<ConfirmSendRequestModalProps> = (
                 <div className="confirm-modal__row">
                     <span className="confirm-modal__label">Sản phẩm &amp; Số lượng</span>
                     <span className="confirm-modal__value font-bold">
-                        {data.units} túi - {data.componentName}
+                        {data.items && data.items.length > 0 ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                                {data.items.map((item, idx) => (
+                                    <div key={`${item.componentName}-${idx}`}>
+                                        {item.units} túi - {item.componentName}
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            `${data.units} túi - ${data.componentName}`
+                        )}
                     </span>
                 </div>
                 <div className="confirm-modal__row">

@@ -32,8 +32,18 @@ interface BloodRequestDetailDrawerProps {
 const ALLOCATION_STATUS_MAP: Record<string, { label: string; tone: StatusPillTone }> = {
     RESERVED: { label: 'Đã giữ chỗ', tone: 'warning' },
     ISSUED: { label: 'Đã xuất kho', tone: 'info' },
-    COMPLETED: { label: 'Đã truyền / hoàn tất', tone: 'success' },
+    COMPLETED: { label: 'Đã bàn giao về khoa', tone: 'success' },
     RETURNED: { label: 'Đã hoàn trả', tone: 'purple' },
+}
+
+const BAG_STATUS_MAP: Record<string, { label: string; tone: StatusPillTone }> = {
+    AVAILABLE: { label: 'Khả dụng trong kho', tone: 'success' },
+    RESERVED: { label: 'Đang giữ chỗ', tone: 'warning' },
+    ISSUED: { label: 'Đã xuất kho (chờ truyền)', tone: 'info' },
+    TRANSFUSED: { label: 'Đã truyền', tone: 'success' },
+    LOCKED: { label: 'Tạm khóa', tone: 'danger' },
+    DISCARDED: { label: 'Đã tiêu hủy', tone: 'neutral' },
+    PROCESSED: { label: 'Đã điều chế', tone: 'neutral' },
 }
 
 export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> = ({
@@ -131,9 +141,21 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
             title: 'Trạng thái cấp phát',
             dataIndex: 'status',
             key: 'status',
-            render: (status) => {
+            render: (status, row) => {
                 const info = ALLOCATION_STATUS_MAP[status] || { label: status, tone: 'neutral' as StatusPillTone }
-                return <StatusPill tone={info.tone}>{info.label}</StatusPill>
+                const bagInfo = row.bagStatus
+                    ? BAG_STATUS_MAP[row.bagStatus] || { label: row.bagStatus, tone: 'neutral' as StatusPillTone }
+                    : null
+                return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <StatusPill tone={info.tone}>{info.label}</StatusPill>
+                        {bagInfo && (
+                            <StatusPill tone={bagInfo.tone} dot={false}>
+                                Túi: {bagInfo.label}
+                            </StatusPill>
+                        )}
+                    </div>
+                )
             },
         },
         {
@@ -154,7 +176,7 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                       key: 'action',
                       align: 'right' as const,
                       render: (_: unknown, row: BloodRequestAllocationDto) =>
-                          row.status === 'ISSUED' && (!row.bagStatus || row.bagStatus === 'ISSUED') ? (
+                          row.bagStatus === 'ISSUED' ? (
                               <Button
                                   size="small"
                                   type="primary"

@@ -27,19 +27,19 @@ export default function SupplyDemandPage() {
         refetch,
     } = useSupplyDemand(selectedTypeId)
 
-    // Chuẩn hóa nhãn hiển thị cho 4 loại chế phẩm theo yêu cầu UI
     const getTabLabel = (code: string, originalName: string) => {
+        if (originalName?.trim()) return originalName.trim()
         switch (code.toUpperCase()) {
             case 'PRBC':
-                return 'Hồng cầu lắng'
+                return 'Khối hồng cầu'
             case 'PLT':
                 return 'Khối tiểu cầu'
             case 'FFP':
-                return 'Huyết tương'
+                return 'Huyết tương tươi đông lạnh'
             case 'WB':
-                return 'Tủa lạnh'
+                return 'Máu toàn phần'
             default:
-                return originalName
+                return code
         }
     }
 
