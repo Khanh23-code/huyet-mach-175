@@ -63,7 +63,7 @@ export default function CampaignDetailModal({ campaignId, campaign, site, onClos
 
     const { canAccess } = usePermission()
     const canViewSummary = canAccess(PERMISSIONS.CAMPAIGN_VIEW) && (status === 'IN_PROGRESS' || status === 'COMPLETED' || status === 'CANCELLED')
-    const canImportExcel = canAccess(PERMISSIONS.CAMPAIGN_EDIT) && (status === 'APPROVED' || status === 'IN_PROGRESS' || status === 'DRAFT')
+    const canImportExcel = canAccess(PERMISSIONS.CAMPAIGN_EDIT) && (status === 'APPROVED' || status === 'IN_PROGRESS')
     const hasTopActions = canViewSummary || canImportExcel
 
     const canStart = canAccess(PERMISSIONS.CAMPAIGN_EDIT) && status === 'APPROVED'

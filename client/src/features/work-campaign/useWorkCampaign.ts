@@ -8,14 +8,18 @@ import { getCampaignBlockReason } from './campaignRules'
 import { useWorkCampaignStore } from './workCampaignStore'
 
 /**
- * Đợt hiến máu đang làm việc của nhân viên tiếp nhận.
- * - Chỉ bắt buộc với user có APPOINTMENTS_EDIT (DON); người chỉ xem (MGT, CLIN) thấy toàn bộ.
+ * Đợt hiến máu đang làm việc của nhân sự hiện trường (Tiếp nhận / Sàng lọc / Lấy máu).
+ * - Bắt buộc với user có một trong các quyền tác nghiệp: APPOINTMENTS_EDIT, SCREENING_EDIT, SESSION_EDIT.
  * - Tự xác thực lại đợt đã lưu với server (F5, đợt bị hủy / hết hạn / không còn tồn tại).
  */
 export function useWorkCampaign() {
     const { message } = App.useApp()
-    const { can } = usePermission()
-    const requireCampaign = can(PERMISSIONS.APPOINTMENTS_EDIT)
+    const { canAny } = usePermission()
+    const requireCampaign = canAny([
+        PERMISSIONS.APPOINTMENTS_EDIT,
+        PERMISSIONS.SCREENING_EDIT,
+        PERMISSIONS.SESSION_EDIT,
+    ])
     const campaign = useWorkCampaignStore((s) => s.campaign)
     const clear = useWorkCampaignStore((s) => s.clear)
     const validCampaignId = typeof campaign?.id === 'string' && campaign.id.length > 0 ? campaign.id : null

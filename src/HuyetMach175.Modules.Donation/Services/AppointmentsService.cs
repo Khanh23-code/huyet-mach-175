@@ -181,6 +181,18 @@ public class AppointmentsService : IAppointmentsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Lịch hẹn này đã bị hủy trước đó.");
         }
 
+        if (appointment.Status == AppointmentStatus.NO_SHOW)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                "Lịch hẹn này đã ở trạng thái Vắng mặt (NO_SHOW), không thể hủy hoặc cập nhật.");
+        }
+
+        if (appointment.Status != AppointmentStatus.BOOKED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Chỉ có thể hủy lịch hẹn ở trạng thái Đã đặt lịch (BOOKED). Trạng thái hiện tại: '{appointment.Status}'.");
+        }
+
         var targetStatus = request?.Status == AppointmentStatus.NO_SHOW
             ? AppointmentStatus.NO_SHOW
             : AppointmentStatus.CANCELLED;

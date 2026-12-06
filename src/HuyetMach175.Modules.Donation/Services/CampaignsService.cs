@@ -112,7 +112,9 @@ public class CampaignsService : ICampaignsService
     {
         _validator.ValidateDates(request.StartDate, request.EndDate, isNew: true);
         _validator.ValidateTargetDonations(request.TargetDonations);
+        _validator.ValidateMaxCapacity(request.TargetDonations, request.MaxCapacity);
         var normalizedOperatingDays = _validator.ValidateAndNormalizeOperatingDays(request.CampaignType, request.OperatingDays);
+        _validator.ValidateSlots(request.Slots);
 
         await EnsureActiveUserAsync(userId, "Người dùng không hợp lệ hoặc đã bị vô hiệu hóa.");
 
@@ -132,17 +134,14 @@ public class CampaignsService : ICampaignsService
             CreatedAt = DateTime.UtcNow
         };
 
-        if (request.Slots != null && request.Slots.Any())
+        foreach (var slot in request.Slots)
         {
-            foreach (var slot in request.Slots)
+            campaign.Slots.Add(new DonationCampaignSlot
             {
-                campaign.Slots.Add(new DonationCampaignSlot
-                {
-                    StartTime = slot.StartTime,
-                    EndTime = slot.EndTime,
-                    Capacity = slot.Capacity > 0 ? slot.Capacity : 20
-                });
-            }
+                StartTime = slot.StartTime,
+                EndTime = slot.EndTime,
+                Capacity = slot.Capacity
+            });
         }
 
         _context.DonationCampaigns.Add(campaign);
@@ -157,6 +156,7 @@ public class CampaignsService : ICampaignsService
 
         var campaign = await _context.DonationCampaigns
             .Include(c => c.Slots)
+                .ThenInclude(s => s.Appointments)
             .FirstOrDefaultAsync(c => c.CampaignId == id);
 
         if (campaign == null)
@@ -167,7 +167,9 @@ public class CampaignsService : ICampaignsService
         _validator.ValidateEditable(campaign);
         _validator.ValidateDates(request.StartDate, request.EndDate, isNew: false);
         _validator.ValidateTargetDonations(request.TargetDonations);
+        _validator.ValidateMaxCapacity(request.TargetDonations, request.MaxCapacity);
         var normalizedOperatingDays = _validator.ValidateAndNormalizeOperatingDays(request.CampaignType, request.OperatingDays);
+        _validator.ValidateSlots(request.Slots);
 
         campaign.CampaignName = request.CampaignName.Trim();
         campaign.Description = request.Description?.Trim();
@@ -179,19 +181,55 @@ public class CampaignsService : ICampaignsService
         campaign.TargetDonations = request.TargetDonations;
         campaign.MaxCapacity = request.MaxCapacity;
 
-        if (request.Slots != null)
+        var incomingByTime = request.Slots.ToDictionary(s => (s.StartTime, s.EndTime));
+        var slotsWithAppointments = campaign.Slots.Where(s => s.Appointments.Any()).ToList();
+
+        foreach (var existing in slotsWithAppointments)
         {
-            _context.DonationCampaignSlots.RemoveRange(campaign.Slots);
-            foreach (var slot in request.Slots)
+            if (!incomingByTime.ContainsKey((existing.StartTime, existing.EndTime)))
             {
-                campaign.Slots.Add(new DonationCampaignSlot
-                {
-                    CampaignId = campaign.CampaignId,
-                    StartTime = slot.StartTime,
-                    EndTime = slot.EndTime,
-                    Capacity = slot.Capacity > 0 ? slot.Capacity : 20
-                });
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Không thể xóa hoặc thay đổi giờ của khung giờ {existing.StartTime:HH\\:mm}-{existing.EndTime:HH\\:mm} vì đã có lịch hẹn đăng ký.");
             }
+        }
+
+        var keptKeys = new HashSet<(TimeOnly StartTime, TimeOnly EndTime)>();
+        var toRemove = new List<DonationCampaignSlot>();
+
+        foreach (var existing in campaign.Slots)
+        {
+            var key = (existing.StartTime, existing.EndTime);
+            if (existing.Appointments.Any() && incomingByTime.TryGetValue(key, out var updated))
+            {
+                existing.Capacity = updated.Capacity;
+                keptKeys.Add(key);
+            }
+            else
+            {
+                toRemove.Add(existing);
+            }
+        }
+
+        if (toRemove.Count > 0)
+        {
+            _context.DonationCampaignSlots.RemoveRange(toRemove);
+        }
+
+        foreach (var slot in request.Slots)
+        {
+            if (keptKeys.Contains((slot.StartTime, slot.EndTime)))
+            {
+                continue;
+            }
+
+            campaign.Slots.Add(new DonationCampaignSlot
+            {
+                CampaignId = campaign.CampaignId,
+                StartTime = slot.StartTime,
+                EndTime = slot.EndTime,
+                Capacity = slot.Capacity
+            });
         }
 
         await _context.SaveChangesAsync();
@@ -242,10 +280,34 @@ public class CampaignsService : ICampaignsService
 
     public async Task<CampaignDetailDto> CancelCampaignAsync(Guid id, CancelCampaignRequest request, Guid userId)
     {
-        var campaign = await FindCampaignAsync(id);
+        ValidateId(id);
+
+        var campaign = await _context.DonationCampaigns
+            .Include(c => c.Slots)
+                .ThenInclude(s => s.Appointments)
+                    .ThenInclude(a => a.DonationSession)
+            .FirstOrDefaultAsync(c => c.CampaignId == id);
+
+        if (campaign == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy đợt hiến máu với mã #{id}.");
+        }
 
         _validator.ValidateCancellable(campaign, request.Reason);
         await EnsureActiveUserAsync(userId, "Người thực hiện không hợp lệ hoặc đã bị vô hiệu hóa.");
+
+        var allAppointments = campaign.Slots.SelectMany(s => s.Appointments).ToList();
+        if (allAppointments.Any(a => a.DonationSession != null && a.DonationSession.Status == SessionStatus.WAITING_COLLECTION))
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Không thể hủy đợt hiến máu khi đang có phiên lấy máu chưa hoàn tất (WAITING_COLLECTION).");
+        }
+
+        foreach (var appt in allAppointments.Where(a => a.Status == AppointmentStatus.BOOKED))
+        {
+            appt.Status = AppointmentStatus.CANCELLED;
+        }
 
         campaign.Status = CampaignStatus.CANCELLED;
         campaign.CancelledBy = userId;
@@ -259,9 +321,44 @@ public class CampaignsService : ICampaignsService
 
     public async Task<CampaignDetailDto> UpdateCampaignStatusAsync(Guid id, UpdateCampaignStatusRequest request, Guid userId)
     {
-        var campaign = await FindCampaignAsync(id);
+        ValidateId(id);
+
+        var campaign = await _context.DonationCampaigns
+            .Include(c => c.Slots)
+                .ThenInclude(s => s.Appointments)
+                    .ThenInclude(a => a.DonationSession)
+            .Include(c => c.Slots)
+                .ThenInclude(s => s.Appointments)
+                    .ThenInclude(a => a.PreScreeningSurvey)
+            .FirstOrDefaultAsync(c => c.CampaignId == id);
+
+        if (campaign == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy đợt hiến máu với mã #{id}.");
+        }
 
         _validator.ValidateStatusTransition(campaign, request.Status);
+
+        if (request.Status == CampaignStatus.COMPLETED)
+        {
+            var appointments = campaign.Slots.SelectMany(s => s.Appointments).ToList();
+            if (appointments.Any(a => a.DonationSession != null && a.DonationSession.Status == SessionStatus.WAITING_COLLECTION))
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Không thể hoàn tất đợt hiến máu khi vẫn còn phiên đang chờ lấy máu (WAITING_COLLECTION).");
+            }
+
+            if (appointments.Any(a =>
+                a.Status == AppointmentStatus.CHECKED_IN &&
+                a.DonationSession == null &&
+                (a.PreScreeningSurvey == null || a.PreScreeningSurvey.ScreeningStatus == ScreeningStatus.PENDING)))
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Không thể hoàn tất đợt hiến máu khi vẫn còn người hiến đã check-in đang chờ khám sàng lọc.");
+            }
+        }
 
         campaign.Status = request.Status;
 

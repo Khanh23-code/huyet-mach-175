@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import { Button, Space } from 'antd'
 import { BarChartOutlined } from '@ant-design/icons'
+import Can from '@/features/auth/components/Can'
+import { PERMISSIONS } from '@/config/permissions'
 import type { WorkCampaign } from '../workCampaignStore'
 import './WorkCampaign.css'
 
@@ -20,12 +22,14 @@ export default function WorkCampaignBanner({ campaign, onChange }: Props) {
                 <span className="wc-banner__loc">{campaign.locationName}</span>
             </div>
             <Space wrap>
-                <Button
-                    icon={<BarChartOutlined />}
-                    onClick={() => navigate(`/campaigns/${campaign.id}/summary`)}
-                >
-                    Xem tổng kết
-                </Button>
+                <Can do={PERMISSIONS.CAMPAIGN_VIEW}>
+                    <Button
+                        icon={<BarChartOutlined />}
+                        onClick={() => navigate(`/campaigns/${campaign.id}/summary`)}
+                    >
+                        Xem tổng kết
+                    </Button>
+                </Can>
                 <Button onClick={onChange}>Đổi đợt</Button>
             </Space>
         </div>

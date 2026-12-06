@@ -245,6 +245,7 @@ public class SurveysService : ISurveysService
             .Include(a => a.Donor)
             .Include(a => a.PreScreeningSurvey)
             .Include(a => a.DonationSession)
+                .ThenInclude(ds => ds!.BloodBags)
             .FirstOrDefaultAsync(a => a.AppointmentId == appointmentId);
 
         if (appointment == null)
@@ -262,10 +263,30 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Người hiến chưa hoàn tất thủ tục tiếp nhận (Check-in), chưa thể khám sàng lọc.");
         }
 
-        if (appointment.DonationSession != null &&
-            appointment.DonationSession.Status == SessionStatus.COMPLETED)
+        if (appointment.PreScreeningSurvey != null &&
+            appointment.PreScreeningSurvey.ScreeningStatus != ScreeningStatus.PENDING)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Phiên hiến máu đã hoàn thành, không thể sửa kết luận khám sàng lọc.");
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Hồ sơ này đã được kết luận khám sàng lọc ({appointment.PreScreeningSurvey.ScreeningStatus}), không thể chỉnh sửa lại.");
+        }
+
+        if (appointment.DonationSession != null)
+        {
+            if (appointment.DonationSession.Status == SessionStatus.COMPLETED)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Phiên hiến máu đã hoàn thành, không thể sửa kết luận khám sàng lọc.");
+            }
+
+            if (appointment.DonationSession.Status == SessionStatus.ABORTED)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Phiên hiến máu đã bị hủy do sự cố (ABORTED), không thể sửa hoặc mở lại kết luận khám sàng lọc.");
+            }
+
+            if (appointment.DonationSession.BloodBags.Any())
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Phiên lấy máu đã phát sinh túi máu, không thể thay đổi kết luận khám sàng lọc.");
+            }
         }
 
         var existingSurveyAnswers = appointment.PreScreeningSurvey?.SurveyAnswers;
@@ -399,15 +420,26 @@ public class SurveysService : ISurveysService
         }
         else
         {
-            if (session != null && session.Status == SessionStatus.WAITING_COLLECTION)
+            if (session != null &&
+                session.Status == SessionStatus.WAITING_COLLECTION &&
+                !session.BloodBags.Any())
             {
                 _context.DonationSessions.Remove(session);
                 session = null;
             }
         }
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateException)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                "Hồ sơ khám sàng lọc đã được cập nhật đồng thời bởi yêu cầu khác. Vui lòng tải lại dữ liệu.");
+        }
 
         string message = request.ScreeningStatus switch
         {
