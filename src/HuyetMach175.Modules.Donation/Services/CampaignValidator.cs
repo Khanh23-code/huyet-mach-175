@@ -24,6 +24,9 @@ public class CampaignValidator : ICampaignValidator
         }
     }
 
+    public string? ValidateAndNormalizeOperatingDays(CampaignType campaignType, string? operatingDays)
+        => OperatingDaysHelper.ValidateAndNormalize(campaignType, operatingDays);
+
     public void ValidateTargetDonations(int targetDonations)
     {
         if (targetDonations <= 0)

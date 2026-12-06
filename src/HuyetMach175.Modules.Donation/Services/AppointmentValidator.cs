@@ -34,16 +34,7 @@ public class AppointmentValidator : IAppointmentValidator
 
     public void ValidateEligibility(Donor donor, DateOnly targetDate)
     {
-        if (!donor.LastDonationDate.HasValue) return;
-
-        var daysSinceLast = targetDate.DayNumber - donor.LastDonationDate.Value.DayNumber;
-        if (daysSinceLast < 84)
-        {
-            var nextEligible = donor.LastDonationDate.Value.AddDays(84);
-            var daysRemaining = 84 - daysSinceLast;
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Người hiến chưa đủ khoảng cách tối thiểu 84 ngày tính đến ngày {targetDate:dd/MM/yyyy}. Lần hiến gần nhất là {donor.LastDonationDate.Value:dd/MM/yyyy}. Cần chờ thêm {daysRemaining} ngày (ngày sớm nhất có thể hiến: {nextEligible:dd/MM/yyyy}).");
-        }
+        DonorEligibilityValidator.ValidateDonorEligibility(donor, targetDate);
     }
 
     public async Task<DonationCampaignSlot?> ValidateSlotAsync(Guid? slotId, DateOnly appointmentDate)
@@ -84,9 +75,7 @@ public class AppointmentValidator : IAppointmentValidator
 
         if (campaign.CampaignType == CampaignType.RECURRING && !string.IsNullOrWhiteSpace(campaign.OperatingDays))
         {
-            var dow = appointmentDate.DayOfWeek.ToString().ToUpperInvariant().Substring(0, 3);
-            var allowedDays = campaign.OperatingDays.ToUpperInvariant().Split(',', StringSplitOptions.TrimEntries);
-            if (!allowedDays.Contains(dow))
+            if (!OperatingDaysHelper.IsOperatingOn(campaign.OperatingDays, appointmentDate))
             {
                 throw new HttpException(StatusCodes.Status400BadRequest,
                     $"Đợt hiến máu định kỳ chỉ mở tiếp nhận vào các ngày: {campaign.OperatingDays}. Ngày bạn chọn ({appointmentDate:dd/MM/yyyy}) không có lịch tiếp nhận.");

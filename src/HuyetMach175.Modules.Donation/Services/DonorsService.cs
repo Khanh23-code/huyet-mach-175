@@ -183,21 +183,8 @@ public class DonorsService : IDonorsService
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        int? age = null;
-        bool isAgeQualified = true;
-        if (donor.DateOfBirth != default)
-        {
-            age = today.Year - donor.DateOfBirth.Year;
-            if (donor.DateOfBirth > today.AddYears(-age.Value))
-            {
-                age--;
-            }
-        }
-
-        if (age < 18 || age > 60)
-        {
-            isAgeQualified = false;
-        }
+        int? age = DonorEligibilityValidator.CalculateAge(donor.DateOfBirth, today);
+        bool isAgeQualified = !age.HasValue || (age.Value >= DonorEligibilityValidator.MinAge && age.Value <= DonorEligibilityValidator.MaxAge);
 
         bool hasDonatedBefore = donor.TotalDonations > 0 && donor.LastDonationDate.HasValue;
         DateOnly? nextEligibleDate = null;
@@ -206,7 +193,7 @@ public class DonorsService : IDonorsService
 
         if (hasDonatedBefore)
         {
-            nextEligibleDate = donor.LastDonationDate!.Value.AddDays(84);
+            nextEligibleDate = donor.LastDonationDate!.Value.AddDays(DonorEligibilityValidator.MinDonationIntervalDays);
             var diff = nextEligibleDate.Value.DayNumber - today.DayNumber;
             if (diff > 0)
             {
@@ -280,17 +267,12 @@ public class DonorsService : IDonorsService
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var age = today.Year - request.DateOfBirth.Year;
-        if (request.DateOfBirth > today.AddYears(-age))
-        {
-            age--;
-        }
-
-        if (age < 18 || age > 60)
+        var age = DonorEligibilityValidator.CalculateAge(request.DateOfBirth, today);
+        if (!age.HasValue || age.Value < DonorEligibilityValidator.MinAge || age.Value > DonorEligibilityValidator.MaxAge)
         {
             throw new HttpException(
                 StatusCodes.Status400BadRequest,
-                $"Người hiến máu phải trong độ tuổi từ 18 đến 60 theo quy định (hiện tại {age} tuổi).");
+                $"Người hiến máu phải trong độ tuổi từ 18 đến 60 theo quy định (hiện tại {age ?? 0} tuổi).");
         }
 
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
@@ -358,17 +340,12 @@ public class DonorsService : IDonorsService
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var age = today.Year - request.DateOfBirth.Year;
-        if (request.DateOfBirth > today.AddYears(-age))
-        {
-            age--;
-        }
-
-        if (age < 18 || age > 60)
+        var age = DonorEligibilityValidator.CalculateAge(request.DateOfBirth, today);
+        if (!age.HasValue || age.Value < DonorEligibilityValidator.MinAge || age.Value > DonorEligibilityValidator.MaxAge)
         {
             throw new HttpException(
                 StatusCodes.Status400BadRequest,
-                $"Người hiến máu phải trong độ tuổi từ 18 đến 60 theo quy định (hiện tại {age} tuổi).");
+                $"Người hiến máu phải trong độ tuổi từ 18 đến 60 theo quy định (hiện tại {age ?? 0} tuổi).");
         }
 
         donor.FullName = request.FullName.Trim();

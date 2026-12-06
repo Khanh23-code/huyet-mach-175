@@ -222,24 +222,23 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Kết luận sàng lọc phải là Đạt tiêu chuẩn (QUALIFIED), Tạm hoãn (DEFERRED) hoặc Không đạt (UNQUALIFIED).");
         }
 
-        if (request.ScreeningStatus == ScreeningStatus.QUALIFIED)
+        if (request.ScreeningStatus != ScreeningStatus.QUALIFIED && string.IsNullOrWhiteSpace(request.DeferralReason))
         {
-            if (request.RapidHbsAgNegative != true)
+            throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc phải nhập lý do (deferralReason) khi kết luận Tạm hoãn hoặc Không đạt.");
+        }
+
+        bool hasSubmittedSurveyInRequest = request.SurveyAnswers.HasValue &&
+            request.SurveyAnswers.Value.ValueKind != JsonValueKind.Null &&
+            request.SurveyAnswers.Value.ValueKind != JsonValueKind.Undefined;
+
+        if (hasSubmittedSurveyInRequest)
+        {
+            if (request.SurveyAnswers!.Value.ValueKind != JsonValueKind.Object)
             {
-                throw new HttpException(StatusCodes.Status400BadRequest, "Người hiến có kết quả xét nghiệm nhanh HBsAg dương tính hoặc chưa có kết quả, không đủ điều kiện hiến máu.");
+                throw new HttpException(StatusCodes.Status400BadRequest, "Dữ liệu bảng hỏi khảo sát (surveyAnswers) phải là một JSON object hợp lệ.");
             }
 
-            if (!request.TargetVolumeMl.HasValue)
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc phải chỉ định lượng máu hiến (targetVolumeMl) khi kết luận Đạt tiêu chuẩn.");
-            }
-        }
-        else
-        {
-            if (string.IsNullOrWhiteSpace(request.DeferralReason))
-            {
-                throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc phải nhập lý do (deferralReason) khi kết luận Tạm hoãn hoặc Không đạt.");
-            }
+            ValidateCompleteSurveyAnswers(request.SurveyAnswers.Value);
         }
 
         var appointment = await _context.DonationAppointments
@@ -269,15 +268,35 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Phiên hiến máu đã hoàn thành, không thể sửa kết luận khám sàng lọc.");
         }
 
+        var existingSurveyAnswers = appointment.PreScreeningSurvey?.SurveyAnswers;
+        if (!hasSubmittedSurveyInRequest &&
+            (string.IsNullOrWhiteSpace(existingSurveyAnswers) || existingSurveyAnswers == "{}"))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Người hiến chưa có thông tin bảng hỏi tiền sử sức khỏe. Vui lòng gửi kèm surveyAnswers đối với khách vãng lai.");
+        }
+
         var donor = appointment.Donor;
         BloodType? finalBloodType = null;
         RhFactor? finalRh = null;
 
         if (request.ScreeningStatus == ScreeningStatus.QUALIFIED)
         {
+            if (donor == null)
+            {
+                throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy hồ sơ người hiến máu.");
+            }
+
+            var targetDate = appointment.AppointmentDate != default
+                ? appointment.AppointmentDate
+                : DateOnly.FromDateTime(DateTime.UtcNow);
+            DonorEligibilityValidator.ValidateDonorEligibility(donor, targetDate);
+
+            ValidateQualifiedSurveyRisk(hasSubmittedSurveyInRequest ? request.SurveyAnswers!.Value : null, existingSurveyAnswers);
+            ValidateQualifiedClinicalMetrics(request, donor);
+
             // Ưu tiên giá trị bác sĩ vừa nhập, nếu không gửi thì dùng nhóm máu đã có trong hồ sơ.
-            finalBloodType = request.BloodType ?? donor?.BloodType;
-            finalRh = request.RhFactor ?? donor?.RhFactor;
+            finalBloodType = request.BloodType ?? donor.BloodType;
+            finalRh = request.RhFactor ?? donor.RhFactor;
 
             if (finalBloodType is null || finalRh is null)
             {
@@ -300,18 +319,14 @@ public class SurveysService : ISurveysService
 
         var survey = appointment.PreScreeningSurvey;
 
-        if (request.SurveyAnswers.HasValue && request.SurveyAnswers.Value.ValueKind == JsonValueKind.Object)
+        if (hasSubmittedSurveyInRequest)
         {
-            var (riskScore, hasRisk) = CalculateSurveyRisk(request.SurveyAnswers.Value);
+            var (riskScore, hasRisk) = CalculateSurveyRisk(request.SurveyAnswers!.Value);
 
             survey.SurveyAnswers = request.SurveyAnswers.Value.GetRawText();
             survey.RiskScore = riskScore;
             survey.HasRisk = hasRisk;
             survey.SurveySubmittedAt ??= now;
-        }
-        else if (string.IsNullOrWhiteSpace(survey.SurveyAnswers) || survey.SurveyAnswers == "{}")
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Người hiến chưa có thông tin bảng hỏi tiền sử sức khỏe. Vui lòng gửi kèm surveyAnswers đối với khách vãng lai.");
         }
 
         survey.DoctorId = doctorId;
@@ -412,6 +427,186 @@ public class SurveysService : ISurveysService
             ScreenedAt = now,
             Message = message
         };
+    }
+
+    private static void ValidateCompleteSurveyAnswers(JsonElement answers)
+    {
+        foreach (var key in SurveyQuestionCatalog.Keys)
+        {
+            if (!answers.TryGetProperty(key, out var val) ||
+                (val.ValueKind != JsonValueKind.True && val.ValueKind != JsonValueKind.False))
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Bảng hỏi khảo sát chưa đầy đủ. Vui lòng hỏi và chọn đầy đủ đáp án (Có/Không) cho tất cả 9 câu hỏi.");
+            }
+        }
+    }
+
+    private static void ValidateQualifiedSurveyRisk(JsonElement? requestAnswers, string? existingAnswersJson)
+    {
+        if (requestAnswers.HasValue)
+        {
+            CheckHardStopQuestions(requestAnswers.Value);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(existingAnswersJson) && existingAnswersJson != "{}")
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(existingAnswersJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    CheckHardStopQuestions(doc.RootElement);
+                }
+            }
+            catch (JsonException)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Dữ liệu bảng hỏi khảo sát trong hồ sơ không hợp lệ.");
+            }
+        }
+    }
+
+    private static void CheckHardStopQuestions(JsonElement answers)
+    {
+        if (IsTrueAnswer(answers, "q7_infectious_risk"))
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Người hiến có yếu tố nguy cơ lây nhiễm HIV/Viêm gan B/C (Câu 7 = Có), không thể kết luận Đạt tiêu chuẩn (QUALIFIED).");
+        }
+
+        if (IsTrueAnswer(answers, "q9_female_specific"))
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Người hiến đang mang thai, nuôi con dưới 12 tháng tuổi hoặc trong kỳ kinh nguyệt (Câu 9 = Có), không thể kết luận Đạt tiêu chuẩn (QUALIFIED).");
+        }
+    }
+
+    private static bool IsTrueAnswer(JsonElement answers, string key)
+    {
+        if (!answers.TryGetProperty(key, out var val))
+        {
+            return false;
+        }
+
+        return val.ValueKind == JsonValueKind.True ||
+               (val.ValueKind == JsonValueKind.String && bool.TryParse(val.GetString(), out var parsed) && parsed);
+    }
+
+    private static void ValidateQualifiedClinicalMetrics(UpdateClinicalScreeningRequest request, Donor donor)
+    {
+        if (!request.WeightKg.HasValue ||
+            !request.SystolicBloodPressure.HasValue ||
+            !request.DiastolicBloodPressure.HasValue ||
+            !request.Pulse.HasValue ||
+            !request.HemoglobinLevel.HasValue ||
+            !request.BodyTemp.HasValue)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Bắt buộc nhập đầy đủ 6 chỉ số lâm sàng (Cân nặng, Huyết áp tâm thu/tâm trương, Mạch, Hemoglobin, Thân nhiệt) khi kết luận Đạt tiêu chuẩn.");
+        }
+
+        if (request.RapidHbsAgNegative != true)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Người hiến có kết quả xét nghiệm nhanh HBsAg dương tính hoặc chưa có kết quả, không đủ điều kiện hiến máu.");
+        }
+
+        if (!request.TargetVolumeMl.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc phải chỉ định lượng máu hiến (targetVolumeMl) khi kết luận Đạt tiêu chuẩn.");
+        }
+
+        var isFemale = IsFemaleGender(donor.Gender);
+        var minWeight = isFemale ? 42m : 45m;
+        if (request.WeightKg.Value < minWeight)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Cân nặng tối thiểu để hiến máu đối với {(isFemale ? "nữ" : "nam")} là {minWeight} kg (hiện tại {request.WeightKg.Value} kg).");
+        }
+
+        if (request.Pulse.Value < 60 || request.Pulse.Value > 90)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Nhịp mạch phải nằm trong khoảng 60 - 90 lần/phút (hiện tại {request.Pulse.Value} lần/phút).");
+        }
+
+        if (request.SystolicBloodPressure.Value < 100 || request.SystolicBloodPressure.Value > 140)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Huyết áp tâm thu phải nằm trong khoảng 100 - 140 mmHg (hiện tại {request.SystolicBloodPressure.Value} mmHg).");
+        }
+
+        if (request.DiastolicBloodPressure.Value < 60 || request.DiastolicBloodPressure.Value > 90)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Huyết áp tâm trương phải nằm trong khoảng 60 - 90 mmHg (hiện tại {request.DiastolicBloodPressure.Value} mmHg).");
+        }
+
+        if (request.SystolicBloodPressure.Value <= request.DiastolicBloodPressure.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Huyết áp tâm thu ({request.SystolicBloodPressure.Value} mmHg) phải lớn hơn huyết áp tâm trương ({request.DiastolicBloodPressure.Value} mmHg).");
+        }
+
+        if (request.BodyTemp.Value < 34m || request.BodyTemp.Value > 37.5m)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Thân nhiệt phải ≤ 37.5°C để đạt tiêu chuẩn hiến máu (hiện tại {request.BodyTemp.Value}°C).");
+        }
+
+        var targetMl = request.TargetVolumeMl.Value switch
+        {
+            TargetVolume.VOL_250 => 250,
+            TargetVolume.VOL_350 => 350,
+            TargetVolume.VOL_450 => 450,
+            _ => throw new HttpException(StatusCodes.Status400BadRequest, "Thể tích máu chỉ định không hợp lệ.")
+        };
+
+        var maxAllowedMl = request.WeightKg.Value * 9m;
+        if (targetMl > maxAllowedMl)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Thể tích máu chỉ định ({targetMl} ml) vượt quá giới hạn an toàn ≤ 9 ml/kg (tối đa {Math.Floor(maxAllowedMl)} ml với cân nặng {request.WeightKg.Value} kg).");
+        }
+
+        if (request.HemoglobinLevel.Value < 120m)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Nồng độ Hemoglobin phải ≥ 120 g/L để đạt tiêu chuẩn hiến máu (hiện tại {request.HemoglobinLevel.Value} g/L).");
+        }
+
+        if (targetMl >= 350 && request.HemoglobinLevel.Value < 125m)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Nồng độ Hemoglobin phải ≥ 125 g/L khi chỉ định lấy từ {targetMl} ml máu trở lên (hiện tại {request.HemoglobinLevel.Value} g/L).");
+        }
+    }
+
+    private static bool IsFemaleGender(string? gender)
+    {
+        if (string.IsNullOrWhiteSpace(gender))
+        {
+            return false;
+        }
+
+        var g = gender.Trim();
+        return g.Equals("Nữ", StringComparison.OrdinalIgnoreCase) ||
+               g.Equals("Nu", StringComparison.OrdinalIgnoreCase) ||
+               g.Equals("Female", StringComparison.OrdinalIgnoreCase) ||
+               g.Equals("F", StringComparison.OrdinalIgnoreCase);
     }
 
     private static (int RiskScore, bool HasRisk) CalculateSurveyRisk(JsonElement answers)

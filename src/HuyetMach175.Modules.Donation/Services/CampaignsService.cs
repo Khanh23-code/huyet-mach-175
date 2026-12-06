@@ -112,6 +112,7 @@ public class CampaignsService : ICampaignsService
     {
         _validator.ValidateDates(request.StartDate, request.EndDate, isNew: true);
         _validator.ValidateTargetDonations(request.TargetDonations);
+        var normalizedOperatingDays = _validator.ValidateAndNormalizeOperatingDays(request.CampaignType, request.OperatingDays);
 
         await EnsureActiveUserAsync(userId, "Người dùng không hợp lệ hoặc đã bị vô hiệu hóa.");
 
@@ -121,7 +122,7 @@ public class CampaignsService : ICampaignsService
             Description = request.Description?.Trim(),
             LocationName = request.LocationName.Trim(),
             CampaignType = request.CampaignType,
-            OperatingDays = request.CampaignType == CampaignType.RECURRING ? request.OperatingDays?.Trim() : null,
+            OperatingDays = normalizedOperatingDays,
             StartDate = request.StartDate,
             EndDate = request.EndDate,
             TargetDonations = request.TargetDonations,
@@ -166,12 +167,13 @@ public class CampaignsService : ICampaignsService
         _validator.ValidateEditable(campaign);
         _validator.ValidateDates(request.StartDate, request.EndDate, isNew: false);
         _validator.ValidateTargetDonations(request.TargetDonations);
+        var normalizedOperatingDays = _validator.ValidateAndNormalizeOperatingDays(request.CampaignType, request.OperatingDays);
 
         campaign.CampaignName = request.CampaignName.Trim();
         campaign.Description = request.Description?.Trim();
         campaign.LocationName = request.LocationName.Trim();
         campaign.CampaignType = request.CampaignType;
-        campaign.OperatingDays = request.CampaignType == CampaignType.RECURRING ? request.OperatingDays?.Trim() : null;
+        campaign.OperatingDays = normalizedOperatingDays;
         campaign.StartDate = request.StartDate;
         campaign.EndDate = request.EndDate;
         campaign.TargetDonations = request.TargetDonations;

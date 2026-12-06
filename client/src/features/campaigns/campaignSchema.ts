@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { isValidOperatingDayToken } from './format'
+
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/
 
 export const slotSchema = z.object({
@@ -50,12 +52,24 @@ export const campaignSchema = z
     })
     .superRefine((v, ctx) => {
         // Validate RECURRING operatingDays
-        if (v.campaignType === 'RECURRING' && (!v.operatingDays || v.operatingDays.trim().length === 0)) {
-            ctx.addIssue({
-                code: 'custom',
-                path: ['operatingDays'],
-                message: 'Vui lòng chọn các ngày hoạt động trong tuần cho điểm hiến định kỳ',
-            })
+        if (v.campaignType === 'RECURRING') {
+            const tokens = (v.operatingDays ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+            if (tokens.length === 0) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['operatingDays'],
+                    message: 'Vui lòng chọn các ngày hoạt động trong tuần cho điểm hiến định kỳ',
+                })
+            } else if (tokens.some((t) => !isValidOperatingDayToken(t))) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['operatingDays'],
+                    message: 'Ngày hoạt động không hợp lệ (chỉ chấp nhận MON..SUN)',
+                })
+            }
         }
 
         // Validate date range

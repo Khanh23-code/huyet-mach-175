@@ -32,6 +32,7 @@ public class CheckInService : ICheckInService
 
         var token = request.QrCodeToken.Trim();
         var appointment = await _context.DonationAppointments
+            .Include(a => a.Donor)
             .Include(a => a.CampaignSlot)
                 .ThenInclude(s => s!.Campaign)
             .FirstOrDefaultAsync(a => a.QrCodeToken == token);
@@ -93,6 +94,9 @@ public class CheckInService : ICheckInService
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Lịch hẹn này dành cho ngày {appointment.AppointmentDate:dd/MM/yyyy}, không phải hôm nay ({today:dd/MM/yyyy}).");
         }
+
+        var donor = appointment.Donor ?? await _validator.ValidateDonorAsync(appointment.DonorId);
+        _validator.ValidateEligibility(donor, today);
 
         appointment.Status = AppointmentStatus.CHECKED_IN;
         appointment.CheckedInAt = DateTime.UtcNow;

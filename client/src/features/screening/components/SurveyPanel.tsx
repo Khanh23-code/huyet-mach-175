@@ -1,4 +1,4 @@
-import { Switch } from 'antd'
+import { Radio } from 'antd'
 import { ExclamationCircleOutlined, FileTextOutlined } from '@ant-design/icons'
 import { SectionCard, StatusPill } from '@/shared/components'
 import { QUESTIONS, fmtDateTime, questionMeta, type Answers } from '../format'
@@ -18,18 +18,28 @@ export default function SurveyPanel({ survey, answers, editable, onChange }: Pro
         ? [...QUESTIONS.map((q) => q.key), ...Object.keys(answers).filter((k) => !QUESTIONS.some((q) => q.key === k))]
         : []
 
-    const liveRisk = answers ? keys.filter((k) => questionMeta(k).risk && answers[k]).length : 0
+    const liveRisk = answers ? keys.filter((k) => questionMeta(k).risk && answers[k] === true).length : 0
+    const unansweredCount = answers ? keys.filter((k) => answers[k] == null).length : 0
     const risk = editable ? liveRisk : survey.riskScore
 
     let badge = <StatusPill tone="neutral">Chưa khai bảng hỏi</StatusPill>
-    if (editable) badge = <StatusPill tone="info">Nhập tại chỗ</StatusPill>
-    else if (survey.hasSubmittedSurvey)
+    if (editable) {
+        badge =
+            unansweredCount > 0 ? (
+                <StatusPill tone="warning">Còn {unansweredCount} câu chưa chọn</StatusPill>
+            ) : liveRisk > 0 ? (
+                <StatusPill tone="warning">Có {liveRisk} cảnh báo</StatusPill>
+            ) : (
+                <StatusPill tone="success">Đủ 9 câu • Không cảnh báo</StatusPill>
+            )
+    } else if (survey.hasSubmittedSurvey) {
         badge =
             risk > 0 || survey.hasRisk ? (
                 <StatusPill tone="warning">Có {risk} cảnh báo</StatusPill>
             ) : (
                 <StatusPill tone="success">Không có cảnh báo</StatusPill>
             )
+    }
 
     return (
         <SectionCard>
@@ -39,7 +49,7 @@ export default function SurveyPanel({ survey, answers, editable, onChange }: Pro
                     <b>Tóm tắt bảng hỏi online</b>
                     <small>
                         {editable
-                            ? 'Người hiến chưa khai trước, hãy hỏi trực tiếp và nhập kết quả'
+                            ? 'Người hiến chưa khai trước, hãy hỏi trực tiếp và chọn đầy đủ 9 câu'
                             : survey.hasSubmittedSurvey
                                 ? `Hoàn thành lúc ${fmtDateTime(survey.surveySubmittedAt)}`
                                 : 'Không có dữ liệu bảng hỏi'}
@@ -52,19 +62,28 @@ export default function SurveyPanel({ survey, answers, editable, onChange }: Pro
                 <div className="sc-qa">
                     {keys.map((k) => {
                         const meta = questionMeta(k)
-                        const yes = !!answers[k]
+                        const val = answers[k]
+                        const yes = val === true
+                        const unanswered = val == null
                         return (
                             <div className="sc-qa-row" key={k}>
                                 <span>{meta.label}</span>
                                 {editable ? (
-                                    <Switch
-                                        checked={yes}
-                                        checkedChildren="Có"
-                                        unCheckedChildren="Không"
-                                        onChange={(val) => onChange(k, val)}
+                                    <Radio.Group
+                                        optionType="button"
+                                        buttonStyle="solid"
+                                        size="small"
+                                        value={unanswered ? undefined : val}
+                                        onChange={(e) => onChange(k, Boolean(e.target.value))}
+                                        options={[
+                                            { label: 'Có', value: true },
+                                            { label: 'Không', value: false },
+                                        ]}
                                     />
                                 ) : (
-                                    <b className={yes && meta.risk ? 'sc-qa-risk' : 'sc-qa-ok'}>{yes ? 'Có' : 'Không'}</b>
+                                    <b className={unanswered ? 'sc-muted' : yes && meta.risk ? 'sc-qa-risk' : 'sc-qa-ok'}>
+                                        {unanswered ? 'Chưa trả lời' : yes ? 'Có' : 'Không'}
+                                    </b>
                                 )}
                             </div>
                         )
