@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Input, Modal, message } from 'antd'
+import { Alert, App, Button, Descriptions, Input } from 'antd'
 import {
     CheckOutlined,
     ExclamationCircleOutlined,
@@ -26,6 +26,7 @@ interface Props {
 }
 
 export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
+    const { modal, message } = App.useApp()
     const startM = useStartCollection()
     const completeM = useCompleteCollection()
 
@@ -33,8 +34,12 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
     const bag = detail.bloodBag ?? null
     const editable = canEdit && waiting
     const missingBlood = !detail.donor.bloodType || !detail.donor.rhFactor
+    const isMutating = startM.isPending || completeM.isPending
 
-    const [baseMs, setBaseMs] = useState<number | null>(() => (waiting && bag ? parseUtc(bag.collectedAt) : null))
+    const [manualBaseMs, setManualBaseMs] = useState<number | null>(null)
+    const bagBaseMs = waiting && bag ? parseUtc(bag.collectedAt) : null
+    const baseMs = manualBaseMs ?? bagBaseMs
+
     const [volume, setVolume] = useState(() => volumeMl(detail.targetVolumeMl))
     const [note, setNote] = useState(detail.collectionIncident ?? '')
     const [noteError, setNoteError] = useState(false)
@@ -47,11 +52,13 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
     const shownVolume = waiting ? volume : (detail.actualVolumeMl ?? 0)
     const meta = SESSION_META[detail.status]
+    const screening = detail.screeningSummary
 
     const handleStart = () => {
+        if (isMutating) return
         startM.mutate(detail.sessionId, {
             onSuccess: (res) => {
-                setBaseMs(res.isNewBag ? Date.now() : parseUtc(res.collectedAt))
+                setManualBaseMs(res.isNewBag ? Date.now() : parseUtc(res.collectedAt))
                 message.success(res.message)
                 setPreviewOpen(true)
             },
@@ -59,39 +66,50 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
         })
     }
 
-    const close = (status: 'COMPLETED' | 'ABORTED') => {
-        completeM.mutate(
-            {
+    const closeAsync = async (status: 'COMPLETED' | 'ABORTED') => {
+        try {
+            const res = await completeM.mutateAsync({
                 sessionId: detail.sessionId,
                 body:
                     status === 'COMPLETED'
                         ? { status, actualVolumeMl: volume, collectionIncident: note.trim() || undefined }
                         : { status, collectionIncident: note.trim() },
-            },
-            {
-                onSuccess: (res) => {
-                    message.success(res.message)
-                    onClosed()
-                },
-                onError: (e) => message.error(parseApiError(e).message),
-            },
-        )
+            })
+            message.success(res.message)
+            onClosed()
+        } catch (e) {
+            message.error(parseApiError(e).message)
+            throw e
+        }
+    }
+
+    const handleComplete = () => {
+        if (isMutating || !bag) return
+        modal.confirm({
+            title: 'Xác nhận hoàn tất phiên hiến máu?',
+            icon: <CheckOutlined style={{ color: 'var(--c-primary)' }} />,
+            content: `Thể tích thu thập ghi nhận: ${volume} ml. Sau khi hoàn tất, phiên lấy máu sẽ được chốt và chuyển túi máu vào quy trình xử lý.`,
+            okText: 'Hoàn tất',
+            cancelText: 'Kiểm tra lại',
+            onOk: () => closeAsync('COMPLETED'),
+        })
     }
 
     const handleAbort = () => {
+        if (isMutating) return
         if (!note.trim()) {
             setNoteError(true)
             message.warning('Vui lòng mô tả sự cố / phản ứng bất lợi trước khi ghi nhận')
             return
         }
-        Modal.confirm({
+        modal.confirm({
             title: 'Ghi nhận phản ứng bất lợi?',
             icon: <ExclamationCircleOutlined />,
             content: 'Phiên lấy máu sẽ bị hủy và túi máu đã tạo (nếu có) sẽ bị loại bỏ.',
             okText: 'Ghi nhận',
             cancelText: 'Quay lại',
             okButtonProps: { danger: true },
-            onOk: () => close('ABORTED'),
+            onOk: () => closeAsync('ABORTED'),
         })
     }
 
@@ -113,6 +131,38 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                         </div>
                     </div>
                 </div>
+
+                {screening && (
+                    <Descriptions
+                        size="small"
+                        column={{ xs: 1, sm: 2, md: 3 }}
+                        bordered
+                        style={{ marginTop: 16 }}
+                        title={<span style={{ fontSize: 13, fontWeight: 600 }}>Tóm tắt khám sàng lọc</span>}
+                    >
+                        <Descriptions.Item label="Cân nặng">
+                            {screening.weightKg != null ? `${screening.weightKg} kg` : '—'}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Huyết áp">
+                            {screening.bloodPressure ? `${screening.bloodPressure} mmHg` : '—'}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Mạch">
+                            {screening.pulse != null ? `${screening.pulse} lần/phút` : '—'}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Hemoglobin">
+                            {screening.hemoglobinLevel != null ? `${screening.hemoglobinLevel} g/L` : '—'}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Bác sĩ khám" span={2}>
+                            {screening.doctorName ?? '—'}
+                            {screening.screenedAt ? ` (${fmtDateTime(screening.screenedAt)})` : ''}
+                        </Descriptions.Item>
+                        {screening.clinicalNotes && (
+                            <Descriptions.Item label="Ghi chú bác sĩ" span={3}>
+                                {screening.clinicalNotes}
+                            </Descriptions.Item>
+                        )}
+                    </Descriptions>
+                )}
             </SectionCard>
 
             <SectionCard>
@@ -125,7 +175,7 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                 key={v}
                                 role="radio"
                                 aria-checked={shownVolume === v}
-                                disabled={!editable}
+                                disabled={!editable || isMutating}
                                 className={`ss-chip${shownVolume === v ? ' is-active' : ''}`}
                                 onClick={() => setVolume(v)}
                             >
@@ -160,12 +210,16 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                     type="primary"
                                     icon={<PlayCircleFilled />}
                                     loading={startM.isPending}
-                                    disabled={baseMs !== null || !!bag || missingBlood}
+                                    disabled={baseMs !== null || !!bag || missingBlood || isMutating}
                                     onClick={handleStart}
                                 >
                                     {baseMs !== null || bag ? 'Đang lấy máu' : 'Bắt đầu'}
                                 </Button>
-                                <Button icon={<ReloadOutlined />} disabled={!running} onClick={() => setBaseMs(Date.now())}>
+                                <Button
+                                    icon={<ReloadOutlined />}
+                                    disabled={!running || isMutating}
+                                    onClick={() => setManualBaseMs(Date.now())}
+                                >
                                     Đặt lại
                                 </Button>
                             </div>
@@ -202,7 +256,7 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                             value={note}
                             maxLength={500}
                             showCount
-                            disabled={!editable}
+                            disabled={!editable || isMutating}
                             status={noteError ? 'error' : undefined}
                             placeholder="Mô tả sự cố, quan sát bất thường trong quá trình lấy máu..."
                             onChange={(e) => {
@@ -233,16 +287,22 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
                     {editable && (
                         <div className="ss-actions">
-                            <Button danger type="primary" loading={completeM.isPending} onClick={handleAbort}>
+                            <Button
+                                danger
+                                type="primary"
+                                loading={completeM.isPending}
+                                disabled={isMutating}
+                                onClick={handleAbort}
+                            >
                                 Ghi nhận phản ứng bất lợi
                             </Button>
                             <Button
                                 type="primary"
                                 icon={<CheckOutlined />}
                                 loading={completeM.isPending}
-                                disabled={!bag}
+                                disabled={!bag || isMutating}
                                 title={!bag ? 'Bấm "Bắt đầu" và in tem trước khi hoàn tất' : undefined}
-                                onClick={() => close('COMPLETED')}
+                                onClick={handleComplete}
                             >
                                 Hoàn tất phiên hiến
                             </Button>

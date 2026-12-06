@@ -26,7 +26,9 @@ export default function SurveyPanel({ survey, answers, editable, onChange }: Pro
     if (editable) {
         badge =
             unansweredCount > 0 ? (
-                <StatusPill tone="warning">Còn {unansweredCount} câu chưa chọn</StatusPill>
+                <StatusPill tone="warning">
+                    {liveRisk > 0 ? `Còn ${unansweredCount} câu • ${liveRisk} cảnh báo` : `Còn ${unansweredCount} câu chưa chọn`}
+                </StatusPill>
             ) : liveRisk > 0 ? (
                 <StatusPill tone="warning">Có {liveRisk} cảnh báo</StatusPill>
             ) : (
