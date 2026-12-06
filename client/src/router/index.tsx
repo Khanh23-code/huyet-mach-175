@@ -8,7 +8,6 @@ import ForbiddenPage from '@/pages/ForbiddenPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import RouteErrorBoundary from '@/components/RouteErrorBoundary'
 import { findRouteItem } from '@/config/routeConfig'
-import { PERMISSIONS } from '@/config/permissions'
 
 type RouteItem = ReturnType<typeof findRouteItem>
 type PageLoader = () => Promise<{ default: ComponentType }>
@@ -41,6 +40,7 @@ const returnsScanRoute = findRouteItem('returns-scan')
 const expiryRoute = findRouteItem('expiry-alerts')
 const clinicalRequestsRoute = findRouteItem('clinical-requests')
 const clinicalHandoversRoute = findRouteItem('clinical-handovers')
+const clinicalReturnsRoute = findRouteItem('clinical-returns')
 const supplyDemandRoute = findRouteItem('supply-demand')
 const coordinationQueueRoute = findRouteItem('coordination-queue')
 const coordinationHandoverRoute = findRouteItem('coordination-handover')
@@ -103,12 +103,7 @@ export const router = createBrowserRouter([
                             { path: '/clinical/handovers/:sessionId', ...lazyPage(() => import('@/features/clinical/pages/ClinicalHandoverDetailPage')) },
                         ],
                     },
-                    {
-                        element: <ProtectedRoute requiredPermission={PERMISSIONS.BLOOD_RETURN_EDIT} />,
-                        children: [
-                            { path: '/clinical/returns', ...lazyPage(() => import('@/features/clinical/pages/ClinicalReturnCreatePage')) },
-                        ],
-                    },
+                    guarded(clinicalReturnsRoute, () => import('@/features/clinical/pages/ClinicalReturnCreatePage')),
                     guarded(supplyDemandRoute, () => import('@/features/coordination/pages/SupplyDemandPage')),
                     guarded(coordinationQueueRoute, () => import('@/features/coordination/pages/CoordinationQueuePage')),
                     {

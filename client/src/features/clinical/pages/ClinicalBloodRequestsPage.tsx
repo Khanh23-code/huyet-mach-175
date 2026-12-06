@@ -42,7 +42,7 @@ import { ConfirmSendRequestModal, type ConfirmSendRequestData } from '../compone
 import { BloodRequestDetailDrawer } from '../components/BloodRequestDetailDrawer'
 import { ClinicalReturnCreatePanel } from '../components/ClinicalReturnCreatePanel'
 import { getUrgencyMeta, getStatusMeta, formatUnits } from '../format'
-import { formatBloodGroup, parseBloodGroup } from '@/shared/formatters/medical'
+import { formatBloodGroup, tryParseBloodGroup } from '@/shared/formatters/medical'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
 import { usePermission } from '@/features/auth/usePermission'
@@ -215,8 +215,14 @@ export default function ClinicalBloodRequestsPage() {
         values: any,
         patient: HisPatientDto,
         currentDraft: BloodRequestDetailDto,
-    ): UpdateBloodRequestDto => {
-        const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
+    ): UpdateBloodRequestDto | null => {
+        const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+        if (!parsedBloodGroup) {
+            message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+            return null
+        }
+
+        const { bloodType, rhFactor } = parsedBloodGroup
         const primaryItem = {
             componentTypeId: values.componentTypeId,
             requestedUnits: values.requestedUnits,
@@ -256,13 +262,20 @@ export default function ClinicalBloodRequestsPage() {
             }
 
             if (editingDraft) {
+                const dto = buildDraftUpdateDto(values, selectedPatient, editingDraft)
+                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: editingDraft.requestId,
-                    dto: buildDraftUpdateDto(values, selectedPatient, editingDraft),
+                    dto,
                 })
                 message.success(`Đã cập nhật phiếu nháp ${updated.requestCode}`)
             } else {
-                const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
+                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+                if (!parsedBloodGroup) {
+                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+                    return
+                }
+                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
                     patientCode: selectedPatient.patientCode,
                     patientName: selectedPatient.patientName,
@@ -354,14 +367,21 @@ export default function ClinicalBloodRequestsPage() {
 
             if (confirmContext.mode === 'edit-and-submit') {
                 if (!editingDraft || editingDraft.requestId !== confirmContext.draftId) return
+                const dto = buildDraftUpdateDto(values, selectedPatient, editingDraft)
+                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: confirmContext.draftId,
-                    dto: buildDraftUpdateDto(values, selectedPatient, editingDraft),
+                    dto,
                 })
                 setEditingDraft(updated)
                 await submitDraftMutation.mutateAsync(confirmContext.draftId)
             } else {
-                const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
+                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+                if (!parsedBloodGroup) {
+                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+                    return
+                }
+                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
                     patientCode: selectedPatient.patientCode,
                     patientName: selectedPatient.patientName,
