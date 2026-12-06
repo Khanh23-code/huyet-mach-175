@@ -61,16 +61,27 @@ export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
                 Đưa mã trên phiếu hẹn hoặc ứng dụng của người hiến vào máy quét. Có thể nhập mã bằng tay rồi nhấn Enter.
             </p>
 
-            <Input
-                ref={inputRef}
-                size="large"
-                prefix={<QrcodeOutlined />}
-                placeholder="Chờ quét mã..."
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                onPressEnter={submit}
-                autoComplete="off"
-            />
+            <div style={{ display: 'flex', gap: 8 }}>
+                <Input
+                    ref={inputRef}
+                    size="large"
+                    prefix={<QrcodeOutlined />}
+                    placeholder="Chờ quét mã..."
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    onPressEnter={submit}
+                    autoComplete="off"
+                />
+                <Button
+                    type="primary"
+                    size="large"
+                    loading={checkIn.isPending}
+                    disabled={!token.trim()}
+                    onClick={submit}
+                >
+                    Xác nhận
+                </Button>
+            </div>
 
             <div style={{ display: 'grid', gap: 8, marginTop: 16 }}>
                 {results.map((r) => (

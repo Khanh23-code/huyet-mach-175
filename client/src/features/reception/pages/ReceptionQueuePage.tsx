@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, Input, Table, Tabs } from 'antd'
-import { QrcodeOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { App, Avatar, Button, Input, Popconfirm, Space, Table, Tabs } from 'antd'
+import { CheckOutlined, QrcodeOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import DonorDetailModal from '@/features/donors/components/DonorDetailModal'
 import WalkInRegistration from '@/features/donors/components/WalkInRegistration'
+import { parseApiError } from '@/services/apiError'
 import { PageContainer, PageHeader, SectionCard, StatusPill } from '@/shared/components'
 import { initials } from '@/shared/utils/string'
 import { fmtDate, fmtTime } from '@/shared/formatters/date'
-import { useAppointments } from '../hooks'
+import { useAppointments, useCheckIn } from '../hooks'
 import { normalizeStatus, STATUS_LABEL, STATUS_TONE, waitingMinutes } from '../format'
 import { todayIso } from '@/shared/utils/date'
 import { CampaignGate, WorkCampaignBanner, useWorkCampaign } from '@/features/work-campaign'
@@ -22,12 +23,15 @@ type TabKey = 'ALL' | 'BOOKED' | 'CHECKED_IN' | 'CLOSED'
 const REFRESH_MS = 15_000
 
 export default function ReceptionQueuePage() {
+    const { message } = App.useApp()
     const today = useMemo(todayIso, [])
     const [tab, setTab] = useState<TabKey>('ALL')
     const [keyword, setKeyword] = useState('')
     const [walkInOpen, setWalkInOpen] = useState(false)
     const [scanOpen, setScanOpen] = useState(false)
     const [detailDonorId, setDetailDonorId] = useState<string | null>(null)
+    const [checkingInId, setCheckingInId] = useState<string | null>(null)
+    const checkInMutation = useCheckIn()
 
     // Người có quyền thao tác (APPOINTMENTS_EDIT) bắt buộc làm việc trong 1 đợt hiến máu.
     // Người chỉ có quyền xem (MGT, CLIN) vẫn xem toàn bộ như trước.
@@ -83,12 +87,24 @@ export default function ReceptionQueuePage() {
         .filter((m): m is number => m !== null)
     const avgWait = waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null
 
+    const handleManualCheckIn = async (row: Row) => {
+        setCheckingInId(row.appointmentId)
+        try {
+            const res = await checkInMutation.mutateAsync({
+                qrCodeToken: row.qrCodeToken,
+                campaignId,
+            })
+            message.success(`${res.donorName}: check-in thủ công thành công`)
+        } catch (e) {
+            message.error(parseApiError(e).message)
+        } finally {
+            setCheckingInId(null)
+        }
+    }
+
     const header = (
         <PageHeader
-            breadcrumb={[
-                { title: 'Tiếp nhận & Sàng lọc' },
-                { title: 'Hàng chờ tiếp nhận' },
-            ]}
+            breadcrumb={[{ title: 'Tiếp nhận & Sàng lọc' }, { title: 'Hàng chờ tiếp nhận' }]}
             title="Hàng chờ tiếp nhận"
             subtitle="Theo dõi và tiếp nhận người hiến máu theo lịch hẹn hôm nay."
             extra={
@@ -184,7 +200,7 @@ export default function ReceptionQueuePage() {
                     loading={isLoading}
                     dataSource={visible}
                     pagination={false}
-                    scroll={{ x: 800 }}
+                    scroll={{ x: 960 }}
                     locale={{ emptyText: 'Chưa có người hiến nào trong hàng chờ' }}
                     columns={[
                         {
@@ -205,6 +221,14 @@ export default function ReceptionQueuePage() {
                             ),
                         },
                         { title: 'Giờ hẹn', render: (_, r) => <b>{r.isWalkIn ? 'Vãng lai' : r.timeSlot || '—'}</b> },
+                        {
+                            title: 'Khai báo y tế',
+                            render: (_, r) => (
+                                <StatusPill tone={r.hasPreScreeningSurvey ? 'success' : 'warning'} dot={false}>
+                                    {r.hasPreScreeningSurvey ? 'Đã khai báo' : 'Chưa khai báo'}
+                                </StatusPill>
+                            ),
+                        },
                         { title: 'Giờ check-in', render: (_, r) => <span className="tabular-nums">{fmtTime(r.checkedInAt)}</span> },
                         {
                             title: 'Thời gian chờ',
@@ -218,17 +242,38 @@ export default function ReceptionQueuePage() {
                             render: (_, r) => <StatusPill tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</StatusPill>,
                         },
                         {
-                            title: '',
-                            width: 60,
+                            title: 'Thao tác',
+                            width: 150,
                             render: (_, r) => (
-                                <Can do={PERMISSIONS.DONORS_VIEW}>
-                                    <Button
-                                        type="text"
-                                        icon={<RightOutlined />}
-                                        aria-label={`Xem chi tiết ${r.donorName}`}
-                                        onClick={() => setDetailDonorId(r.donorId)}
-                                    />
-                                </Can>
+                                <Space size="small">
+                                    {r.status === 'BOOKED' && (
+                                        <Can do={PERMISSIONS.APPOINTMENTS_EDIT}>
+                                            <Popconfirm
+                                                title={`Xác nhận check-in thủ công cho ${r.donorName}?`}
+                                                okText="Check-in"
+                                                cancelText="Hủy"
+                                                onConfirm={() => handleManualCheckIn(r)}
+                                            >
+                                                <Button
+                                                    type="primary"
+                                                    size="small"
+                                                    icon={<CheckOutlined />}
+                                                    loading={checkingInId === r.appointmentId}
+                                                >
+                                                    Check-in
+                                                </Button>
+                                            </Popconfirm>
+                                        </Can>
+                                    )}
+                                    <Can do={PERMISSIONS.DONORS_VIEW}>
+                                        <Button
+                                            type="text"
+                                            icon={<RightOutlined />}
+                                            aria-label={`Xem chi tiết ${r.donorName}`}
+                                            onClick={() => setDetailDonorId(r.donorId)}
+                                        />
+                                    </Can>
+                                </Space>
                             ),
                         },
                     ]}
