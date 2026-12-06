@@ -18,8 +18,8 @@ export const useUserCount = (filters: Pick<UserQuery, 'isActive' | 'roleCode' | 
         select: (d) => d.total,
     })
 
-export const useRoles = () =>
-    useQuery({ queryKey: ['roles'], queryFn: referenceApi.roles, staleTime: 5 * 60 * 1000 })
+export const useRoles = (enabled = true) =>
+    useQuery({ queryKey: ['roles'], queryFn: referenceApi.roles, staleTime: 5 * 60 * 1000, enabled })
 
 export const useDepartments = () =>
     useQuery({ queryKey: ['departments'], queryFn: referenceApi.departments, staleTime: 5 * 60 * 1000 })

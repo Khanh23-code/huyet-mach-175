@@ -69,6 +69,8 @@ public class AuthServiceTests
 
         Assert.Equal(["CLIN"], jwt.LastRoles);
         Assert.Equal(["CLIN"], response.UserInfo.Roles);
+        Assert.Equal("Lâm sàng", response.UserInfo.RoleNames["CLIN"]);
+        Assert.False(response.UserInfo.RoleNames.ContainsKey("NURSE"));
     }
 
     [Fact]

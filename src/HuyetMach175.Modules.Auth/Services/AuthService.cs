@@ -219,6 +219,10 @@ public class AuthService : IAuthService
             .Distinct()
             .ToList();
 
+        var roleNames = activeRoles
+            .GroupBy(r => r.RoleCode)
+            .ToDictionary(g => g.Key, g => g.First().RoleName);
+
         var permissions = activeRoles
             .SelectMany(r => r.RolePermissions)
             .Where(rp => rp.Permission != null)
@@ -238,6 +242,7 @@ public class AuthService : IAuthService
             DepartmentId = user.DepartmentId,
             DepartmentName = user.Department?.DepartmentName ?? string.Empty,
             Roles = roleCodes,
+            RoleNames = roleNames,
             Permissions = permissions
         };
     }

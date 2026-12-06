@@ -14,6 +14,7 @@ export interface AuthUser {
     username: string
     fullName?: string
     roles: string[]
+    roleNames?: Record<string, string>
     permissions?: string[]
 }
 
