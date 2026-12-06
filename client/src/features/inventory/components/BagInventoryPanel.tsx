@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Input, Radio, Select, Space, Table, Tag } from 'antd'
+import { Alert, Button, Checkbox, Input, Radio, Select, Space, Table, Tag } from 'antd'
 import { BarcodeOutlined, SearchOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
@@ -21,6 +21,7 @@ export default function BagInventoryPanel() {
     const [status, setStatus] = useState<string | undefined>()
     const [keyword, setKeyword] = useState('')
     const [search, setSearch] = useState('')
+    const [misplacedOnly, setMisplacedOnly] = useState(false)
     const [page, setPage] = useState(1)
     const [moving, setMoving] = useState<RelocatableBag | null>(null)
 
@@ -30,7 +31,12 @@ export default function BagInventoryPanel() {
     }, [keyword])
 
     const { data, isLoading, isFetching } = useBags({
-        ...bloodGroupParams(group), status, search: search || undefined, pageNumber: page, pageSize: PAGE_SIZE,
+        ...bloodGroupParams(group),
+        status,
+        search: search || undefined,
+        requiresZoneRelocation: misplacedOnly ? true : undefined,
+        pageNumber: page,
+        pageSize: PAGE_SIZE,
     })
 
     const nearExpiry = (iso: string) => new Date(iso).getTime() - Date.now() < NEAR_EXPIRY_HOURS * 3_600_000
@@ -56,10 +62,16 @@ export default function BagInventoryPanel() {
                         style={{ width: 240 }} prefix={<SearchOutlined />} placeholder="Tìm mã túi máu..."
                         value={keyword} onChange={(e) => setKeyword(e.target.value)} allowClear
                     />
+                    <Checkbox
+                        checked={misplacedOnly}
+                        onChange={(e) => { setMisplacedOnly(e.target.checked); setPage(1) }}
+                    >
+                        Chỉ túi lệch phân khu
+                    </Checkbox>
                 </div>
             </div>
 
-            {misplacedCount > 0 && (
+            {misplacedCount > 0 && !misplacedOnly && (
                 <Alert
                     type="warning"
                     showIcon
@@ -67,6 +79,11 @@ export default function BagInventoryPanel() {
                     style={{ marginBottom: 12 }}
                     title={`Có ${misplacedCount} túi máu đang nằm lệch phân vùng trên trang hiện tại`}
                     description="Các túi đã khóa (LOCKED) cần được bấm 'Đổi vị trí' để chuyển sang tủ Cách ly chờ hủy (Biohazard)."
+                    action={
+                        <Button size="small" onClick={() => { setMisplacedOnly(true); setPage(1) }}>
+                            Lọc toàn kho
+                        </Button>
+                    }
                 />
             )}
 

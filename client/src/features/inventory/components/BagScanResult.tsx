@@ -59,8 +59,12 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
         return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone)
     }, [locs, componentCode, targetRequiredZone])
 
-    const needsLocation = target === 'READY_TESTING' || target === 'AVAILABLE'
-    const locationRequired = Boolean(needsLocation && targetRequiredZone && currentZone !== targetRequiredZone)
+    const needsLocation = target === 'READY_TESTING' || target === 'AVAILABLE' || target === 'LOCKED'
+    const locationRequired = Boolean(
+        (target === 'READY_TESTING' || target === 'AVAILABLE') &&
+            targetRequiredZone &&
+            currentZone !== targetRequiredZone,
+    )
     const isIssued = bag.currentStatus === 'ISSUED'
     // Túi đã tiêu hủy, đã truyền, đã xuất kho (ISSUED) hoặc hết hạn không cập nhật thủ công tại màn quét kho.
     const terminal = bag.isDiscarded || bag.currentStatus === 'TRANSFUSED' || bag.isExpired || isIssued

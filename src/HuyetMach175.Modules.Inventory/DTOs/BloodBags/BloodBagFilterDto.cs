@@ -22,6 +22,9 @@ public class BloodBagFilterDto
     [FromQuery(Name = "locationId")]
     public Guid? LocationId { get; set; }
 
+    [FromQuery(Name = "requiresZoneRelocation")]
+    public bool? RequiresZoneRelocation { get; set; }
+
     [FromQuery(Name = "pageNumber")]
     public int PageNumber { get; set; } = 1;
 

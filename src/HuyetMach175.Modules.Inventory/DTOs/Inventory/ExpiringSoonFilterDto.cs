@@ -22,6 +22,9 @@ public class ExpiringSoonFilterDto
     [FromQuery(Name = "status")]
     public string? Status { get; set; }
 
+    [FromQuery(Name = "search")]
+    public string? Search { get; set; }
+
     [FromQuery(Name = "pageNumber")]
     public int PageNumber { get; set; } = 1;
 

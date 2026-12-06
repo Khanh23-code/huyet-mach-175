@@ -13,8 +13,10 @@ import LocationBagsModal from './LocationBagsModal'
  * TODO(BE): chưa có API lưu phiên kiểm kê -> số đếm thực tế chưa được lưu.
  */
 export default function StockCountPanel() {
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(20)
     const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useManagedLocations({
-        isActive: true, pageNumber: 1, pageSize: 100,
+        isActive: true, pageNumber: page, pageSize,
     })
     const [actual, setActual] = useState<Record<string, number | null>>({})
     const [viewing, setViewing] = useState<StorageLocation | null>(null)
@@ -38,9 +40,20 @@ export default function StockCountPanel() {
         >
             <Table<StorageLocation>
                 rowKey="locationId"
-                loading={isLoading}
+                loading={isLoading || isFetching}
                 dataSource={rows}
-                pagination={false}
+                pagination={{
+                    current: page,
+                    pageSize,
+                    total: data?.totalCount ?? 0,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50', '100'],
+                    showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} vị trí`,
+                    onChange: (p, ps) => {
+                        setPage(ps !== pageSize ? 1 : p)
+                        setPageSize(ps)
+                    },
+                }}
                 scroll={{ x: 640 }}
                 locale={{ emptyText: 'Chưa có vị trí lưu trữ' }}
                 rowClassName={(r) => (actual[r.locationId] != null && actual[r.locationId] !== r.currentBagsCount ? 'stk-row-diff' : '')}

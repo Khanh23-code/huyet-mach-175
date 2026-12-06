@@ -34,6 +34,7 @@ export interface BagQuery {
     componentType?: string
     search?: string
     locationId?: string
+    requiresZoneRelocation?: boolean
     pageNumber?: number
     pageSize?: number
 }
@@ -93,6 +94,7 @@ export interface ExpiringQuery {
     componentType?: string
     storageLocationId?: string
     status?: string
+    search?: string
     pageNumber?: number
     pageSize?: number
 }
