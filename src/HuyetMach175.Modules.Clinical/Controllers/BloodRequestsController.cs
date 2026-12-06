@@ -121,8 +121,9 @@ public class BloodRequestsController : ControllerBase
         "**Quy ước `currentStep`:**\n" +
         "- `DRAFT`: `0` (Nháp)\n" +
         "- `PENDING`: `1` (Đã gửi)\n" +
-        "- `READY`: `2` (Đã tiếp nhận đơn yêu cầu và đồng ý cấp phát)\n" +
-        "- `COMPLETED`: `3` (Đã tiếp nhận máu và đóng đơn)\n" +
+        "- `READY`: `2` (Đã tiếp nhận)\n" +
+        "- `READY` (completedSteps = 3): `3` (Sẵn sàng)\n" +
+        "- `COMPLETED`: `4` (Hoàn tất bàn giao)\n" +
         "- `REJECTED`: `-1` (Từ chối)\n\n" +
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_VIEW** (vai trò CLIN).\n\n" +
         "**HTTP Response:**\n" +

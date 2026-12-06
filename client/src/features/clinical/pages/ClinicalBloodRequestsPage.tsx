@@ -518,7 +518,7 @@ export default function ClinicalBloodRequestsPage() {
                 render: (_, record) => (
                     <div className="req-col-code">
                         <div className="req-code-text">{record.requestCode}</div>
-                        <div className="req-dept-text">Khoa Điều trị</div>
+                        <div className="req-dept-text">{record.departmentName || '—'}</div>
                     </div>
                 ),
             },

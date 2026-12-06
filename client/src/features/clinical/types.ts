@@ -32,6 +32,7 @@ export type ReturnFinalAction = 'PENDING_INSPECTION' | 'RESTOCK' | 'DISCARD' | '
 export interface ClinicalBloodRequestDto {
     requestId: string
     requestCode: string
+    departmentName?: string | null
     patientCode: string
     patientName: string
     patientBloodType: BloodType
@@ -75,7 +76,7 @@ export interface CreateBloodRequestResponse {
     requestId: string
     requestCode: string
     status: RequestStatus
-    message: string
+    createdAt: string
 }
 
 export interface SubmitBloodRequestResponse {

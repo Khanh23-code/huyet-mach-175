@@ -28,27 +28,26 @@ export const RequestStatusStepper: React.FC<RequestStatusStepperProps> = ({ curr
     }
 
     /**
-     * Quy ước Backend:
+     * Quy ước Backend (BloodRequestMappings.ResolveCurrentStep):
      * - DRAFT: 0
-     * - PENDING: 1 (Đã gửi) -> Bước 1 hoàn thành, bước 2 đang thực hiện
-     * - READY: 2 (Đã tiếp nhận và sẵn sàng cấp phát) -> Bước 1, 2, 3 hoàn thành, bước 4 sẵn sàng
-     * - COMPLETED: 3 -> Cả 4 bước hoàn thành
+     * - PENDING: 1 (Đã gửi) -> Bước 1 hoàn thành
+     * - READY: 3 (Sẵn sàng cấp phát) -> Bước 1, 2, 3 hoàn thành
+     * - COMPLETED: 4 (Hoàn tất bàn giao) -> Cả 4 bước hoàn thành
      */
     const steps = [
         { label: 'Đã gửi', num: 1 },
         { label: 'Đã tiếp nhận', num: 2 },
-        { label: 'Đã chuẩn bị', num: 3 },
-        { label: 'Sẵn sàng', num: 4 },
+        { label: 'Sẵn sàng', num: 3 },
+        { label: 'Hoàn tất bàn giao', num: 4 },
     ]
 
-    // Tính toán số lượng bước đã hoàn thành dựa vào currentStep hoặc status
     let completedSteps = currentStep > 0 ? currentStep : 1
     if (status === 'COMPLETED') {
         completedSteps = 4
     } else if (status === 'READY') {
-        completedSteps = Math.max(3, currentStep)
+        completedSteps = Math.max(3, Math.min(currentStep, 3))
     } else if (status === 'PENDING') {
-        completedSteps = Math.max(1, currentStep)
+        completedSteps = Math.max(1, Math.min(currentStep, 2))
     }
 
     return (
