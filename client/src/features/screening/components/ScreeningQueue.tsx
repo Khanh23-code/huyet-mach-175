@@ -1,4 +1,4 @@
-import { Input, Segmented, Skeleton } from 'antd'
+import { Input, Pagination, Segmented, Skeleton } from 'antd'
 import { RightOutlined, SearchOutlined } from '@ant-design/icons'
 import { SectionCard, StatusPill } from '@/shared/components'
 import { initials } from '@/shared/utils/string'
@@ -12,6 +12,10 @@ interface Props {
     items: ScreeningQueueItem[]
     loading: boolean
     pendingCount: number
+    totalCount: number
+    page: number
+    pageSize: number
+    onPageChange: (p: number) => void
     selectedId: string | null
     onSelect: (appointmentId: string) => void
     filter: QueueFilter
@@ -24,6 +28,10 @@ export default function ScreeningQueue({
                                            items,
                                            loading,
                                            pendingCount,
+                                           totalCount,
+                                           page,
+                                           pageSize,
+                                           onPageChange,
                                            selectedId,
                                            onSelect,
                                            filter,
@@ -65,6 +73,7 @@ export default function ScreeningQueue({
                 ) : (
                     items.map((it, i) => {
                         const meta = SCREENING_META[it.screeningStatus]
+                        const orderNo = (page - 1) * pageSize + i + 1
                         return (
                             <button
                                 type="button"
@@ -72,7 +81,7 @@ export default function ScreeningQueue({
                                 className={`sc-queue-item${it.appointmentId === selectedId ? ' is-active' : ''}`}
                                 onClick={() => onSelect(it.appointmentId)}
                             >
-                                <span className="sc-queue-no">{String(i + 1).padStart(2, '0')}</span>
+                                <span className="sc-queue-no">{String(orderNo).padStart(2, '0')}</span>
                                 <span className="sc-avatar">{initials(it.donorName)}</span>
                                 <span className="sc-queue-body">
                                     <b>{it.donorName}</b>
@@ -91,6 +100,19 @@ export default function ScreeningQueue({
                     })
                 )}
             </div>
+
+            {totalCount > pageSize && (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 12px', borderTop: '1px solid var(--c-border)' }}>
+                    <Pagination
+                        size="small"
+                        current={page}
+                        pageSize={pageSize}
+                        total={totalCount}
+                        showSizeChanger={false}
+                        onChange={onPageChange}
+                    />
+                </div>
+            )}
 
             <div className="sc-queue-foot">
                 <span className="sc-dot" /> Tự động cập nhật hàng chờ

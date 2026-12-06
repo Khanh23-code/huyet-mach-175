@@ -418,4 +418,18 @@ public class SurveysServiceTests
             }, doctorId));
         Assert.Equal(StatusCodes.Status400BadRequest, exBag.StatusCode);
     }
+
+    [Theory]
+    [InlineData("INVALID_STATUS")]
+    [InlineData("99")]
+    public async Task GetScreeningQueueAsync_Throws400_WhenScreeningStatusInvalid(string badStatus)
+    {
+        await using var db = TestDbContextFactory.Create();
+        var service = new SurveysService(db);
+
+        var ex = await Assert.ThrowsAsync<HttpException>(() =>
+            service.GetScreeningQueueAsync(new SurveyQueueFilterDto { ScreeningStatus = badStatus }));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
+    }
 }

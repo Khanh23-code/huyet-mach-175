@@ -42,9 +42,14 @@ export function useWorkCampaign() {
     }, [data, clear, message])
 
     useEffect(() => {
-        if ((error as AxiosError | null)?.response?.status === 404) {
+        const status = (error as AxiosError | null)?.response?.status
+        if (status === 400 || status === 403 || status === 404) {
             clear()
-            message.warning('Không còn tìm thấy đợt hiến máu đã chọn, vui lòng nhập lại mã.')
+            message.warning(
+                status === 403
+                    ? 'Bạn không còn quyền tác nghiệp với đợt hiến máu đã chọn, vui lòng chọn lại.'
+                    : 'Đợt hiến máu đã chọn không hợp lệ hoặc không còn tồn tại, vui lòng chọn lại.',
+            )
         }
     }, [error, clear, message])
 

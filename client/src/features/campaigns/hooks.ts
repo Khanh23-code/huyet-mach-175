@@ -36,10 +36,11 @@ export const useCampaignSummary = (id: string | null) =>
         enabled: Boolean(id),
     })
 
-export const usePendingCampaigns = (enabled = true) =>
+export const usePendingCampaigns = (enabled = true, pageNumber = 1, pageSize = 10) =>
     useQuery({
-        queryKey: ['campaigns', 'pending'],
-        queryFn: () => campaignsApi.list({ status: 'PENDING_APPROVAL', pageNumber: 1, pageSize: 50 }),
+        queryKey: ['campaigns', 'pending', pageNumber, pageSize],
+        queryFn: () => campaignsApi.list({ status: 'PENDING_APPROVAL', pageNumber, pageSize }),
+        placeholderData: keepPreviousData,
         enabled,
     })
 

@@ -32,6 +32,7 @@ export const useSaveClinical = () => {
             await Promise.all([
                 qc.invalidateQueries({ queryKey: ['screening'] }),
                 qc.invalidateQueries({ queryKey: ['appointments'] }),
+                qc.invalidateQueries({ queryKey: ['sessions'] }),
             ])
         },
     })

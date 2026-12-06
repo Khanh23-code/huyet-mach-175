@@ -101,9 +101,9 @@ export default function ImportDonorsModal({
             key: 'stt',
             align: 'center',
             width: 80,
-            render: (val, record) => (
+            render: (val, record, index) => (
                 <span style={{ fontWeight: 600 }}>
-                    {val ?? (record.rowNumber ? Math.max(1, record.rowNumber - 4) : 1)}
+                    {val ?? (record.rowNumber ? `Dòng ${record.rowNumber}` : index + 1)}
                 </span>
             ),
         },
@@ -174,7 +174,7 @@ export default function ImportDonorsModal({
             )}
 
             {!result ? (
-                <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                <Space orientation="vertical" style={{ width: '100%' }} size="middle">
                     <div
                         style={{
                             padding: 'var(--space-4)',
@@ -211,6 +211,10 @@ export default function ImportDonorsModal({
                             maxCount={1}
                             fileList={fileList}
                             beforeUpload={(file) => {
+                                if (!file.name.toLowerCase().endsWith('.xlsx')) {
+                                    message.error('Chỉ hỗ trợ file Excel định dạng .xlsx')
+                                    return Upload.LIST_IGNORE
+                                }
                                 setSelectedFile(file as File)
                                 setFileList([file])
                                 return false
@@ -246,13 +250,13 @@ export default function ImportDonorsModal({
                     </div>
                 </Space>
             ) : (
-                <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                <Space orientation="vertical" style={{ width: '100%' }} size="middle">
                     {result.errorsCount === 0 ? (
                         <Alert
                             type="success"
                             showIcon
                             icon={<CheckCircleOutlined />}
-                            message="Nhập danh sách người hiến thành công!"
+                            title="Nhập danh sách người hiến thành công!"
                             description={`Đã xử lý trọn vẹn ${result.successCount} người hiến máu mà không phát sinh lỗi nào.`}
                         />
                     ) : result.successCount > 0 ? (
@@ -260,7 +264,7 @@ export default function ImportDonorsModal({
                             type="warning"
                             showIcon
                             icon={<WarningOutlined />}
-                            message={`Đã nhập thành công ${result.successCount} / ${result.totalRows} người hiến`}
+                            title={`Đã nhập thành công ${result.successCount} / ${result.totalRows} người hiến`}
                             description={`Phát hiện ${result.errorsCount} dòng bị lỗi định dạng hoặc trùng lặp. Vui lòng kiểm tra chi tiết bảng bên dưới.`}
                         />
                     ) : (
@@ -268,7 +272,7 @@ export default function ImportDonorsModal({
                             type="error"
                             showIcon
                             icon={<CloseCircleOutlined />}
-                            message="Không thể nhập danh sách người hiến máu"
+                            title="Không thể nhập danh sách người hiến máu"
                             description={`Toàn bộ ${result.errorsCount} dòng trong file đều không hợp lệ. Vui lòng kiểm tra bảng lỗi bên dưới để điều chỉnh.`}
                         />
                     )}
@@ -312,7 +316,7 @@ export default function ImportDonorsModal({
                                 Danh sách các dòng bị lỗi ({result.errors.length} dòng):
                             </div>
                             <Table
-                                rowKey="rowNumber"
+                                rowKey={(record, idx) => `${record.rowNumber ?? 0}-${record.citizenId ?? ''}-${idx}`}
                                 dataSource={result.errors}
                                 columns={errorColumns}
                                 pagination={{ pageSize: 5 }}

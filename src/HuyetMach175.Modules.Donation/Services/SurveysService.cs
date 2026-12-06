@@ -50,20 +50,24 @@ public class SurveysService : ISurveysService
         if (!string.IsNullOrWhiteSpace(filter.ScreeningStatus))
         {
             var statusStr = filter.ScreeningStatus.Trim().ToUpperInvariant();
-            if (Enum.TryParse<ScreeningStatus>(statusStr, true, out var status))
+            if (!Enum.TryParse<ScreeningStatus>(statusStr, true, out var status) || !Enum.IsDefined(status))
             {
-                if (status == ScreeningStatus.PENDING)
-                {
-                    query = query.Where(a =>
-                        a.PreScreeningSurvey == null ||
-                        a.PreScreeningSurvey.ScreeningStatus == ScreeningStatus.PENDING);
-                }
-                else
-                {
-                    query = query.Where(a =>
-                        a.PreScreeningSurvey != null &&
-                        a.PreScreeningSurvey.ScreeningStatus == status);
-                }
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Trạng thái sàng lọc không hợp lệ: '{filter.ScreeningStatus}'. Giá trị hợp lệ: PENDING, QUALIFIED, DEFERRED, UNQUALIFIED.");
+            }
+
+            if (status == ScreeningStatus.PENDING)
+            {
+                query = query.Where(a =>
+                    a.PreScreeningSurvey == null ||
+                    a.PreScreeningSurvey.ScreeningStatus == ScreeningStatus.PENDING);
+            }
+            else
+            {
+                query = query.Where(a =>
+                    a.PreScreeningSurvey != null &&
+                    a.PreScreeningSurvey.ScreeningStatus == status);
             }
         }
 

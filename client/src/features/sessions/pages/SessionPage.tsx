@@ -5,7 +5,7 @@ import { PERMISSIONS } from '@/config/permissions'
 import { CampaignGate, WorkCampaignBanner, useWorkCampaign } from '@/features/work-campaign'
 import { PageContainer, PageHeader, SectionCard } from '@/shared/components'
 import { fmtDate } from '@/shared/formatters/date'
-import { todayIso } from '@/shared/utils/date'
+import { useTodayIso } from '@/shared/utils/date'
 import { useSessionDetail, useSessionQueue } from '../hooks'
 import SessionQueue from '../components/SessionQueue'
 import SessionWorkspace from '../components/SessionWorkspace'
@@ -13,28 +13,36 @@ import type { SessionStatus } from '../types'
 import './SessionPage.css'
 
 const REFRESH_MS = 15_000
+const PAGE_SIZE = 20
 
 export default function SessionPage() {
     const { can } = usePermission()
     const wc = useWorkCampaign()
-    const today = useMemo(todayIso, [])
+    const today = useTodayIso()
 
     const [filter, setFilter] = useState<SessionStatus>('WAITING_COLLECTION')
+    const [pageNumber, setPageNumber] = useState(1)
     const [keyword, setKeyword] = useState('')
     const [search, setSearch] = useState('')
     const [selectedId, setSelectedId] = useState<string | null>(null)
 
+    const [prevCampaignId, setPrevCampaignId] = useState(wc.campaignId)
+    if (wc.campaignId !== prevCampaignId) {
+        setPrevCampaignId(wc.campaignId)
+        setSelectedId(null)
+        setPageNumber(1)
+    }
+
     useEffect(() => {
-        const t = setTimeout(() => setSearch(keyword.trim()), 400)
+        const t = setTimeout(() => {
+            setSearch(keyword.trim())
+            setPageNumber(1)
+        }, 400)
         return () => clearTimeout(t)
     }, [keyword])
 
-    useEffect(() => {
-        setSelectedId(null)
-    }, [wc.campaignId])
-
     const { data, isLoading } = useSessionQueue(
-        { date: today, campaignId: wc.campaignId, status: filter, search: search || undefined, pageNumber: 1, pageSize: 100 },
+        { date: today, campaignId: wc.campaignId, status: filter, search: search || undefined, pageNumber, pageSize: PAGE_SIZE },
         { enabled: !wc.blocked, refetchInterval: REFRESH_MS },
     )
     const items = useMemo(() => data?.items ?? [], [data])
@@ -48,6 +56,7 @@ export default function SessionPage() {
 
     const handleFilterChange = (f: SessionStatus) => {
         setFilter(f)
+        setPageNumber(1)
         setSelectedId(null)
     }
 
@@ -91,6 +100,10 @@ export default function SessionPage() {
                 <SessionQueue
                     items={items}
                     loading={isLoading}
+                    totalCount={data?.totalCount ?? items.length}
+                    page={pageNumber}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setPageNumber}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                     filter={filter}

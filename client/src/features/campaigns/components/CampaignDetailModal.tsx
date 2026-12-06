@@ -7,6 +7,7 @@ import {
     Descriptions,
     Divider,
     Modal,
+    Popconfirm,
     Progress,
     Row,
     Skeleton,
@@ -127,25 +128,39 @@ export default function CampaignDetailModal({ campaignId, campaign, site, onClos
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                             <Space>
                                 {canStart && (
-                                    <Button
-                                        type="primary"
-                                        icon={<PlayCircleOutlined />}
-                                        loading={updateStatusMutation.isPending}
-                                        onClick={() => handleUpdateStatus('IN_PROGRESS', 'Đang diễn ra')}
+                                    <Popconfirm
+                                        title="Bắt đầu đợt hiến máu này?"
+                                        description="Đợt hiến sẽ chuyển sang Đang diễn ra và mở tiếp nhận check-in."
+                                        okText="Bắt đầu"
+                                        cancelText="Hủy"
+                                        onConfirm={() => handleUpdateStatus('IN_PROGRESS', 'Đang diễn ra')}
                                     >
-                                        Bắt đầu diễn ra
-                                    </Button>
+                                        <Button
+                                            type="primary"
+                                            icon={<PlayCircleOutlined />}
+                                            loading={updateStatusMutation.isPending}
+                                        >
+                                            Bắt đầu diễn ra
+                                        </Button>
+                                    </Popconfirm>
                                 )}
                                 {canComplete && (
-                                    <Button
-                                        type="primary"
-                                        icon={<CheckCircleOutlined />}
-                                        style={{ background: 'var(--c-purple)', borderColor: 'var(--c-purple)' }}
-                                        loading={updateStatusMutation.isPending}
-                                        onClick={() => handleUpdateStatus('COMPLETED', 'Đã hoàn thành')}
+                                    <Popconfirm
+                                        title="Hoàn thành chiến dịch này?"
+                                        description="Sau khi hoàn thành, đợt hiến sẽ đóng tiếp nhận và tạo báo cáo tổng kết."
+                                        okText="Hoàn thành"
+                                        cancelText="Hủy"
+                                        onConfirm={() => handleUpdateStatus('COMPLETED', 'Đã hoàn thành')}
                                     >
-                                        Hoàn thành chiến dịch
-                                    </Button>
+                                        <Button
+                                            type="primary"
+                                            icon={<CheckCircleOutlined />}
+                                            style={{ background: 'var(--c-purple)', borderColor: 'var(--c-purple)' }}
+                                            loading={updateStatusMutation.isPending}
+                                        >
+                                            Hoàn thành chiến dịch
+                                        </Button>
+                                    </Popconfirm>
                                 )}
                                 {canCancel && (
                                     <Button

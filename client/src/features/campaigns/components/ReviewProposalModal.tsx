@@ -90,6 +90,7 @@ export default function ReviewProposalModal({ campaignId, proposalId, onClose }:
     }
 
     const busy = approveMutation.isPending
+    const isPendingApproval = campaign ? normalizeCampaignStatus(campaign.status) === 'PENDING_APPROVAL' : false
 
     return (
         <Modal
@@ -105,7 +106,7 @@ export default function ReviewProposalModal({ campaignId, proposalId, onClose }:
                     <Button onClick={close} disabled={busy}>
                         Đóng
                     </Button>
-                    {campaign && !rejecting && (
+                    {isPendingApproval && !rejecting && (
                         <>
                             <Can do={PERMISSIONS.CAMPAIGN_APPROVE}>
                                 <Button danger onClick={() => setRejecting(true)} disabled={busy}>
@@ -121,7 +122,7 @@ export default function ReviewProposalModal({ campaignId, proposalId, onClose }:
                             </Can>
                         </>
                     )}
-                    {campaign && rejecting && (
+                    {isPendingApproval && rejecting && (
                         <>
                             <Button
                                 onClick={() => {
