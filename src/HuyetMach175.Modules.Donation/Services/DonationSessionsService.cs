@@ -38,9 +38,19 @@ public class DonationSessionsService : IDonationSessionsService
             .Include(s => s.Appointment)
                 .ThenInclude(a => a!.Donor)
             .Include(s => s.Appointment)
+                .ThenInclude(a => a!.CampaignSlot)
+            .Include(s => s.Appointment)
                 .ThenInclude(a => a!.PreScreeningSurvey)
                     .ThenInclude(sur => sur!.Doctor)
             .Where(s => s.Appointment != null && s.Appointment.AppointmentDate == targetDate);
+
+        if (filter.CampaignId.HasValue)
+        {
+            query = query.Where(s =>
+                s.Appointment != null &&
+                s.Appointment.CampaignSlot != null &&
+                s.Appointment.CampaignSlot.CampaignId == filter.CampaignId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
         {
@@ -227,11 +237,11 @@ public class DonationSessionsService : IDonationSessionsService
         var donor = session.Appointment?.Donor;
         var existingBag = session.BloodBags.OrderBy(b => b.BagId).FirstOrDefault();
 
-        // Phiên chưa từng bấm Bắt đầu mà đóng COMPLETED: sẽ phải tạo túi mới -> kiểm tra nhóm máu TRƯỚC khi đổi dữ liệu.
-        (BloodType BloodType, RhFactor Rh)? newBagBloodGroup = null;
         if (request.Status == SessionStatus.COMPLETED && existingBag == null)
         {
-            newBagBloodGroup = RequireBloodGroup(donor);
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Phiên lấy máu chưa được bắt đầu (chưa sinh túi máu và in tem). Vui lòng bấm 'Bắt đầu' trước khi hoàn tất.");
         }
 
         var now = DateTime.UtcNow;
@@ -254,20 +264,8 @@ public class DonationSessionsService : IDonationSessionsService
                 donor.LastDonationDate = DateOnly.FromDateTime(DateTime.Today);
             }
 
-            if (existingBag != null)
-            {
-                // Túi đã sinh lúc bắt đầu: chốt thể tích thực tế.
-                existingBag.VolumeMl = request.ActualVolumeMl!.Value;
-                bloodBagBarcode = existingBag.Barcode;
-            }
-            else
-            {
-                var (bt, rhFactor) = newBagBloodGroup!.Value;
-                var wb = await GetOrCreateWholeBloodTypeAsync();
-                var newBag = BuildBag(session, bt, rhFactor, wb, request.ActualVolumeMl!.Value, now);
-                _context.BloodBags.Add(newBag);
-                bloodBagBarcode = newBag.Barcode;
-            }
+            existingBag!.VolumeMl = request.ActualVolumeMl!.Value;
+            bloodBagBarcode = existingBag.Barcode;
         }
         else
         {

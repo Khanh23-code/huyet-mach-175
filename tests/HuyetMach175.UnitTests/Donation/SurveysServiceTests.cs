@@ -341,4 +341,81 @@ public class SurveysServiceTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
     }
+
+    [Fact]
+    public async Task UpdateClinicalScreeningAsync_Throws400_WhenAlreadyConcludedNotPending()
+    {
+        await using var db = TestDbContextFactory.Create();
+        var (apptId, doctorId) = await SeedCheckedInAppointmentAsync(db);
+        var service = new SurveysService(db);
+
+        await service.UpdateClinicalScreeningAsync(apptId, new UpdateClinicalScreeningRequest
+        {
+            ScreeningStatus = ScreeningStatus.DEFERRED,
+            DeferralReason = "Huyết áp thấp",
+            SurveyAnswers = ToJsonElement(CleanSurveyAnswers())
+        }, doctorId);
+
+        var ex = await Assert.ThrowsAsync<HttpException>(() =>
+            service.UpdateClinicalScreeningAsync(
+                apptId,
+                ValidQualifiedRequest(surveyAnswers: ToJsonElement(CleanSurveyAnswers())),
+                doctorId));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateClinicalScreeningAsync_Throws400_WhenSessionAbortedOrHasBloodBag()
+    {
+        await using var db = TestDbContextFactory.Create();
+        var (apptId, doctorId) = await SeedCheckedInAppointmentAsync(
+            db,
+            preSubmittedSurveyJson: JsonSerializer.Serialize(CleanSurveyAnswers()));
+        var session = new DonationSession
+        {
+            AppointmentId = apptId,
+            TargetVolumeMl = TargetVolume.VOL_350,
+            Status = SessionStatus.ABORTED
+        };
+        db.DonationSessions.Add(session);
+        await db.SaveChangesAsync();
+
+        var service = new SurveysService(db);
+
+        var exAborted = await Assert.ThrowsAsync<HttpException>(() =>
+            service.UpdateClinicalScreeningAsync(apptId, ValidQualifiedRequest(), doctorId));
+        Assert.Equal(StatusCodes.Status400BadRequest, exAborted.StatusCode);
+
+        // Even if session was WAITING_COLLECTION, having a BloodBag must block changing screening
+        session.Status = SessionStatus.WAITING_COLLECTION;
+        var ct = new BloodComponentType
+        {
+            TypeCode = ComponentCode.WB,
+            TypeName = "Máu toàn phần",
+            LifeDays = 35
+        };
+        db.BloodComponentTypes.Add(ct);
+        db.BloodBags.Add(new BloodBag
+        {
+            Barcode = "BAG-TEST-LOCK-001",
+            SessionId = session.SessionId,
+            ComponentType = ct,
+            BloodType = BloodType.O,
+            RhFactor = RhFactor.POSITIVE,
+            VolumeMl = 350,
+            CollectedAt = DateTime.UtcNow,
+            ExpiredAt = DateTime.UtcNow.AddDays(35),
+            Status = BagStatus.NEWLY_COLLECTED
+        });
+        await db.SaveChangesAsync();
+
+        var exBag = await Assert.ThrowsAsync<HttpException>(() =>
+            service.UpdateClinicalScreeningAsync(apptId, new UpdateClinicalScreeningRequest
+            {
+                ScreeningStatus = ScreeningStatus.DEFERRED,
+                DeferralReason = "Muốn hủy sau khi đã sinh túi"
+            }, doctorId));
+        Assert.Equal(StatusCodes.Status400BadRequest, exBag.StatusCode);
+    }
 }
