@@ -54,7 +54,8 @@ namespace HuyetMach175.Modules.Auth.Controllers
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Logout([FromBody] LogoutRequest request)
         {
-            await _authService.LogoutAsync(request);
+            var currentUserId = User.GetUserId();
+            await _authService.LogoutAsync(request, currentUserId);
             return Ok(new { message = "Logout successfully." });
         }
 
