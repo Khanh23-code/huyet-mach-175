@@ -84,7 +84,7 @@ public class CampaignsController : ControllerBase
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **CAMPAIGN_VIEW** (vai trò BBNK, MGT, DON, CLIN).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Trả về thông tin chi tiết đợt hiến máu kèm thống kê tiến độ.\n" +
-        "- 400 BadRequest: ID đợt hiến máu không hợp lệ (<= 0).\n" +
+        "- 400 BadRequest: ID đợt hiến máu không hợp lệ (không đúng định dạng UUID hoặc rỗng).\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
         "- 403 Forbidden: Không có quyền truy cập CAMPAIGN_VIEW.\n" +
         "- 404 NotFound: Không tìm thấy đợt hiến máu với ID chỉ định.")]

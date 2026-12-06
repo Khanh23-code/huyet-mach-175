@@ -209,4 +209,18 @@ public class DonationSessionsServiceTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
     }
+
+    [Theory]
+    [InlineData("UNKNOWN")]
+    [InlineData("99")]
+    public async Task GetSessionsAsync_Throws400_WhenStatusInvalid(string badStatus)
+    {
+        await using var db = TestDbContextFactory.Create();
+        var service = new DonationSessionsService(db);
+
+        var ex = await Assert.ThrowsAsync<HttpException>(() =>
+            service.GetSessionsAsync(new SessionQueueFilterDto { Status = badStatus }));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
+    }
 }

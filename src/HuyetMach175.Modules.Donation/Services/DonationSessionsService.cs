@@ -55,10 +55,14 @@ public class DonationSessionsService : IDonationSessionsService
         if (!string.IsNullOrWhiteSpace(filter.Status))
         {
             var statusStr = filter.Status.Trim().ToUpperInvariant();
-            if (Enum.TryParse<SessionStatus>(statusStr, true, out var status))
+            if (!Enum.TryParse<SessionStatus>(statusStr, true, out var status) || !Enum.IsDefined(status))
             {
-                query = query.Where(s => s.Status == status);
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Trạng thái phiên lấy máu không hợp lệ: '{filter.Status}'. Giá trị hợp lệ: WAITING_COLLECTION, COMPLETED, ABORTED.");
             }
+
+            query = query.Where(s => s.Status == status);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))

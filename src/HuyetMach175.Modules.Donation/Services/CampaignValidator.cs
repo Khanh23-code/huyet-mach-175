@@ -134,9 +134,22 @@ public class CampaignValidator : ICampaignValidator
                 $"Đợt hiến máu không ở trạng thái Chờ duyệt (PENDING_APPROVAL). Trạng thái hiện tại: '{campaign.Status}'.");
         }
 
-        if (!isApproved && string.IsNullOrWhiteSpace(rejectionReason))
+        if (!isApproved)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Vui lòng cung cấp lý do từ chối đợt hiến máu.");
+            var trimmed = rejectionReason?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length < 5)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Vui lòng cung cấp lý do từ chối đợt hiến máu (tối thiểu 5 ký tự).");
+            }
+
+            if (trimmed.Length > 255)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    "Lý do từ chối đợt hiến máu không được vượt quá 255 ký tự.");
+            }
         }
     }
 

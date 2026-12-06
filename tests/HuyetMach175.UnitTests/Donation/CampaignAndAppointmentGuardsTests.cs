@@ -339,4 +339,37 @@ public class CampaignAndAppointmentGuardsTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("abcd")]
+    public void ValidateApprovable_Throws400_WhenRejectedWithShortReason(string? reason)
+    {
+        var validator = new CampaignValidator();
+        var campaign = new DonationCampaign
+        {
+            CampaignName = "Test",
+            LocationName = "BV 175",
+            Status = CampaignStatus.PENDING_APPROVAL
+        };
+
+        var ex = Assert.Throws<HttpException>(() => validator.ValidateApprovable(campaign, false, reason));
+        Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
+    }
+
+    [Fact]
+    public void ValidateApprovable_Throws400_WhenRejectedWithReasonExceeding255Chars()
+    {
+        var validator = new CampaignValidator();
+        var campaign = new DonationCampaign
+        {
+            CampaignName = "Test",
+            LocationName = "BV 175",
+            Status = CampaignStatus.PENDING_APPROVAL
+        };
+
+        var ex = Assert.Throws<HttpException>(() => validator.ValidateApprovable(campaign, false, new string('A', 256)));
+        Assert.Equal(StatusCodes.Status400BadRequest, ex.StatusCode);
+    }
 }
