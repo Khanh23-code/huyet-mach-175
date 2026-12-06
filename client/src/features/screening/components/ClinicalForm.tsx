@@ -86,7 +86,11 @@ export default function ClinicalForm({ detail, editable, sendAnswers, answers, o
     }
 
     const submit = (status: Conclusion) => {
-        const res = validateClinical(v, status, { sendAnswers, answers })
+        const res = validateClinical(v, status, {
+            sendAnswers,
+            answers,
+            gender: detail.donor.gender,
+        })
         if (!res.ok) {
             setErrors(res.errors)
             message.error('Vui lòng kiểm tra lại các trường được đánh dấu')

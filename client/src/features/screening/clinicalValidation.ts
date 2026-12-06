@@ -45,6 +45,18 @@ const NUMERIC: { key: NumField; label: string; min: number; max: number; unit: s
     { key: 'bodyTemp', label: 'Thân nhiệt', min: 34, max: 42, unit: '°C' },
 ]
 
+const VOLUME_ML_MAP: Record<TargetVolume, number> = {
+    VOL_250: 250,
+    VOL_350: 350,
+    VOL_450: 450,
+}
+
+const isFemaleGender = (gender?: string | null): boolean => {
+    if (!gender) return false
+    const g = gender.trim().toLowerCase()
+    return g === 'nữ' || g === 'nu' || g === 'female' || g === 'f'
+}
+
 export const emptyValues = (): ClinicalFormValues => ({
     weightKg: '',
     systolic: '',
@@ -93,7 +105,7 @@ export type ValidationResult =
 export function validateClinical(
     v: ClinicalFormValues,
     status: Conclusion,
-    ctx: { sendAnswers: boolean; answers: Answers },
+    ctx: { sendAnswers: boolean; answers: Answers; gender?: string | null },
 ): ValidationResult {
     const errors: FormErrors = {}
     const nums: Partial<Record<NumField, number>> = {}
@@ -112,11 +124,50 @@ export function validateClinical(
     }
 
     if (qualified) {
+        const isFemale = isFemaleGender(ctx.gender)
+        const minWeight = isFemale ? 42 : 45
+        if (nums.weightKg != null && nums.weightKg < minWeight) {
+            errors.weightKg = `Cân nặng tối thiểu đối với ${isFemale ? 'nữ' : 'nam'} là ${minWeight} kg`
+        }
+
+        if (nums.pulse != null && (nums.pulse < 60 || nums.pulse > 90)) {
+            errors.pulse = 'Mạch phải nằm trong khoảng 60 - 90 lần/phút'
+        }
+
+        if (nums.systolic != null && (nums.systolic < 100 || nums.systolic > 140)) {
+            errors.systolic = 'Huyết áp tâm thu phải từ 100 đến 140 mmHg'
+        }
+
+        if (nums.diastolic != null && (nums.diastolic < 60 || nums.diastolic > 90)) {
+            errors.diastolic = 'Huyết áp tâm trương phải từ 60 đến 90 mmHg'
+        }
+
+        if (nums.systolic != null && nums.diastolic != null && nums.systolic <= nums.diastolic && !errors.systolic) {
+            errors.systolic = 'Huyết áp tâm thu phải lớn hơn huyết áp tâm trương'
+        }
+
+        if (nums.bodyTemp != null && nums.bodyTemp > 37.5) {
+            errors.bodyTemp = 'Thân nhiệt phải ≤ 37.5°C để đạt tiêu chuẩn hiến máu'
+        }
+
         if (v.hbsag === '') errors.hbsag = 'Vui lòng chọn kết quả test nhanh HBsAg'
         else if (v.hbsag === 'POS') errors.hbsag = 'HBsAg dương tính, không thể kết luận Đạt tiêu chuẩn'
         if (v.targetVolume === '') errors.targetVolume = 'Vui lòng chọn thể tích máu chỉ định'
         if (v.bloodType === '') errors.bloodType = 'Vui lòng chọn nhóm máu ABO'
         if (v.rhFactor === '') errors.rhFactor = 'Vui lòng chọn yếu tố Rh'
+
+        const targetMl = v.targetVolume ? VOLUME_ML_MAP[v.targetVolume] : undefined
+        if (targetMl != null && nums.weightKg != null && targetMl > nums.weightKg * 9 && !errors.targetVolume) {
+            errors.targetVolume = `Thể tích vượt quá giới hạn ≤ 9 ml/kg (tối đa ${Math.floor(nums.weightKg * 9)} ml)`
+        }
+
+        if (nums.hemoglobin != null) {
+            if (nums.hemoglobin < 120) {
+                errors.hemoglobin = 'Hemoglobin phải ≥ 120 g/L để đạt tiêu chuẩn'
+            } else if (targetMl != null && targetMl >= 350 && nums.hemoglobin < 125) {
+                errors.hemoglobin = `Hemoglobin phải ≥ 125 g/L khi chỉ định lấy ${targetMl} ml`
+            }
+        }
     } else if (v.deferralReason.trim() === '') {
         errors.deferralReason = 'Vui lòng nhập lý do tạm hoãn / không đạt'
     }
