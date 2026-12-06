@@ -11,14 +11,19 @@ interface Props {
 }
 
 interface ScanResult {
-    key: number
+    key: string
     ok: boolean
     text: string
 }
 
+const nextKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 /**
  * Máy quét USB (keyboard-wedge) gõ mã rồi gửi Enter vào ô đang focus.
- * Quét liên tục: sau mỗi lần quét ô nhập được xóa và focus lại.
+ * Quét liên tục: sau mỗi lần quét thành công ô nhập được xóa và focus lại.
  */
 export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
     const inputRef = useRef<InputRef>(null)
@@ -27,15 +32,15 @@ export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
     const checkIn = useCheckIn()
 
     const push = (ok: boolean, text: string) =>
-        setResults((prev) => [{ key: Date.now(), ok, text }, ...prev].slice(0, 5))
+        setResults((prev) => [{ key: nextKey(), ok, text }, ...prev].slice(0, 5))
 
     const submit = async () => {
         const qrCodeToken = token.trim()
         if (!qrCodeToken || checkIn.isPending) return
-        setToken('')
 
         try {
             const r = await checkIn.mutateAsync({ qrCodeToken, campaignId })
+            setToken('')
             push(true, `${r.donorName}: check-in thành công${r.timeSlot ? ` (khung ${r.timeSlot})` : ''}`)
         } catch (e) {
             push(false, parseApiError(e).message)
