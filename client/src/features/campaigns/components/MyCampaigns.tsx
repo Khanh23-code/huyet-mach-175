@@ -65,34 +65,47 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
         keyword: keyword || undefined,
     })
 
+    const [busyRow, setBusyRow] = useState<{ id: string; op: 'submit' | 'delete' | 'status' } | null>(null)
     const submitApprovalMutation = useSubmitApproval()
     const deleteMutation = useDeleteCampaign()
     const updateStatusMutation = useUpdateCampaignStatus()
 
     const handleSubmitApproval = async (campaign: CampaignListItem) => {
+        if (busyRow) return
+        setBusyRow({ id: campaign.campaignId, op: 'submit' })
         try {
             await submitApprovalMutation.mutateAsync(campaign.campaignId)
             message.success(`Đã gửi đợt hiến "${campaign.campaignName}" lên phê duyệt`)
         } catch (err) {
             message.error(parseApiError(err).message)
+        } finally {
+            setBusyRow(null)
         }
     }
 
     const handleDelete = async (campaign: CampaignListItem) => {
+        if (busyRow) return
+        setBusyRow({ id: campaign.campaignId, op: 'delete' })
         try {
             await deleteMutation.mutateAsync(campaign.campaignId)
             message.success(`Đã xóa bản nháp "${campaign.campaignName}"`)
         } catch (err) {
             message.error(parseApiError(err).message)
+        } finally {
+            setBusyRow(null)
         }
     }
 
     const handleUpdateStatus = async (campaign: CampaignListItem, newStatus: CampaignStatus, label: string) => {
+        if (busyRow) return
+        setBusyRow({ id: campaign.campaignId, op: 'status' })
         try {
             await updateStatusMutation.mutateAsync({ id: campaign.campaignId, status: newStatus })
             message.success(`Đã chuyển chiến dịch sang trạng thái: ${label}`)
         } catch (err) {
             message.error(parseApiError(err).message)
+        } finally {
+            setBusyRow(null)
         }
     }
 
@@ -211,15 +224,20 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
             align: 'right',
             render: (_, c) => {
                 const status = normalizeCampaignStatus(c.status)
+                const isRowSubmitting = busyRow?.id === c.campaignId && busyRow.op === 'submit'
+                const isRowDeleting = busyRow?.id === c.campaignId && busyRow.op === 'delete'
+                const isRowStatusUpdating = busyRow?.id === c.campaignId && busyRow.op === 'status'
+                const rowBusy = busyRow !== null
                 return (
                     <Space size="small">
                         {status === 'DRAFT' && (
-                            <>
+                            <Can do={PERMISSIONS.CAMPAIGN_EDIT}>
                                 <Tooltip title="Gửi duyệt">
                                     <Button
                                         type="text"
                                         icon={<SendOutlined style={{ color: 'var(--c-primary)', fontSize: 16 }} />}
-                                        loading={submitApprovalMutation.isPending}
+                                        loading={isRowSubmitting}
+                                        disabled={rowBusy}
                                         onClick={() => handleSubmitApproval(c)}
                                     />
                                 </Tooltip>
@@ -227,6 +245,7 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                                     <Button
                                         type="text"
                                         icon={<EditOutlined style={{ color: 'var(--c-info)', fontSize: 16 }} />}
+                                        disabled={rowBusy}
                                         onClick={() => handleEditClick(c)}
                                     />
                                 </Tooltip>
@@ -242,18 +261,20 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                                         type="text"
                                         danger
                                         icon={<DeleteOutlined style={{ fontSize: 16 }} />}
-                                        loading={deleteMutation.isPending}
+                                        loading={isRowDeleting}
+                                        disabled={rowBusy}
                                     />
                                 </Popconfirm>
-                            </>
+                            </Can>
                         )}
 
                         {status === 'REJECTED' && (
-                            <>
+                            <Can do={PERMISSIONS.CAMPAIGN_EDIT}>
                                 <Tooltip title="Sửa & chuẩn bị gửi lại">
                                     <Button
                                         type="text"
                                         icon={<EditOutlined style={{ color: 'var(--c-info)', fontSize: 16 }} />}
+                                        disabled={rowBusy}
                                         onClick={() => handleEditClick(c)}
                                     />
                                 </Tooltip>
@@ -261,23 +282,33 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                                     <Button
                                         type="text"
                                         icon={<SendOutlined style={{ color: 'var(--c-primary)', fontSize: 16 }} />}
-                                        loading={submitApprovalMutation.isPending}
+                                        loading={isRowSubmitting}
+                                        disabled={rowBusy}
                                         onClick={() => handleSubmitApproval(c)}
                                     />
                                 </Tooltip>
-                            </>
+                            </Can>
                         )}
 
                         {status === 'APPROVED' && (
                             <>
                                 <Can do={PERMISSIONS.CAMPAIGN_EDIT}>
-                                    <Tooltip title="Bắt đầu diễn ra">
-                                        <Button
-                                            type="text"
-                                            icon={<PlayCircleOutlined style={{ color: 'var(--c-primary)', fontSize: 16 }} />}
-                                            onClick={() => handleUpdateStatus(c, 'IN_PROGRESS', 'Đang diễn ra')}
-                                        />
-                                    </Tooltip>
+                                    <Popconfirm
+                                        title="Bắt đầu đợt hiến máu này?"
+                                        description="Đợt hiến sẽ chuyển sang Đang diễn ra và mở tiếp nhận check-in."
+                                        okText="Bắt đầu"
+                                        cancelText="Hủy"
+                                        onConfirm={() => handleUpdateStatus(c, 'IN_PROGRESS', 'Đang diễn ra')}
+                                    >
+                                        <Tooltip title="Bắt đầu diễn ra">
+                                            <Button
+                                                type="text"
+                                                icon={<PlayCircleOutlined style={{ color: 'var(--c-primary)', fontSize: 16 }} />}
+                                                loading={isRowStatusUpdating}
+                                                disabled={rowBusy}
+                                            />
+                                        </Tooltip>
+                                    </Popconfirm>
                                 </Can>
                                 <Can do={PERMISSIONS.CAMPAIGN_CANCEL}>
                                     <Tooltip title="Hủy đợt hiến máu">
@@ -285,6 +316,7 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                                             type="text"
                                             danger
                                             icon={<CloseCircleOutlined style={{ fontSize: 16 }} />}
+                                            disabled={rowBusy}
                                             onClick={() => setCancellingCampaign(c)}
                                         />
                                     </Tooltip>
@@ -295,13 +327,22 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                         {status === 'IN_PROGRESS' && (
                             <>
                                 <Can do={PERMISSIONS.CAMPAIGN_EDIT}>
-                                    <Tooltip title="Hoàn thành đợt hiến máu">
-                                        <Button
-                                            type="text"
-                                            icon={<CheckCircleOutlined style={{ color: 'var(--c-purple)', fontSize: 16 }} />}
-                                            onClick={() => handleUpdateStatus(c, 'COMPLETED', 'Đã hoàn thành')}
-                                        />
-                                    </Tooltip>
+                                    <Popconfirm
+                                        title="Hoàn thành đợt hiến máu này?"
+                                        description="Đợt hiến sẽ đóng tiếp nhận và tạo báo cáo tổng kết."
+                                        okText="Hoàn thành"
+                                        cancelText="Hủy"
+                                        onConfirm={() => handleUpdateStatus(c, 'COMPLETED', 'Đã hoàn thành')}
+                                    >
+                                        <Tooltip title="Hoàn thành đợt hiến máu">
+                                            <Button
+                                                type="text"
+                                                icon={<CheckCircleOutlined style={{ color: 'var(--c-purple)', fontSize: 16 }} />}
+                                                loading={isRowStatusUpdating}
+                                                disabled={rowBusy}
+                                            />
+                                        </Tooltip>
+                                    </Popconfirm>
                                 </Can>
                                 <Can do={PERMISSIONS.CAMPAIGN_CANCEL}>
                                     <Tooltip title="Hủy đợt hiến máu">
@@ -309,6 +350,7 @@ export default function MyCampaigns({ onOpenDetail, onEdit }: Props) {
                                             type="text"
                                             danger
                                             icon={<CloseCircleOutlined style={{ fontSize: 16 }} />}
+                                            disabled={rowBusy}
                                             onClick={() => setCancellingCampaign(c)}
                                         />
                                     </Tooltip>

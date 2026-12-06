@@ -41,6 +41,7 @@ import ImportDonorsModal from '../components/ImportDonorsModal'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import { useCampaignSummary } from '../hooks'
+import { parseApiError } from '@/services/apiError'
 import {
     CAMPAIGN_STATUS_LABEL,
     CAMPAIGN_STATUS_TONE,
@@ -208,8 +209,12 @@ export default function CampaignSummaryPage() {
                 <Alert
                     type="error"
                     showIcon
-                    message="Không thể tải báo cáo tổng kết"
-                    description="Đợt hiến máu không tồn tại hoặc chưa bắt đầu diễn ra (chỉ xem được báo cáo khi đợt hiến ở trạng thái Đang diễn ra, Đã hoàn thành hoặc Đã hủy)."
+                    title="Không thể tải báo cáo tổng kết"
+                    description={
+                        error
+                            ? parseApiError(error).message
+                            : 'Đợt hiến máu không tồn tại hoặc chưa bắt đầu diễn ra (chỉ xem được báo cáo khi đợt hiến ở trạng thái Đang diễn ra, Đã hoàn thành hoặc Đã hủy).'
+                    }
                 />
                 <div>
                     <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/campaigns/sites')}>
@@ -440,7 +445,7 @@ export default function CampaignSummaryPage() {
                         }
                     >
                         {summary.volumeBreakdown && summary.volumeBreakdown.length > 0 ? (
-                            <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                            <Space orientation="vertical" style={{ width: '100%' }} size="middle">
                                 {summary.volumeBreakdown.map((vol) => {
                                     const pct = summary.totalCollectedUnits > 0
                                         ? Math.round((vol.count / summary.totalCollectedUnits) * 100)
@@ -503,7 +508,7 @@ export default function CampaignSummaryPage() {
                                     summary.rhBreakdown.map((r) => (
                                         <StatusPill
                                             key={r.rhFactor}
-                                            tone={r.rhFactor.includes('NEG') || r.rhFactor.includes('-') ? 'urgent' : 'success'}
+                                            tone={r.rhFactor.toUpperCase().includes('NEG') || r.rhFactor.includes('-') ? 'urgent' : 'success'}
                                             dot={false}
                                         >
                                             {r.rhFactor}: <b>{r.count}</b> túi ({r.percentage}%)
