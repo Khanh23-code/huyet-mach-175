@@ -13,13 +13,14 @@ interface Props {
     onClose: () => void
 }
 
-const PAGE_SIZE = 10
+const DEFAULT_PAGE_SIZE = 10
 
 /** Chi tiết các túi máu đang lưu trong 1 tủ: GET /api/blood-bags?locationId= */
 export default function LocationBagsModal({ location, onClose }: Props) {
     const [keyword, setKeyword] = useState('')
     const [search, setSearch] = useState('')
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
     useEffect(() => {
         const t = setTimeout(() => { setSearch(keyword.trim()); setPage(1) }, 400)
@@ -27,7 +28,7 @@ export default function LocationBagsModal({ location, onClose }: Props) {
     }, [keyword])
 
     const { data, isLoading, isFetching } = useBags(
-        { locationId: location?.locationId, search: search || undefined, pageNumber: page, pageSize: PAGE_SIZE },
+        { locationId: location?.locationId, search: search || undefined, pageNumber: page, pageSize },
         location !== null,
     )
 
@@ -81,7 +82,18 @@ export default function LocationBagsModal({ location, onClose }: Props) {
                 dataSource={items}
                 scroll={{ x: 760 }}
                 locale={{ emptyText: 'Tủ này đang trống' }}
-                pagination={{ current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage }}
+                pagination={{
+                    current: page,
+                    pageSize,
+                    total: data?.totalCount ?? 0,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50', '100'],
+                    showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} túi máu`,
+                    onChange: (p, ps) => {
+                        setPage(ps !== pageSize ? 1 : p)
+                        setPageSize(ps)
+                    },
+                }}
                 columns={[
                     { title: 'Mã túi máu', dataIndex: 'barcode', render: (v: string) => <span className="inv-mono">{v}</span> },
                     { title: 'Nhóm máu', dataIndex: 'bloodGroup', width: 90, render: (v: string) => <BloodGroupTag value={v} /> },

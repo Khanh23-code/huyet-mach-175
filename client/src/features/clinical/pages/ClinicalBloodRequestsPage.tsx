@@ -90,7 +90,7 @@ export default function ClinicalBloodRequestsPage() {
     const [statusFilter, setStatusFilter] = useState<string | undefined>()
     const [filterDropdownOpen, setFilterDropdownOpen] = useState(false)
     const [pageNumber, setPageNumber] = useState(1)
-    const pageSize = 10
+    const [pageSize, setPageSize] = useState(10)
 
     // Query danh sách phiếu (chỉ gọi lần đầu khi vào tab Danh sách trong phiên)
     const {
@@ -816,7 +816,12 @@ export default function ClinicalBloodRequestsPage() {
                             current: pageNumber,
                             pageSize,
                             total: requestPage?.totalCount || 0,
-                            onChange: (p) => setPageNumber(p),
+                            showSizeChanger: true,
+                            pageSizeOptions: ['10', '20', '50', '100'],
+                            onChange: (p, ps) => {
+                                setPageNumber(ps !== pageSize ? 1 : p)
+                                setPageSize(ps)
+                            },
                             showTotal: (total, range) => `Hiển thị ${range[0]}–${range[1]} trong ${total} phiếu yêu cầu`,
                         }}
                         onRow={(record) => ({

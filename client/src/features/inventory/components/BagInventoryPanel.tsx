@@ -12,7 +12,7 @@ import type { BloodBag, RelocatableBag } from '../stockTypes'
 import { BagStatusTag, BloodGroupTag } from './StockBadges'
 import RelocateBagModal from './RelocateBagModal'
 
-const PAGE_SIZE = 20
+const DEFAULT_PAGE_SIZE = 20
 const NO_MOVE = ['DISCARDED', 'TRANSFUSED', 'ISSUED', 'PROCESSED']
 const NEAR_EXPIRY_HOURS = 72
 
@@ -23,6 +23,7 @@ export default function BagInventoryPanel() {
     const [search, setSearch] = useState('')
     const [misplacedOnly, setMisplacedOnly] = useState(false)
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [moving, setMoving] = useState<RelocatableBag | null>(null)
 
     useEffect(() => {
@@ -36,7 +37,7 @@ export default function BagInventoryPanel() {
         search: search || undefined,
         requiresZoneRelocation: misplacedOnly ? true : undefined,
         pageNumber: page,
-        pageSize: PAGE_SIZE,
+        pageSize,
     })
 
     const nearExpiry = (iso: string) => new Date(iso).getTime() - Date.now() < NEAR_EXPIRY_HOURS * 3_600_000
@@ -95,7 +96,15 @@ export default function BagInventoryPanel() {
                 scroll={{ x: 1080 }}
                 locale={{ emptyText: 'Không có túi máu phù hợp' }}
                 pagination={{
-                    current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage,
+                    current: page,
+                    pageSize,
+                    total: data?.totalCount ?? 0,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50', '100'],
+                    onChange: (p, ps) => {
+                        setPage(ps !== pageSize ? 1 : p)
+                        setPageSize(ps)
+                    },
                     showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} túi máu`,
                 }}
                 columns={[

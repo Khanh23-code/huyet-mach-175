@@ -12,7 +12,7 @@ import type { DisposalRecord } from '../disposalsTypes'
 import './InventoryPages.css'
 import './Disposal.css'
 
-const PAGE_SIZE = 20
+const DEFAULT_PAGE_SIZE = 20
 const REFRESH_MS = 30_000
 
 export default function DisposalApprovalPage() {
@@ -21,12 +21,13 @@ export default function DisposalApprovalPage() {
 
     const [status, setStatus] = useState<string>('PENDING_APPROVAL')
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [openId, setOpenId] = useState<string | null>(null)
     const [rejectId, setRejectId] = useState<string | null>(null)
     const [reason, setReason] = useState('')
 
     const { data, isLoading, isFetching } = useDisposals(
-        { status, pageNumber: page, pageSize: PAGE_SIZE },
+        { status, pageNumber: page, pageSize },
         { refetchInterval: REFRESH_MS },
     )
     const approve = useApproveDisposal()
@@ -83,10 +84,15 @@ export default function DisposalApprovalPage() {
                     locale={{ emptyText: 'Không có biên bản nào ở trạng thái này' }}
                     pagination={{
                         current: page,
-                        pageSize: PAGE_SIZE,
+                        pageSize,
                         total: data?.totalCount ?? 0,
-                        showSizeChanger: false,
-                        onChange: setPage,
+                        showSizeChanger: true,
+                        pageSizeOptions: ['10', '20', '50', '100'],
+                        showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} biên bản`,
+                        onChange: (p, ps) => {
+                            setPage(ps !== pageSize ? 1 : p)
+                            setPageSize(ps)
+                        },
                     }}
                     columns={[
                         { title: 'Mã biên bản', dataIndex: 'disposalCode', render: (v: string) => <span className="inv-mono">{v}</span> },
