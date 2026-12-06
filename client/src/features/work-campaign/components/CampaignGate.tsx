@@ -5,6 +5,7 @@ import { campaignsApi } from '@/features/campaigns/campaignsApi'
 import { normalizeCampaignStatus } from '@/features/campaigns/format'
 import { useCampaigns } from '@/features/campaigns/hooks'
 import { parseApiError } from '@/services/apiError'
+import { useTodayIso } from '@/shared/utils/date'
 import { getCampaignBlockReason } from '../campaignRules'
 import { useWorkCampaignStore } from '../workCampaignStore'
 import './WorkCampaign.css'
@@ -14,23 +15,43 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /** Chặn trang hàng chờ cho tới khi chọn hoặc nhập mã (ID) đợt hiến máu hợp lệ. */
 export default function CampaignGate() {
     const setCampaign = useWorkCampaignStore((s) => s.setCampaign)
+    const today = useTodayIso()
     const [value, setValue] = useState('')
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
-    const campaignsQuery = useCampaigns({ pageNumber: 1, pageSize: 50 })
+    const inProgressQuery = useCampaigns({
+        status: 'IN_PROGRESS',
+        fromDate: today,
+        toDate: today,
+        pageNumber: 1,
+        pageSize: 100,
+    })
+    const approvedQuery = useCampaigns({
+        status: 'APPROVED',
+        fromDate: today,
+        toDate: today,
+        pageNumber: 1,
+        pageSize: 100,
+    })
     const availableOptions = useMemo(() => {
-        const items = campaignsQuery.data?.items ?? []
+        const items = [
+            ...(inProgressQuery.data?.items ?? []),
+            ...(approvedQuery.data?.items ?? []),
+        ]
+        const seen = new Set<string>()
         return items
             .filter((c) => {
+                if (seen.has(c.campaignId)) return false
+                seen.add(c.campaignId)
                 const st = normalizeCampaignStatus(c.status)
-                return st === 'IN_PROGRESS' || st === 'APPROVED'
+                return (st === 'IN_PROGRESS' || st === 'APPROVED') && getCampaignBlockReason(c) === null
             })
             .map((c) => ({
                 value: c.campaignId,
                 label: `${c.campaignName} (${c.locationName})`,
             }))
-    }, [campaignsQuery.data])
+    }, [inProgressQuery.data, approvedQuery.data])
 
     const submit = async () => {
         const id = value.trim()
@@ -77,7 +98,7 @@ export default function CampaignGate() {
                         showSearch
                         optionFilterProp="label"
                         placeholder="Chọn nhanh đợt hiến máu đang mở..."
-                        loading={campaignsQuery.isLoading}
+                        loading={inProgressQuery.isLoading || approvedQuery.isLoading}
                         options={availableOptions}
                         value={availableOptions.some((o) => o.value === value) ? value : undefined}
                         onChange={(selectedId) => {
