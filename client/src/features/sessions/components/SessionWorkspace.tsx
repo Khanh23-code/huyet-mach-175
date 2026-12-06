@@ -181,9 +181,9 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                     <code className="ss-mono">{bag.barcode}</code>
                                 </div>
                                 <div className="ss-bag-info">
-                                    <span className="ss-bag-blood">
-                                        Nhóm máu <BloodGroupTag value={bag.bloodGroup} size="sm" />
-                                    </span>
+                                    <StatusPill tone="danger" dot={false}>
+                                        CHƯA XÉT NGHIỆM – CẤM CẤP PHÁT LÂM SÀNG
+                                    </StatusPill>
                                     <span>Thể tích túi: <b>{bag.volumeMl} ml</b></span>
                                     <span>Thu thập: {fmtDateTime(bag.collectedAt)}</span>
                                     <Button icon={<PrinterOutlined />} onClick={() => setPreviewOpen(true)}>

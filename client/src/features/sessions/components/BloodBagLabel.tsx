@@ -7,7 +7,10 @@ export default function BloodBagLabel({ bag }: { bag: SessionBloodBag }) {
         <div className="ss-label">
             <div className="ss-label-head">
                 <span>BỆNH VIỆN 175 - NGÂN HÀNG MÁU</span>
-                <b className="ss-label-group">{bag.bloodGroup}</b>
+                <b className="ss-label-quarantine-badge">CHƯA XÉT NGHIỆM</b>
+            </div>
+            <div className="ss-label-warning">
+                CHƯA XÉT NGHIỆM – CẤM CẤP PHÁT LÂM SÀNG
             </div>
             <BarcodeSvg value={bag.barcode} />
             <dl className="ss-label-rows">
