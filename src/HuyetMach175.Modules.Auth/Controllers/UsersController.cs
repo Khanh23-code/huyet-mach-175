@@ -2,6 +2,7 @@ using HuyetMach175.Modules.Auth.DTOs.Common;
 using HuyetMach175.Modules.Auth.DTOs.Users;
 using HuyetMach175.Modules.Auth.Services;
 using HuyetMach175.SharedKernel.Authorization;
+using HuyetMach175.SharedKernel.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -111,7 +112,8 @@ namespace HuyetMach175.Modules.Auth.Controllers
         [ProducesResponseType(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> UpdateUserAsync([FromRoute] Guid id, [FromBody] UpdateUserRequest request)
         {
-            var user = await _usersService.UpdateUserAsync(id, request);
+            bool isSysAdmin = User.IsInRole("SYS");
+            var user = await _usersService.UpdateUserAsync(id, request, isSysAdmin);
             return Ok(user);
         }
 
@@ -124,9 +126,9 @@ namespace HuyetMach175.Modules.Auth.Controllers
             "**Yêu cầu quyền truy cập:** Bearer Token của người dùng có quyền **USERS_EDIT**.\n\n" +
             "**HTTP Response:**" +
             "\n- 200 OK: Cập nhật trạng thái thành công, trả về thông tin tài khoản tương ứng." +
-            "\n- 400 Bad Request: Dữ liệu gửi lên không hợp lệ." +
+            "\n- 400 Bad Request: Dữ liệu gửi lên không hợp lệ hoặc cố tình tự khóa / khóa tài khoản SYS cuối cùng." +
             "\n- 401 Unauthorized: Người dùng chưa xác thực hoặc token không hợp lệ." +
-            "\n- 403 Forbidden: Người dùng không có quyền USERS_EDIT." +
+            "\n- 403 Forbidden: Người dùng không có quyền USERS_EDIT hoặc không phải SYS cố tình khóa/mở khóa tài khoản SYS." +
             "\n- 404 Not Found: Không tìm thấy tài khoản người dùng với ID cung cấp.")]
         [ProducesResponseType(typeof(UserListItemDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -135,7 +137,9 @@ namespace HuyetMach175.Modules.Auth.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateUserStatusAsync([FromRoute] Guid id, [FromBody] UpdateUserStatusRequest request)
         {
-            var user = await _usersService.UpdateUserStatusAsync(id, request);
+            var currentUserId = User.GetUserId();
+            bool isSysAdmin = User.IsInRole("SYS");
+            var user = await _usersService.UpdateUserStatusAsync(id, request, currentUserId, isSysAdmin);
             return Ok(user);
         }
 
@@ -168,15 +172,15 @@ namespace HuyetMach175.Modules.Auth.Controllers
         }
 
         [HttpPost("{id:guid}/reset-password")]
-        [Authorize(Roles = "SYS")]
-        [EndpointSummary("Đặt lại mật khẩu mặc định cho người dùng")]
+        [HasPermission("USERS_EDIT")]
+        [EndpointSummary("Đặt lại mật khẩu ngẫu nhiên cho người dùng")]
         [EndpointDescription(
-            "Đặt lại mật khẩu của người dùng về mật khẩu mặc định ban đầu (`password123`) và đồng thời thu hồi (revoke) toàn bộ Refresh Token của người dùng đó để buộc đăng xuất khỏi các thiết bị.\n\n" +
-            "**Yêu cầu quyền truy cập:** Bearer Token của người dùng có vai trò **SYS** (Quản trị hệ thống).\n\n" +
+            "Đặt lại mật khẩu của người dùng thành một mật khẩu tạm thời ngẫu nhiên đủ mạnh và đồng thời thu hồi (revoke) toàn bộ Refresh Token của người dùng đó để buộc đăng xuất khỏi các thiết bị.\n\n" +
+            "**Yêu cầu quyền truy cập:** Bearer Token của người dùng có quyền **USERS_EDIT** (chỉ tài khoản **SYS** mới được đặt lại mật khẩu cho tài khoản **SYS**).\n\n" +
             "**HTTP Response:**" +
-            "\n- 200 OK: Đặt lại mật khẩu thành công và thu hồi tất cả phiên làm việc." +
+            "\n- 200 OK: Đặt lại mật khẩu thành công, trả về mật khẩu tạm thời và thu hồi tất cả phiên làm việc." +
             "\n- 401 Unauthorized: Người dùng chưa xác thực hoặc token không hợp lệ." +
-            "\n- 403 Forbidden: Người dùng không phải là Quản trị hệ thống (SYS)." +
+            "\n- 403 Forbidden: Người dùng không có quyền USERS_EDIT hoặc cố đặt lại mật khẩu tài khoản SYS khi không phải SYS." +
             "\n- 404 Not Found: Không tìm thấy tài khoản người dùng với ID cung cấp.")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -184,8 +188,9 @@ namespace HuyetMach175.Modules.Auth.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> ResetPasswordAsync([FromRoute] Guid id)
         {
-            await _usersService.ResetPasswordAsync(id);
-            return Ok(new { message = "Reset this user's password successfully." });
+            bool isSysAdmin = User.IsInRole("SYS");
+            var temporaryPassword = await _usersService.ResetPasswordAsync(id, isSysAdmin);
+            return Ok(new { message = "Reset this user's password successfully.", temporaryPassword });
         }
     }
 }

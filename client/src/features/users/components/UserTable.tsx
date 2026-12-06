@@ -118,6 +118,12 @@ export default function UserTable({ selectedRoleCodes, onRoleCodesChange }: User
                 const self = isSelf(u)
                 const nextActive = !u.isActive
                 const editable = canEdit(u)
+                const lockDisabled = self || !editable
+                const lockTooltip = self
+                    ? 'Không thể tự khóa tài khoản của mình'
+                    : !editable
+                        ? 'Bạn không đủ quyền khóa/mở khóa tài khoản này'
+                        : undefined
                 return (
                     <div className="um-actions">
                         <Tooltip title={editable ? 'Chỉnh sửa người dùng' : 'Bạn không đủ quyền sửa tài khoản này'}>
@@ -132,13 +138,13 @@ export default function UserTable({ selectedRoleCodes, onRoleCodesChange }: User
                             title={nextActive ? 'Mở khóa tài khoản này?' : 'Khóa tài khoản này?'}
                             okText={nextActive ? 'Mở khóa' : 'Khóa'}
                             cancelText="Hủy"
-                            disabled={self}
+                            disabled={lockDisabled}
                             onConfirm={() => toggle.mutate({ id: u.id, isActive: nextActive })}
                         >
-                            <Tooltip title={self ? 'Không thể tự khóa tài khoản của mình' : undefined}>
+                            <Tooltip title={lockTooltip}>
                                 <Button
                                     type="text"
-                                    disabled={self}
+                                    disabled={lockDisabled}
                                     loading={toggle.isPending && toggle.variables?.id === u.id}
                                     icon={u.isActive ? <LockOutlined /> : <UnlockOutlined style={{ color: 'var(--c-info)' }} />}
                                 />
