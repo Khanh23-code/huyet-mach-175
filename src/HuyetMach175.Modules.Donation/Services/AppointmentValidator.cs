@@ -84,9 +84,7 @@ public class AppointmentValidator : IAppointmentValidator
 
         if (campaign.CampaignType == CampaignType.RECURRING && !string.IsNullOrWhiteSpace(campaign.OperatingDays))
         {
-            var dow = appointmentDate.DayOfWeek.ToString().ToUpperInvariant().Substring(0, 3);
-            var allowedDays = campaign.OperatingDays.ToUpperInvariant().Split(',', StringSplitOptions.TrimEntries);
-            if (!allowedDays.Contains(dow))
+            if (!OperatingDaysHelper.IsOperatingOn(campaign.OperatingDays, appointmentDate))
             {
                 throw new HttpException(StatusCodes.Status400BadRequest,
                     $"Đợt hiến máu định kỳ chỉ mở tiếp nhận vào các ngày: {campaign.OperatingDays}. Ngày bạn chọn ({appointmentDate:dd/MM/yyyy}) không có lịch tiếp nhận.");

@@ -111,24 +111,76 @@ export const fmtDateTime = (iso?: string | null) => {
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} - ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** Format operating days: "2,4,6" -> "T2, T4, T6" */
+export const OPERATING_DAY_ORDER = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
+
+const OPERATING_DAY_TOKEN_MAP: Record<string, (typeof OPERATING_DAY_ORDER)[number]> = {
+    MON: 'MON',
+    '2': 'MON',
+    T2: 'MON',
+    TUE: 'TUE',
+    '3': 'TUE',
+    T3: 'TUE',
+    WED: 'WED',
+    '4': 'WED',
+    T4: 'WED',
+    THU: 'THU',
+    '5': 'THU',
+    T5: 'THU',
+    FRI: 'FRI',
+    '6': 'FRI',
+    T6: 'FRI',
+    SAT: 'SAT',
+    '7': 'SAT',
+    T7: 'SAT',
+    SUN: 'SUN',
+    '8': 'SUN',
+    CN: 'SUN',
+}
+
+const OPERATING_DAY_LABEL: Record<string, string> = {
+    MON: 'T2',
+    TUE: 'T3',
+    WED: 'T4',
+    THU: 'T5',
+    FRI: 'T6',
+    SAT: 'T7',
+    SUN: 'CN',
+    '2': 'T2',
+    '3': 'T3',
+    '4': 'T4',
+    '5': 'T5',
+    '6': 'T6',
+    '7': 'T7',
+    '8': 'CN',
+    CN: 'CN',
+}
+
+export const normalizeOperatingDaysList = (days?: string | null): string[] => {
+    if (!days) return []
+    const set = new Set<string>()
+    for (const raw of days.split(',')) {
+        const token = raw.trim().toUpperCase()
+        if (!token) continue
+        const mapped = OPERATING_DAY_TOKEN_MAP[token]
+        if (mapped) set.add(mapped)
+    }
+    return OPERATING_DAY_ORDER.filter((d) => set.has(d))
+}
+
+export const normalizeOperatingDays = (days?: string | null): string =>
+    normalizeOperatingDaysList(days).join(',')
+
+export const isValidOperatingDayToken = (token: string): boolean =>
+    token.trim().toUpperCase() in OPERATING_DAY_TOKEN_MAP
+
+/** Format operating days: "MON,WED,FRI" (hoặc dữ liệu cũ "2,4,6") -> "T2, T4, T6" */
 export const fmtOperatingDays = (days?: string | null) => {
     if (!days) return ''
-    const map: Record<string, string> = {
-        '2': 'T2',
-        '3': 'T3',
-        '4': 'T4',
-        '5': 'T5',
-        '6': 'T6',
-        '7': 'T7',
-        '8': 'CN',
-        'CN': 'CN',
-        'SUN': 'CN',
-    }
     return days
         .split(',')
-        .map((d) => d.trim())
-        .map((d) => map[d] ?? `Thứ ${d}`)
+        .map((d) => d.trim().toUpperCase())
+        .filter(Boolean)
+        .map((d) => OPERATING_DAY_LABEL[d] ?? d)
         .join(', ')
 }
 

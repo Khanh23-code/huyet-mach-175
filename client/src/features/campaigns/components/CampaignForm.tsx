@@ -6,7 +6,12 @@ import dayjs from 'dayjs'
 import SlotEditor from './SlotEditor'
 import { campaignSchema, type CampaignFormValues } from '../campaignSchema'
 import { useCampaignDetail, useCreateCampaign, useSubmitApproval, useUpdateCampaign } from '../hooks'
-import { normalizeCampaignType } from '../format'
+import {
+    OPERATING_DAY_ORDER,
+    normalizeCampaignType,
+    normalizeOperatingDays,
+    normalizeOperatingDaysList,
+} from '../format'
 import { applyServerErrors, parseApiError } from '@/services/apiError'
 import type { CampaignDetail, CampaignListItem, CampaignType } from '../types'
 import '../pages/CampaignPage.css'
@@ -30,13 +35,13 @@ const FORM_FIELDS = [
 ]
 
 const DAYS_OPTIONS = [
-    { label: 'Thứ 2', value: '2' },
-    { label: 'Thứ 3', value: '3' },
-    { label: 'Thứ 4', value: '4' },
-    { label: 'Thứ 5', value: '5' },
-    { label: 'Thứ 6', value: '6' },
-    { label: 'Thứ 7', value: '7' },
-    { label: 'Chủ nhật', value: '8' },
+    { label: 'Thứ 2', value: 'MON' },
+    { label: 'Thứ 3', value: 'TUE' },
+    { label: 'Thứ 4', value: 'WED' },
+    { label: 'Thứ 5', value: 'THU' },
+    { label: 'Thứ 6', value: 'FRI' },
+    { label: 'Thứ 7', value: 'SAT' },
+    { label: 'Chủ nhật', value: 'SUN' },
 ]
 
 const Field = ({
@@ -94,7 +99,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
             campaignType: campaign?.campaignType ? normalizeCampaignType(campaign.campaignType) : defaultType,
             locationName: campaign?.locationName ?? '',
             description: campaign?.description ?? '',
-            operatingDays: campaign?.operatingDays ?? '',
+            operatingDays: normalizeOperatingDays(campaign?.operatingDays),
             startDate: campaign?.startDate ? campaign.startDate.split('T')[0] : dayjs().format('YYYY-MM-DD'),
             endDate: campaign?.endDate ? campaign.endDate.split('T')[0] : dayjs().add(7, 'day').format('YYYY-MM-DD'),
             targetDonations: campaign?.targetDonations ?? 100,
@@ -121,7 +126,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                 campaignType: cType,
                 locationName: activeData.locationName,
                 description: activeData.description ?? '',
-                operatingDays: activeData.operatingDays ?? '',
+                operatingDays: normalizeOperatingDays(activeData.operatingDays),
                 startDate: activeData.startDate ? activeData.startDate.split('T')[0] : '',
                 endDate: activeData.endDate ? activeData.endDate.split('T')[0] : '',
                 targetDonations: activeData.targetDonations,
@@ -156,7 +161,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
             description: values.description ? values.description.trim() : undefined,
             locationName: values.locationName.trim(),
             campaignType: values.campaignType,
-            operatingDays: values.campaignType === 'RECURRING' ? values.operatingDays : undefined,
+            operatingDays: values.campaignType === 'RECURRING' ? normalizeOperatingDays(values.operatingDays) : undefined,
             startDate: values.startDate,
             endDate: values.endDate,
             targetDonations: values.targetDonations,
@@ -205,7 +210,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
 
     const isPending = createMutation.isPending || updateMutation.isPending || submitApprovalMutation.isPending
 
-    const selectedDays = (operatingDays || '').split(',').map((s) => s.trim()).filter(Boolean)
+    const selectedDays = normalizeOperatingDaysList(operatingDays)
 
     return (
         <form
@@ -272,7 +277,8 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                         options={DAYS_OPTIONS}
                         value={selectedDays}
                         onChange={(checkedValues) => {
-                            setValue('operatingDays', checkedValues.sort().join(','), { shouldValidate: true })
+                            const sorted = OPERATING_DAY_ORDER.filter((d) => checkedValues.includes(d))
+                            setValue('operatingDays', sorted.join(','), { shouldValidate: true })
                         }}
                     />
                     <div className="ds-hint" style={{ marginTop: 8 }}>
