@@ -34,16 +34,7 @@ public class AppointmentValidator : IAppointmentValidator
 
     public void ValidateEligibility(Donor donor, DateOnly targetDate)
     {
-        if (!donor.LastDonationDate.HasValue) return;
-
-        var daysSinceLast = targetDate.DayNumber - donor.LastDonationDate.Value.DayNumber;
-        if (daysSinceLast < 84)
-        {
-            var nextEligible = donor.LastDonationDate.Value.AddDays(84);
-            var daysRemaining = 84 - daysSinceLast;
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Người hiến chưa đủ khoảng cách tối thiểu 84 ngày tính đến ngày {targetDate:dd/MM/yyyy}. Lần hiến gần nhất là {donor.LastDonationDate.Value:dd/MM/yyyy}. Cần chờ thêm {daysRemaining} ngày (ngày sớm nhất có thể hiến: {nextEligible:dd/MM/yyyy}).");
-        }
+        DonorEligibilityValidator.ValidateDonorEligibility(donor, targetDate);
     }
 
     public async Task<DonationCampaignSlot?> ValidateSlotAsync(Guid? slotId, DateOnly appointmentDate)

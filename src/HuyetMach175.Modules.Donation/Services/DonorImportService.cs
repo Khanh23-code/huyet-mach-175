@@ -442,6 +442,23 @@ public class DonorImportService : IDonorImportService
             var donor = trackedDonors.FirstOrDefault(d => d.CitizenId == citizenId) ??
                         await _context.Donors.FirstOrDefaultAsync(d => d.CitizenId == citizenId);
 
+            var eligibilityTarget = donor ?? new Donor { DateOfBirth = dateOfBirth };
+            var eligibilityError = DonorEligibilityValidator.GetEligibilityError(eligibilityTarget, apptDate);
+            if (eligibilityError != null)
+            {
+                result.ErrorsCount++;
+                result.Errors.Add(new DonorImportRowErrorDto
+                {
+                    RowNumber = rowNumber,
+                    Stt = stt,
+                    CitizenId = citizenId,
+                    FullName = fullName,
+                    ErrorMessage = eligibilityError
+                });
+                rowNumber++;
+                continue;
+            }
+
             if (donor == null)
             {
                 donor = new Donor

@@ -275,9 +275,19 @@ public class SurveysService : ISurveysService
 
         if (request.ScreeningStatus == ScreeningStatus.QUALIFIED)
         {
+            if (donor == null)
+            {
+                throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy hồ sơ người hiến máu.");
+            }
+
+            var targetDate = appointment.AppointmentDate != default
+                ? appointment.AppointmentDate
+                : DateOnly.FromDateTime(DateTime.UtcNow);
+            DonorEligibilityValidator.ValidateDonorEligibility(donor, targetDate);
+
             // Ưu tiên giá trị bác sĩ vừa nhập, nếu không gửi thì dùng nhóm máu đã có trong hồ sơ.
-            finalBloodType = request.BloodType ?? donor?.BloodType;
-            finalRh = request.RhFactor ?? donor?.RhFactor;
+            finalBloodType = request.BloodType ?? donor.BloodType;
+            finalRh = request.RhFactor ?? donor.RhFactor;
 
             if (finalBloodType is null || finalRh is null)
             {
