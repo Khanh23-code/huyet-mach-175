@@ -13,7 +13,7 @@ import { BagStatusTag, BloodGroupTag } from './StockBadges'
 import RelocateBagModal from './RelocateBagModal'
 
 const PAGE_SIZE = 20
-const NO_MOVE = ['DISCARDED', 'TRANSFUSED', 'ISSUED']
+const NO_MOVE = ['DISCARDED', 'TRANSFUSED', 'ISSUED', 'PROCESSED']
 const NEAR_EXPIRY_HOURS = 72
 
 export default function BagInventoryPanel() {

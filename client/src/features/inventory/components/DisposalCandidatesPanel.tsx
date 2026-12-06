@@ -15,7 +15,14 @@ interface Props {
     onCreated: () => void
 }
 
-const VALID_REASONS: DisposalReason[] = ['EXPIRED', 'INFECTIOUS_POSITIVE', 'HEMOLYSIS', 'DAMAGED_BAG', 'OTHER']
+const VALID_REASONS: DisposalReason[] = [
+    'EXPIRED',
+    'INFECTIOUS_POSITIVE',
+    'HEMOLYSIS',
+    'DAMAGED_BAG',
+    'COLD_CHAIN_BREACH',
+    'OTHER',
+]
 const PAGE_SIZE = 20
 
 export default function DisposalCandidatesPanel({ presetBarcode, presetReason, canEdit, onCreated }: Props) {

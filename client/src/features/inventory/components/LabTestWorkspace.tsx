@@ -211,21 +211,6 @@ export default function LabTestWorkspace({ item, canEdit, canDispose, onDone }: 
                 <div className="lab-section">
                     <div className="lab-section__head">
                         <h3>Sàng lọc bệnh truyền nhiễm</h3>
-                        <Button
-                            size="small"
-                            disabled={!canEdit || item.isExpired}
-                            onClick={() =>
-                                setDraft({
-                                    hivResult: 'NEGATIVE',
-                                    hbvResult: 'NEGATIVE',
-                                    hcvResult: 'NEGATIVE',
-                                    syphilisResult: 'NEGATIVE',
-                                    irregularAntibody: 'NEGATIVE',
-                                })
-                            }
-                        >
-                            Đặt cả 5 chỉ số là âm tính
-                        </Button>
                     </div>
                     {INDICATORS.map((ind) => (
                         <div

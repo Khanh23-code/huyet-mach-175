@@ -25,6 +25,9 @@ public class InventoryOverviewDto
     [JsonPropertyName("availableBags")]
     public int AvailableBags { get; set; }
 
+    [JsonPropertyName("reservedBags")]
+    public int ReservedBags { get; set; }
+
     [JsonPropertyName("expiringSoonBags")]
     public int ExpiringSoonBags { get; set; }
 

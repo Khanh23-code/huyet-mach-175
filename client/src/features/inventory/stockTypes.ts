@@ -42,6 +42,7 @@ export interface InventoryOverview {
     totalBags: number
     totalVolumeMl: number
     availableBags: number
+    reservedBags: number
     expiringSoonBags: number
     disposalPendingBags: number
     testingOrProcessingBags: number

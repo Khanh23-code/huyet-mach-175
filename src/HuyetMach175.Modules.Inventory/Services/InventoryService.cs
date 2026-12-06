@@ -76,11 +76,26 @@ public class InventoryService : IInventoryService
             var stStr = filter.Status.Trim().ToUpperInvariant();
             if (stStr is "EXPIRED")
             {
-                query = query.Where(b => b.ExpiredAt < now && b.Status != BagStatus.DISCARDED && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED);
+                query = query.Where(b =>
+                    b.ExpiredAt < now &&
+                    b.Status != BagStatus.DISCARDED &&
+                    b.Status != BagStatus.TRANSFUSED &&
+                    b.Status != BagStatus.ISSUED &&
+                    b.Status != BagStatus.PROCESSED);
             }
-            else if (stStr is "DISPOSAL_PENDING" or "DISCARDED")
+            else if (stStr is "DISPOSAL_PENDING")
             {
-                query = query.Where(b => b.Status == BagStatus.DISCARDED || (b.ExpiredAt < now && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED));
+                query = query.Where(b =>
+                    b.Status == BagStatus.LOCKED ||
+                    (b.ExpiredAt < now &&
+                     b.Status != BagStatus.DISCARDED &&
+                     b.Status != BagStatus.TRANSFUSED &&
+                     b.Status != BagStatus.ISSUED &&
+                     b.Status != BagStatus.PROCESSED));
+            }
+            else if (stStr is "DISCARDED")
+            {
+                query = query.Where(b => b.Status == BagStatus.DISCARDED);
             }
             else if (stStr is "TESTING")
             {
@@ -122,6 +137,8 @@ public class InventoryService : IInventoryService
 
         var availableBags = bags.Count(b => b.Status == BagStatus.AVAILABLE && b.ExpiredAt >= now);
 
+        var reservedBags = bags.Count(b => b.Status == BagStatus.RESERVED && b.ExpiredAt >= now);
+
         var expiringSoonBags = bags.Count(b =>
             (b.Status == BagStatus.AVAILABLE ||
              b.Status == BagStatus.READY_TESTING ||
@@ -132,20 +149,24 @@ public class InventoryService : IInventoryService
             b.ExpiredAt <= expiringThreshold);
 
         var disposalPendingBags = bags.Count(b =>
-            b.Status == BagStatus.DISCARDED ||
-            (b.ExpiredAt < now && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED));
+            b.Status == BagStatus.LOCKED ||
+            (b.ExpiredAt < now &&
+             b.Status != BagStatus.DISCARDED &&
+             b.Status != BagStatus.TRANSFUSED &&
+             b.Status != BagStatus.ISSUED &&
+             b.Status != BagStatus.PROCESSED));
 
         var testingOrProcessingBags = bags.Count(b =>
             b.Status == BagStatus.NEWLY_COLLECTED ||
             b.Status == BagStatus.READY_TESTING ||
-            b.Status == BagStatus.TESTED_PASSED ||
-            b.Status == BagStatus.PROCESSED);
+            b.Status == BagStatus.TESTED_PASSED);
 
         var overview = new InventoryOverviewDto
         {
             TotalBags = totalBags,
             TotalVolumeMl = totalVolumeMl,
             AvailableBags = availableBags,
+            ReservedBags = reservedBags,
             ExpiringSoonBags = expiringSoonBags,
             DisposalPendingBags = disposalPendingBags,
             TestingOrProcessingBags = testingOrProcessingBags
