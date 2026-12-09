@@ -14,6 +14,7 @@ export interface AuthUser {
     username: string
     fullName?: string
     roles: string[]
+    roleNames?: Record<string, string>
     permissions?: string[]
 }
 
@@ -22,7 +23,11 @@ export interface AuthTokens {
     refreshToken: string
 }
 
-export type LoginResponse = AuthTokens & { user?: AuthUser }
+export type LoginResponse = AuthTokens & {
+    expireAt?: string
+    userInfo?: AuthUser
+    user?: AuthUser
+}
 
 /* ------------------------------------------------------------------ */
 /* Hồ sơ cá nhân                                                       */

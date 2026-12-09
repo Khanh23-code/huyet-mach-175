@@ -35,14 +35,25 @@ export const QUESTIONS: { key: string; label: string; risk: boolean }[] = [
     { key: 'q9_female_specific', label: '(Dành riêng cho Nữ) Hiện có đang mang thai, nuôi con dưới 12 tháng tuổi, hoặc đang trong kỳ kinh nguyệt?', risk: true },
 ]
 
-export type Answers = Record<string, boolean>
+export type AnswerValue = boolean | null
+export type Answers = Record<string, AnswerValue>
 
 export const toBool = (v: unknown) =>
     v === true || (typeof v === 'string' && v.toLowerCase() === 'true')
 
+export const toAnswer = (v: unknown): AnswerValue => {
+    if (v === true || (typeof v === 'string' && v.toLowerCase() === 'true')) return true
+    if (v === false || (typeof v === 'string' && v.toLowerCase() === 'false')) return false
+    return null
+}
+
 export const answersFrom = (raw?: Record<string, unknown> | null): Answers => {
-    const out: Answers = Object.fromEntries(QUESTIONS.map((q) => [q.key, false]))
-    if (raw) for (const [k, v] of Object.entries(raw)) out[k] = toBool(v)
+    const out: Answers = Object.fromEntries(QUESTIONS.map((q) => [q.key, null]))
+    if (raw) {
+        for (const [k, v] of Object.entries(raw)) {
+            out[k] = toAnswer(v)
+        }
+    }
     return out
 }
 

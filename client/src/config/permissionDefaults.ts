@@ -1,11 +1,19 @@
 export const ROLE_PRESETS: Record<string, string[]> = {
-    SYS: ['*'],
+    SYS: ['USERS_VIEW', 'USERS_EDIT', 'ROLES_VIEW', 'ROLES_EDIT'],
     MGT: ['*_VIEW', 'CAMPAIGN_APPROVE', 'CAMPAIGN_CANCEL', 'DISPOSAL_APPROVE', '!USERS_*', '!ROLES_*'],
-    CLIN: ['DONORS_VIEW', 'SCREENING_*', 'BLOOD_REQUEST_*', 'BLOOD_RETURN_*', '!*_APPROVE'],
+    CLIN: [
+        'BLOOD_REQUEST_VIEW',
+        'BLOOD_REQUEST_EDIT',
+        'BLOOD_REQUEST_CANCEL',
+        'BLOOD_RETURN_VIEW',
+        'BLOOD_RETURN_EDIT',
+    ],
     BBNK: [
         'CAMPAIGN_VIEW',
         'CAMPAIGN_EDIT',
         'DONORS_VIEW',
+        'SCREENING_VIEW',
+        'SESSION_VIEW',
         'INVENTORY_*',
         'LAB_*',
         'PROCESSING_*',

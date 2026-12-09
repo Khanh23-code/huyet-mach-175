@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Modules.Auth.DTOs.Common;
@@ -216,13 +217,21 @@ public class UsersService : IUsersService
         return await GetUserByIdAsync(user.UserId);
     }
 
-    public async Task<UserListItemDto> UpdateUserAsync(Guid userId, UpdateUserRequest request)
+    public async Task<UserListItemDto> UpdateUserAsync(Guid userId, UpdateUserRequest request, bool isSysAdmin = true)
     {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        var user = await _context.Users
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.UserId == userId);
 
         if (user == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy người dùng.");
+        }
+
+        if (!isSysAdmin && user.UserRoles.Any(ur => ur.Role != null && string.Equals(ur.Role.RoleCode, "SYS", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Chỉ quản trị hệ thống (SYS) mới có quyền chỉnh sửa tài khoản SYS.");
         }
 
         if (!await _context.Departments.AnyAsync(d => d.DepartmentId == request.DepartmentId))
@@ -245,14 +254,46 @@ public class UsersService : IUsersService
         return await GetUserByIdAsync(userId);
     }
 
-    public async Task<UserListItemDto> UpdateUserStatusAsync(Guid userId, UpdateUserStatusRequest request)
+    public async Task<UserListItemDto> UpdateUserStatusAsync(
+        Guid userId,
+        UpdateUserStatusRequest request,
+        Guid? currentUserId = null,
+        bool isSysAdmin = true)
     {
         var user = await _context.Users
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(u => u.UserId == userId);
 
         if (user == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, "Mã người dùng này không tồn tại.");
+        }
+
+        if (currentUserId.HasValue && currentUserId.Value == userId && !request.IsActive)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Không thể tự khóa tài khoản của chính mình.");
+        }
+
+        bool targetIsSys = user.UserRoles.Any(ur =>
+            ur.Role != null && string.Equals(ur.Role.RoleCode, "SYS", StringComparison.OrdinalIgnoreCase));
+
+        if (!isSysAdmin && targetIsSys)
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Chỉ quản trị hệ thống (SYS) mới có quyền khóa hoặc mở khóa tài khoản SYS.");
+        }
+
+        if (!request.IsActive && targetIsSys)
+        {
+            var hasOtherActiveSys = await _context.Users.AnyAsync(u =>
+                u.UserId != userId &&
+                u.IsActive &&
+                u.UserRoles.Any(ur => ur.Role != null && ur.Role.IsActive && ur.Role.RoleCode == "SYS"));
+
+            if (!hasOtherActiveSys)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Không thể khóa tài khoản quản trị hệ thống (SYS) hoạt động cuối cùng.");
+            }
         }
 
         user.IsActive = request.IsActive;
@@ -287,7 +328,9 @@ public class UsersService : IUsersService
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy người dùng trong hệ thống.");
         }
 
-        if (!isSysAdmin && user.UserRoles.Any(ur => ur.Role != null && ur.Role.RoleCode == "SYS"))
+        bool currentlySys = user.UserRoles.Any(ur => ur.Role != null && ur.Role.RoleCode == "SYS");
+
+        if (!isSysAdmin && currentlySys)
         {
             throw new HttpException(StatusCodes.Status403Forbidden, "Chỉ quản trị hệ thống (SYS) mới có quyền chỉnh sửa vai trò của người dùng có vai trò SYS.");
         }
@@ -307,9 +350,28 @@ public class UsersService : IUsersService
             throw new HttpException(StatusCodes.Status400BadRequest, "Một hoặc nhiều mã vai trò không hợp lệ.");
         }
 
+        if (targetRoles.Any(r => !r.IsActive))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Không thể gán vai trò đã bị vô hiệu hóa.",
+                new Dictionary<string, string> { ["userRoles"] = "Có vai trò đã bị vô hiệu hóa" });
+        }
+
         if (!isSysAdmin && targetRoles.Any(r => r.RoleCode == "SYS"))
         {
             throw new HttpException(StatusCodes.Status403Forbidden, "Chỉ quản trị hệ thống (SYS) mới được phép gán vai trò SYS.");
+        }
+
+        if (currentlySys && user.IsActive && targetRoles.All(r => r.RoleCode != "SYS"))
+        {
+            var hasOtherActiveSys = await _context.Users.AnyAsync(u =>
+                u.UserId != userId &&
+                u.IsActive &&
+                u.UserRoles.Any(ur => ur.Role != null && ur.Role.IsActive && ur.Role.RoleCode == "SYS"));
+
+            if (!hasOtherActiveSys)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Không thể gỡ vai trò SYS của tài khoản quản trị hệ thống hoạt động cuối cùng.");
+            }
         }
 
         var currentRoles = await _context.UserRoles.Where(ur => ur.UserId == userId).ToListAsync();
@@ -331,13 +393,21 @@ public class UsersService : IUsersService
         return await GetUserByIdAsync(userId);
     }
 
-    public async Task<bool> ResetPasswordAsync(Guid userId)
+    public async Task<string> ResetPasswordAsync(Guid userId, bool isSysAdmin = true)
     {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        var user = await _context.Users
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.UserId == userId);
 
         if (user == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy người dùng trong hệ thống.");
+        }
+
+        if (!isSysAdmin && user.UserRoles.Any(ur => ur.Role != null && string.Equals(ur.Role.RoleCode, "SYS", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden, "Chỉ quản trị hệ thống (SYS) mới có quyền đặt lại mật khẩu cho tài khoản SYS.");
         }
 
         var activeToken = await _context.RefreshTokens.Where(rt => rt.UserId == userId && rt.IsRevoked == false).ToListAsync();
@@ -347,10 +417,39 @@ public class UsersService : IUsersService
             token.IsRevoked = true;
         }
 
-        user.PasswordHash = _passwordHasher.HashPassword("password123");
+        var temporaryPassword = GenerateTemporaryPassword(12);
+        user.PasswordHash = _passwordHasher.HashPassword(temporaryPassword);
 
         await _context.SaveChangesAsync();
 
-        return true;
+        return temporaryPassword;
+    }
+
+    private static string GenerateTemporaryPassword(int length = 12)
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string special = "!@#$%^&*";
+        const string all = upper + lower + digits + special;
+
+        var chars = new char[length];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = special[RandomNumberGenerator.GetInt32(special.Length)];
+
+        for (int i = 4; i < length; i++)
+        {
+            chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
+        }
+
+        for (int i = length - 1; i > 0; i--)
+        {
+            int j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+
+        return new string(chars);
     }
 }

@@ -9,4 +9,7 @@
     <Project Path="src/HuyetMach175.Modules.Notifications/HuyetMach175.Modules.Notifications.csproj" />
     <Project Path="src/HuyetMach175.SharedKernel/HuyetMach175.SharedKernel.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HuyetMach175.UnitTests/HuyetMach175.UnitTests.csproj" />
+  </Folder>
 </Solution>

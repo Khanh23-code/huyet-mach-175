@@ -40,6 +40,7 @@ export default function WalkInRegistration({ onClose }: Props) {
         trigger,
         getValues,
         setError,
+        setValue,
         formState: { errors },
     } = useForm<WalkInForm>({
         resolver: zodResolver(walkInSchema),
@@ -53,8 +54,10 @@ export default function WalkInRegistration({ onClose }: Props) {
     const [queueError, setQueueError] = useState<string | null>(null)
 
     const isNew = lookup !== null && lookup.donorId == null
+    const isBusy = create.isPending || walkIn.isPending
 
     const handleSearch = async () => {
+        if (check.isPending) return
         if (!(await trigger('citizenId'))) return
         try {
             setLookup(await check.mutateAsync(getValues('citizenId')))
@@ -64,6 +67,7 @@ export default function WalkInRegistration({ onClose }: Props) {
     }
 
     const onValid = async (v: WalkInForm) => {
+        if (isBusy) return
         try {
             const donor = await create.mutateAsync({
                 citizenId: v.citizenId,
@@ -87,9 +91,20 @@ export default function WalkInRegistration({ onClose }: Props) {
         }
     }
 
+    const handleRetryQueueCreated = async () => {
+        if (!created || walkIn.isPending) return
+        try {
+            await walkIn.mutateAsync({ donorId: created.donorId, campaignId })
+            setQueueError(null)
+            message.success('Đã thêm người hiến vào hàng chờ tiếp nhận')
+        } catch (err) {
+            setQueueError(parseApiError(err).message)
+        }
+    }
+
     // Người hiến đã có hồ sơ -> đưa thẳng vào hàng chờ
     const handleQueueExisting = async () => {
-        if (!lookup?.donorId) return
+        if (!lookup?.donorId || walkIn.isPending) return
         try {
             await walkIn.mutateAsync({ donorId: lookup.donorId, campaignId })
             message.success('Đã thêm người hiến vào hàng chờ tiếp nhận')
@@ -104,6 +119,8 @@ export default function WalkInRegistration({ onClose }: Props) {
         setQueueError(null)
         onClose()
     }
+
+    const existingEligible = Boolean(lookup && lookup.isEligible && lookup.isAgeQualified)
 
     return (
         <Card
@@ -146,7 +163,13 @@ export default function WalkInRegistration({ onClose }: Props) {
                                             status={errors.citizenId ? 'error' : undefined}
                                             onChange={(e) => {
                                                 field.onChange(e.target.value.replace(/\D/g, ''))
-                                                setLookup(null) // đổi CCCD -> phải tìm lại
+                                                if (lookup !== null) {
+                                                    setLookup(null)
+                                                    setValue('fullName', '')
+                                                    setValue('dateOfBirth', '')
+                                                    setValue('gender', '')
+                                                    setValue('phoneNumber', '')
+                                                }
                                             }}
                                             onKeyDown={(e) => {
                                                 if (e.key === 'Enter') {
@@ -157,7 +180,13 @@ export default function WalkInRegistration({ onClose }: Props) {
                                         />
                                     )}
                                 />
-                                <Button type="primary" size="large" loading={check.isPending} onClick={handleSearch}>
+                                <Button
+                                    type="primary"
+                                    size="large"
+                                    loading={check.isPending}
+                                    disabled={check.isPending}
+                                    onClick={handleSearch}
+                                >
                                     Tìm kiếm
                                 </Button>
                             </div>
@@ -224,7 +253,13 @@ export default function WalkInRegistration({ onClose }: Props) {
                                     </FieldItem>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                    <Button type="primary" size="large" htmlType="submit" loading={create.isPending}>
+                                    <Button
+                                        type="primary"
+                                        size="large"
+                                        htmlType="submit"
+                                        loading={isBusy}
+                                        disabled={isBusy}
+                                    >
                                         Tạo &amp; tiếp tục
                                     </Button>
                                 </div>
@@ -234,18 +269,27 @@ export default function WalkInRegistration({ onClose }: Props) {
                         {lookup && !isNew && (
                             <>
                                 <Alert
-                                    type="success"
+                                    type={existingEligible ? 'success' : 'warning'}
                                     showIcon
                                     style={{ marginBottom: 16 }}
-                                    title="Đã có hồ sơ người hiến"
+                                    title={existingEligible ? 'Đã có hồ sơ người hiến – Đủ điều kiện' : 'Đã có hồ sơ người hiến – Chưa đủ điều kiện'}
                                     description={lookup.message}
                                 />
                                 <Descriptions column={2} size="small" bordered style={{ marginBottom: 16 }}>
                                     <Descriptions.Item label="Họ và tên" span={2}><b>{lookup.fullName}</b></Descriptions.Item>
-                                    <Descriptions.Item label="Ngày sinh">{fmtDate(lookup.dateOfBirth)}</Descriptions.Item>
+                                    <Descriptions.Item label="Ngày sinh">
+                                        {fmtDate(lookup.dateOfBirth)}{lookup.age != null ? ` (${lookup.age} tuổi)` : ''}
+                                    </Descriptions.Item>
                                     <Descriptions.Item label="Giới tính">{lookup.gender}</Descriptions.Item>
                                     <Descriptions.Item label="Số điện thoại">{lookup.phoneNumber}</Descriptions.Item>
                                     <Descriptions.Item label="Số lần hiến">{lookup.totalDonations}</Descriptions.Item>
+                                    <Descriptions.Item label="Hiến gần nhất">
+                                        {lookup.lastDonationDate ? fmtDate(lookup.lastDonationDate) : 'Chưa từng hiến'}
+                                    </Descriptions.Item>
+                                    <Descriptions.Item label="Đủ điều kiện tiếp theo">
+                                        {lookup.nextEligibleDate ? fmtDate(lookup.nextEligibleDate) : 'Hiện tại'}
+                                        {lookup.daysRemaining > 0 && ` (còn ${lookup.daysRemaining} ngày)`}
+                                    </Descriptions.Item>
                                 </Descriptions>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                                     <Button type="primary" size="large" onClick={() => setStep(1)}>
@@ -261,19 +305,19 @@ export default function WalkInRegistration({ onClose }: Props) {
                     <>
                         {lookup && (
                             <Alert
-                                type={lookup.isEligible && lookup.isAgeQualified ? 'success' : 'warning'}
+                                type={existingEligible ? 'success' : 'warning'}
                                 showIcon
-                                title={lookup.isEligible && lookup.isAgeQualified ? 'Đủ điều kiện hiến máu' : 'Chưa đủ điều kiện hiến máu'}
+                                title={existingEligible ? 'Đủ điều kiện hiến máu' : 'Chưa đủ điều kiện hiến máu'}
                                 description={lookup.message}
                                 style={{ marginBottom: 16 }}
                             />
                         )}
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <Button onClick={() => setStep(0)}>Quay lại</Button>
+                            <Button onClick={() => setStep(0)} disabled={walkIn.isPending}>Quay lại</Button>
                             <Button
                                 type="primary"
                                 loading={walkIn.isPending}
-                                disabled={!lookup || !lookup.isEligible || !lookup.isAgeQualified}
+                                disabled={!existingEligible || walkIn.isPending}
                                 onClick={handleQueueExisting}
                             >
                                 Tiếp nhận vào hàng chờ
@@ -290,7 +334,22 @@ export default function WalkInRegistration({ onClose }: Props) {
                 mask={{ closable: false }}
                 width={520}
                 destroyOnHidden
-                footer={<Button type="primary" onClick={finish}>Hoàn tất</Button>}
+                footer={
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                        {queueError && (
+                            <Button
+                                type="default"
+                                loading={walkIn.isPending}
+                                onClick={handleRetryQueueCreated}
+                            >
+                                Thử lại xếp hàng chờ
+                            </Button>
+                        )}
+                        <Button type="primary" disabled={walkIn.isPending} onClick={finish}>
+                            Hoàn tất
+                        </Button>
+                    </div>
+                }
             >
                 {created && (
                     <>

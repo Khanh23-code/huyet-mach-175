@@ -11,5 +11,6 @@ public class UserInfoDto
     public Guid DepartmentId { get; set; }
     public string DepartmentName { get; set; } = string.Empty;
     public List<string> Roles { get; set; } = new List<string>();
+    public Dictionary<string, string> RoleNames { get; set; } = new Dictionary<string, string>();
     public List<string> Permissions { get; set; } = new List<string>();
 }

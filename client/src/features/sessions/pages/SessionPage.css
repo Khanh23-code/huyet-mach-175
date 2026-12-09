@@ -339,12 +339,25 @@
     color: var(--c-text-muted);
 }
 
-.ss-label-group {
-    padding: var(--space-1) 10px;
-    font-size: var(--text-base);
-    letter-spacing: 0;
-    color: var(--c-blood);
-    background: var(--c-blood-soft);
+.ss-label-quarantine-badge {
+    padding: 2px 8px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    color: var(--c-danger);
+    background: var(--c-danger-soft);
+    border: 1px solid var(--c-danger);
+    border-radius: var(--radius-sm);
+}
+
+.ss-label-warning {
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.03em;
+    color: var(--c-danger);
+    background: var(--c-danger-soft);
+    border: 1px solid var(--c-danger);
     border-radius: var(--radius-sm);
 }
 
@@ -448,18 +461,21 @@
         color: #000000 !important;
     }
 
-    .ss-print-root .ss-label-group {
+    .ss-print-root .ss-label-quarantine-badge,
+    .ss-print-root .ss-label-warning {
         color: #000000 !important;
         background: #ffffff !important;
         border: 1px solid #000000 !important;
+        padding: 1px 4px;
+        font-size: 6pt;
     }
 
     .ss-print-root .ss-barcode {
-        height: 14mm;
+        height: 11mm;
         background: #ffffff !important;
     }
 
     .ss-print-root .ss-label-rows {
-        font-size: 7pt;
+        font-size: 6.5pt;
     }
 }

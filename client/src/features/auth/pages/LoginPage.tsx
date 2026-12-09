@@ -11,7 +11,7 @@ import './LoginPage.css'
 
 export default function LoginPage() {
     const navigate = useNavigate()
-    const { accessToken, setTokens, setUser } = useAuthStore()
+    const { accessToken, setTokens, setUser, markPermissionsSynced } = useAuthStore()
 
     const {
         control,
@@ -26,8 +26,13 @@ export default function LoginPage() {
         mutationFn: authApi.login,
         onSuccess: async (res) => {
             setTokens(res.accessToken, res.refreshToken)
-            const user = res.user ?? (await authApi.me())
-            setUser(user)
+            const rawUser = res.userInfo ?? res.user ?? (await authApi.me())
+            setUser({
+                ...rawUser,
+                id: rawUser.userId ?? rawUser.id,
+                permissions: rawUser.permissions ?? [],
+            })
+            markPermissionsSynced()
             navigate('/', { replace: true })
         },
         onError: (err: any) => {

@@ -3,7 +3,7 @@ import { Empty, Skeleton } from 'antd'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import { PageContainer, PageHeader, SectionCard } from '@/shared/components'
-import { todayIso } from '@/shared/utils/date'
+import { useTodayIso } from '@/shared/utils/date'
 import { CampaignGate, useWorkCampaign, WorkCampaignBanner } from '@/features/work-campaign'
 import { useScreeningQueue, useSurveyDetail } from '../hooks'
 import ScreeningQueue, { type QueueFilter } from '../components/ScreeningQueue'
@@ -11,29 +11,50 @@ import ScreeningWorkspace from '../components/ScreeningWorkspace'
 import './ScreeningPage.css'
 
 const REFRESH_MS = 15_000
+const PAGE_SIZE = 20
 
 export default function ScreeningPage() {
     const { can } = usePermission()
     const wc = useWorkCampaign()
-    const today = useMemo(todayIso, [])
+    const today = useTodayIso()
 
     const [filter, setFilter] = useState<QueueFilter>('PENDING')
+    const [page, setPage] = useState(1)
     const [keyword, setKeyword] = useState('')
     const [search, setSearch] = useState('')
     const [selectedId, setSelectedId] = useState<string | null>(null)
 
+    const [prevCampaignId, setPrevCampaignId] = useState(wc.campaignId)
+    if (wc.campaignId !== prevCampaignId) {
+        setPrevCampaignId(wc.campaignId)
+        setSelectedId(null)
+        setPage(1)
+    }
+
     useEffect(() => {
-        const t = setTimeout(() => setSearch(keyword.trim()), 400)
+        const t = setTimeout(() => {
+            setSearch(keyword.trim())
+            setPage(1)
+        }, 400)
         return () => clearTimeout(t)
     }, [keyword])
 
     const { data, isLoading } = useScreeningQueue(
-        { date: today, campaignId: wc.campaignId, search: search || undefined, page: 1, pageSize: 100 },
+        {
+            date: today,
+            campaignId: wc.campaignId,
+            screeningStatus: filter === 'PENDING' ? 'PENDING' : undefined,
+            search: search || undefined,
+            page,
+            pageSize: PAGE_SIZE,
+        },
         { enabled: !wc.blocked, refetchInterval: REFRESH_MS },
     )
 
     const items = useMemo(() => data?.items ?? [], [data])
-    const pendingCount = items.filter((i) => i.screeningStatus === 'PENDING').length
+    const pendingCount = filter === 'PENDING'
+        ? (data?.totalCount ?? items.length)
+        : items.filter((i) => i.screeningStatus === 'PENDING').length
     const visible = items.filter((i) =>
         filter === 'ALL' ? true : filter === 'PENDING' ? i.screeningStatus === 'PENDING' : i.screeningStatus !== 'PENDING',
     )
@@ -44,11 +65,6 @@ export default function ScreeningPage() {
         const first = items.find((i) => i.screeningStatus === 'PENDING') ?? items[0]
         if (first) setSelectedId(first.appointmentId)
     }, [items, selectedId])
-
-    // Đổi đợt hiến máu -> bỏ chọn
-    useEffect(() => {
-        setSelectedId(null)
-    }, [wc.campaignId])
 
     const canViewSurvey = can(PERMISSIONS.SURVEY_VIEW)
     const { data: detail, isLoading: detailLoading, isError: detailError } = useSurveyDetail(selectedId, canViewSurvey)
@@ -86,10 +102,17 @@ export default function ScreeningPage() {
                     items={visible}
                     loading={isLoading}
                     pendingCount={pendingCount}
+                    totalCount={filter === 'DONE' ? visible.length : (data?.totalCount ?? visible.length)}
+                    page={page}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setPage}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                     filter={filter}
-                    onFilterChange={setFilter}
+                    onFilterChange={(f) => {
+                        setFilter(f)
+                        setPage(1)
+                    }}
                     keyword={keyword}
                     onKeywordChange={setKeyword}
                 />

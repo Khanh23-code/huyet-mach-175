@@ -1,10 +1,21 @@
 import { Skeleton } from 'antd'
 import { SectionCard, StatusPill } from '@/shared/components'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
+import { usePermission } from '@/features/auth/usePermission'
+import { PERMISSIONS } from '@/config/permissions'
 import { getInitials } from '@/shared/utils/string'
 import { useRoles } from '@/features/users/hooks'
 import type { UserProfile } from '@/types/auth'
 import { formatDate } from '../utils/device'
+
+const FALLBACK_ROLE_NAMES: Record<string, string> = {
+    SYS: 'Quản trị hệ thống',
+    MGT: 'Ban Giám đốc / Quản lý',
+    CLIN: 'Bác sĩ / Nhân viên Lâm sàng',
+    BBNK: 'Nhân viên Ngân hàng máu',
+    DON: 'Nhân viên Tiếp nhận & Lấy máu',
+    NURSE: 'Điều dưỡng & Y tá',
+}
 
 interface Props {
     profile?: UserProfile
@@ -13,7 +24,8 @@ interface Props {
 
 export default function ProfileCard({ profile, loading }: Props) {
     const { displayName } = useCurrentUser()
-    const rolesQuery = useRoles()
+    const { can } = usePermission()
+    const rolesQuery = useRoles(can(PERMISSIONS.ROLES_VIEW))
 
     if (loading || !profile) {
         return (
@@ -28,10 +40,13 @@ export default function ProfileCard({ profile, loading }: Props) {
     const name = profile.fullName?.trim() || profile.username
     const isActive = profile.isActive !== false
 
-    // Mọi vai trò của tài khoản (mã lấy từ /me, tên lấy từ danh sách vai trò; chưa có tên thì hiện mã)
+    // Mọi vai trò của tài khoản (ưu tiên tên từ /roles nếu có quyền ROLES_VIEW, ngược lại lấy từ /me hoặc fallback)
     const roles = (profile.roles ?? []).map((code) => ({
         code,
-        name: rolesQuery.data?.find((r) => r.code === code)?.name,
+        name:
+            rolesQuery.data?.find((r) => r.code === code)?.name ??
+            profile.roleNames?.[code] ??
+            FALLBACK_ROLE_NAMES[code],
     }))
     const roleSummary = roles.map((r) => r.name ?? r.code).join(', ')
 

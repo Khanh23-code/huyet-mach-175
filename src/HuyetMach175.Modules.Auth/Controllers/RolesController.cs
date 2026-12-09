@@ -23,16 +23,16 @@ namespace HuyetMach175.Modules.Auth.Controllers
         }
 
         [HttpGet]
-        [Authorize]
+        [HasPermission("ROLES_VIEW")]
         [EndpointSummary("Lấy danh sách tất cả vai trò")]
         [EndpointDescription(
             "Trả về danh sách tất cả các vai trò (roles) trong hệ thống, bao gồm mã vai trò, tên hiển thị, mô tả, trạng thái hoạt động và số lượng người dùng đang được gán vào mỗi vai trò.\n\n" +
             "Thường dùng để hiển thị trên màn hình quản lý vai trò hoặc đổ dữ liệu vào các ô chọn (select / dropdown) khi phân quyền người dùng.\n\n" +
-            "**Yêu cầu quyền truy cập:** Bearer Token hợp lệ (mọi người dùng đã đăng nhập).\n\n" +
+            "**Yêu cầu quyền truy cập:** Bearer Token của người dùng có quyền **ROLES_VIEW**.\n\n" +
             "**HTTP Response:**" +
             "\n- 200 OK: Trả về danh sách tất cả vai trò trong hệ thống." +
             "\n- 401 Unauthorized: Người dùng chưa xác thực hoặc token không hợp lệ." +
-            "\n- 403 Forbidden: Không có quyền truy cập.")]
+            "\n- 403 Forbidden: Người dùng không có quyền ROLES_VIEW.")]
         [ProducesResponseType(typeof(List<RoleDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]

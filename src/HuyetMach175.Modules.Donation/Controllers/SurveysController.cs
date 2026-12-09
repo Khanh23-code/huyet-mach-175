@@ -61,7 +61,7 @@ public class SurveysController : ControllerBase
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **SURVEY_VIEW** (các vai trò như CLIN, DON, MGT).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Trả về chi tiết hồ sơ sàng lọc của lịch hẹn.\n" +
-        "- 400 BadRequest: ID lịch hẹn không hợp lệ (<= 0).\n" +
+        "- 400 BadRequest: ID lịch hẹn không hợp lệ (không đúng định dạng UUID hoặc rỗng).\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
         "- 403 Forbidden: Không có quyền truy cập SURVEY_VIEW.\n" +
         "- 404 NotFound: Không tìm thấy lịch hẹn với ID chỉ định.")]
@@ -91,7 +91,7 @@ public class SurveysController : ControllerBase
         "**Mẫu Request Body:**\n" +
         "```json\n" +
         "{\n" +
-        "  \"appointmentId\": 101,\n" +
+        "  \"appointmentId\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\n" +
         "  \"surveyAnswers\": {\n" +
         "    \"q1_previous_donation\": true,\n" +
         "    \"q2_chronic_diseases\": false,\n" +

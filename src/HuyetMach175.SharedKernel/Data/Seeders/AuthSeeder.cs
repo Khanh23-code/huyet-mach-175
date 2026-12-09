@@ -200,6 +200,29 @@ public static class AuthSeeder
             }
         }
 
+        var deprecatedClinPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SCREENING_VIEW", "SCREENING_EDIT",
+            "SURVEY_VIEW", "SURVEY_EDIT",
+            "DONORS_VIEW", "DONORS_EDIT",
+            "APPOINTMENTS_VIEW", "SESSION_VIEW"
+        };
+
+        var clinRole = await context.Roles.FirstOrDefaultAsync(r => r.RoleCode == "CLIN");
+        if (clinRole != null)
+        {
+            var clinDonationPerms = await context.RolePermissions
+                .Include(rp => rp.Permission)
+                .Where(rp => rp.RoleId == clinRole.RoleId && rp.Permission != null && deprecatedClinPermissions.Contains(rp.Permission.PermissionCode))
+                .ToListAsync();
+
+            if (clinDonationPerms.Count > 0)
+            {
+                context.RolePermissions.RemoveRange(clinDonationPerms);
+                await context.SaveChangesAsync();
+            }
+        }
+
         var defaultRolePermissions = new Dictionary<string, string[]>
         {
             ["SYS"] = new[]
@@ -215,10 +238,6 @@ public static class AuthSeeder
             },
             ["CLIN"] = new[]
             {
-                "SCREENING_VIEW", "SCREENING_EDIT",
-                "SURVEY_VIEW", "SURVEY_EDIT",
-                "DONORS_VIEW", "DONORS_EDIT",
-                "APPOINTMENTS_VIEW", "SESSION_VIEW",
                 "BLOOD_REQUEST_VIEW", "BLOOD_REQUEST_EDIT", "BLOOD_REQUEST_CANCEL",
                 "BLOOD_RETURN_VIEW", "BLOOD_RETURN_EDIT"
             },

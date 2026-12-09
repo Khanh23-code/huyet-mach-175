@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, Input, Table, Tabs } from 'antd'
-import { QrcodeOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { App, Avatar, Button, Input, Popconfirm, Space, Table, Tabs } from 'antd'
+import { CheckOutlined, QrcodeOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import DonorDetailModal from '@/features/donors/components/DonorDetailModal'
 import WalkInRegistration from '@/features/donors/components/WalkInRegistration'
+import { parseApiError } from '@/services/apiError'
 import { PageContainer, PageHeader, SectionCard, StatusPill } from '@/shared/components'
 import { initials } from '@/shared/utils/string'
 import { fmtDate, fmtTime } from '@/shared/formatters/date'
-import { useAppointments } from '../hooks'
+import { useAppointments, useCheckIn } from '../hooks'
 import { normalizeStatus, STATUS_LABEL, STATUS_TONE, waitingMinutes } from '../format'
-import { todayIso } from '@/shared/utils/date'
+import { useTodayIso } from '@/shared/utils/date'
 import { CampaignGate, WorkCampaignBanner, useWorkCampaign } from '@/features/work-campaign'
 import ScanCheckInModal from '../components/ScanCheckInModal'
 import type { AppointmentListItem, AppointmentStatus } from '../types'
@@ -20,14 +21,20 @@ type Row = Omit<AppointmentListItem, 'status'> & { status: AppointmentStatus }
 type TabKey = 'ALL' | 'BOOKED' | 'CHECKED_IN' | 'CLOSED'
 
 const REFRESH_MS = 15_000
+const DEFAULT_PAGE_SIZE = 20
 
 export default function ReceptionQueuePage() {
-    const today = useMemo(todayIso, [])
+    const { message } = App.useApp()
+    const today = useTodayIso()
     const [tab, setTab] = useState<TabKey>('ALL')
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [keyword, setKeyword] = useState('')
     const [walkInOpen, setWalkInOpen] = useState(false)
     const [scanOpen, setScanOpen] = useState(false)
     const [detailDonorId, setDetailDonorId] = useState<string | null>(null)
+    const [checkingInId, setCheckingInId] = useState<string | null>(null)
+    const checkInMutation = useCheckIn()
 
     // Người có quyền thao tác (APPOINTMENTS_EDIT) bắt buộc làm việc trong 1 đợt hiến máu.
     // Người chỉ có quyền xem (MGT, CLIN) vẫn xem toàn bộ như trước.
@@ -39,20 +46,31 @@ export default function ReceptionQueuePage() {
         clear: clearCampaign,
     } = useWorkCampaign()
 
+    const [prevCampaignId, setPrevCampaignId] = useState(campaignId)
+    if (campaignId !== prevCampaignId) {
+        setPrevCampaignId(campaignId)
+        setPage(1)
+    }
+
     // Tìm kiếm phía server (họ tên / CCCD / SĐT), debounce 400ms
     const [search, setSearch] = useState('')
     useEffect(() => {
-        const t = setTimeout(() => setSearch(keyword.trim()), 400)
+        const t = setTimeout(() => {
+            setSearch(keyword.trim())
+            setPage(1)
+        }, 400)
         return () => clearTimeout(t)
     }, [keyword])
 
+    const serverStatus = tab === 'BOOKED' || tab === 'CHECKED_IN' ? tab : undefined
     const { data, isLoading } = useAppointments(
         {
             date: today,
             campaignId,
+            status: serverStatus,
             search: search || undefined,
-            page: 1,
-            pageSize: 100,
+            page: tab === 'CLOSED' ? 1 : page,
+            pageSize: tab === 'CLOSED' ? 100 : pageSize,
         },
         { enabled: !blocked, refetchInterval: REFRESH_MS },
     )
@@ -62,20 +80,34 @@ export default function ReceptionQueuePage() {
         [data],
     )
 
-    const count = (keys: AppointmentStatus[]) => rows.filter((r) => keys.includes(r.status)).length
-    const tabItems = [
-        { key: 'ALL', label: 'Tất cả', n: rows.length },
-        { key: 'BOOKED', label: 'Đã đặt lịch', n: count(['BOOKED']) },
-        { key: 'CHECKED_IN', label: 'Đã check-in', n: count(['CHECKED_IN']) },
-        { key: 'CLOSED', label: 'Hủy / Vắng', n: count(['CANCELLED', 'NO_SHOW']) },
-    ]
+    const visible = useMemo(() => {
+        if (tab === 'CLOSED') {
+            return rows.filter((r) => r.status === 'CANCELLED' || r.status === 'NO_SHOW')
+        }
+        return rows
+    }, [rows, tab])
 
-    const visible = rows.filter((r) => {
-        if (tab === 'BOOKED' && r.status !== 'BOOKED') return false
-        if (tab === 'CHECKED_IN' && r.status !== 'CHECKED_IN') return false
-        if (tab === 'CLOSED' && r.status !== 'CANCELLED' && r.status !== 'NO_SHOW') return false
-        return true
-    })
+    const serverTotal = data?.totalCount ?? rows.length
+    const allLoadedOnPage = tab === 'ALL' && serverTotal <= rows.length
+    const count = (keys: AppointmentStatus[]) => rows.filter((r) => keys.includes(r.status)).length
+    const tabItems: { key: TabKey; label: string; n?: number }[] = [
+        { key: 'ALL', label: 'Tất cả', n: tab === 'ALL' ? serverTotal : undefined },
+        {
+            key: 'BOOKED',
+            label: 'Đã đặt lịch',
+            n: tab === 'BOOKED' ? serverTotal : allLoadedOnPage ? count(['BOOKED']) : undefined,
+        },
+        {
+            key: 'CHECKED_IN',
+            label: 'Đã check-in',
+            n: tab === 'CHECKED_IN' ? serverTotal : allLoadedOnPage ? count(['CHECKED_IN']) : undefined,
+        },
+        {
+            key: 'CLOSED',
+            label: 'Hủy / Vắng',
+            n: tab === 'CLOSED' ? visible.length : allLoadedOnPage ? count(['CANCELLED', 'NO_SHOW']) : undefined,
+        },
+    ]
 
     const waits = rows
         .filter((r) => r.status === 'CHECKED_IN')
@@ -83,12 +115,24 @@ export default function ReceptionQueuePage() {
         .filter((m): m is number => m !== null)
     const avgWait = waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null
 
+    const handleManualCheckIn = async (row: Row) => {
+        setCheckingInId(row.appointmentId)
+        try {
+            const res = await checkInMutation.mutateAsync({
+                qrCodeToken: row.qrCodeToken,
+                campaignId,
+            })
+            message.success(`${res.donorName}: check-in thủ công thành công`)
+        } catch (e) {
+            message.error(parseApiError(e).message)
+        } finally {
+            setCheckingInId(null)
+        }
+    }
+
     const header = (
         <PageHeader
-            breadcrumb={[
-                { title: 'Tiếp nhận & Sàng lọc' },
-                { title: 'Hàng chờ tiếp nhận' },
-            ]}
+            breadcrumb={[{ title: 'Tiếp nhận & Sàng lọc' }, { title: 'Hàng chờ tiếp nhận' }]}
             title="Hàng chờ tiếp nhận"
             subtitle="Theo dõi và tiếp nhận người hiến máu theo lịch hẹn hôm nay."
             extra={
@@ -158,13 +202,16 @@ export default function ReceptionQueuePage() {
                     <Tabs
                         className="rq-tabs"
                         activeKey={tab}
-                        onChange={(k) => setTab(k as TabKey)}
+                        onChange={(k) => {
+                            setTab(k as TabKey)
+                            setPage(1)
+                        }}
                         items={tabItems.map((t) => ({
                             key: t.key,
                             label: (
                                 <span className="rq-tab-label">
                                     {t.label}
-                                    <span className="rq-tab-count">{t.n}</span>
+                                    {t.n !== undefined && <span className="rq-tab-count">{t.n}</span>}
                                 </span>
                             ),
                         }))}
@@ -183,14 +230,27 @@ export default function ReceptionQueuePage() {
                     rowKey="appointmentId"
                     loading={isLoading}
                     dataSource={visible}
-                    pagination={false}
-                    scroll={{ x: 800 }}
+                    pagination={{
+                        current: page,
+                        pageSize,
+                        total: tab === 'CLOSED' ? visible.length : serverTotal,
+                        showSizeChanger: true,
+                        pageSizeOptions: ['10', '20', '50', '100'],
+                        showTotal: (total) => `Tổng ${total} lịch hẹn`,
+                        onChange: (p, ps) => {
+                            setPage(p)
+                            setPageSize(ps)
+                        },
+                    }}
+                    scroll={{ x: 960 }}
                     locale={{ emptyText: 'Chưa có người hiến nào trong hàng chờ' }}
                     columns={[
                         {
                             title: 'STT',
                             width: 70,
-                            render: (_, __, i) => <span className="tabular-nums">{String(i + 1).padStart(2, '0')}</span>,
+                            render: (_, __, i) => (
+                                <span className="tabular-nums">{String((page - 1) * pageSize + i + 1).padStart(2, '0')}</span>
+                            ),
                         },
                         {
                             title: 'Họ và tên',
@@ -205,6 +265,14 @@ export default function ReceptionQueuePage() {
                             ),
                         },
                         { title: 'Giờ hẹn', render: (_, r) => <b>{r.isWalkIn ? 'Vãng lai' : r.timeSlot || '—'}</b> },
+                        {
+                            title: 'Khai báo y tế',
+                            render: (_, r) => (
+                                <StatusPill tone={r.hasPreScreeningSurvey ? 'success' : 'warning'} dot={false}>
+                                    {r.hasPreScreeningSurvey ? 'Đã khai báo' : 'Chưa khai báo'}
+                                </StatusPill>
+                            ),
+                        },
                         { title: 'Giờ check-in', render: (_, r) => <span className="tabular-nums">{fmtTime(r.checkedInAt)}</span> },
                         {
                             title: 'Thời gian chờ',
@@ -218,17 +286,38 @@ export default function ReceptionQueuePage() {
                             render: (_, r) => <StatusPill tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</StatusPill>,
                         },
                         {
-                            title: '',
-                            width: 60,
+                            title: 'Thao tác',
+                            width: 150,
                             render: (_, r) => (
-                                <Can do={PERMISSIONS.DONORS_VIEW}>
-                                    <Button
-                                        type="text"
-                                        icon={<RightOutlined />}
-                                        aria-label={`Xem chi tiết ${r.donorName}`}
-                                        onClick={() => setDetailDonorId(r.donorId)}
-                                    />
-                                </Can>
+                                <Space size="small">
+                                    {r.status === 'BOOKED' && (
+                                        <Can do={PERMISSIONS.APPOINTMENTS_EDIT}>
+                                            <Popconfirm
+                                                title={`Xác nhận check-in thủ công cho ${r.donorName}?`}
+                                                okText="Check-in"
+                                                cancelText="Hủy"
+                                                onConfirm={() => handleManualCheckIn(r)}
+                                            >
+                                                <Button
+                                                    type="primary"
+                                                    size="small"
+                                                    icon={<CheckOutlined />}
+                                                    loading={checkingInId === r.appointmentId}
+                                                >
+                                                    Check-in
+                                                </Button>
+                                            </Popconfirm>
+                                        </Can>
+                                    )}
+                                    <Can do={PERMISSIONS.DONORS_VIEW}>
+                                        <Button
+                                            type="text"
+                                            icon={<RightOutlined />}
+                                            aria-label={`Xem chi tiết ${r.donorName}`}
+                                            onClick={() => setDetailDonorId(r.donorId)}
+                                        />
+                                    </Can>
+                                </Space>
                             ),
                         },
                     ]}

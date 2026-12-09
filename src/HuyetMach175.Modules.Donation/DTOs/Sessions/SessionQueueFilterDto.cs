@@ -8,6 +8,9 @@ public class SessionQueueFilterDto
     [FromQuery(Name = "date")]
     public DateOnly? Date { get; set; }
 
+    [FromQuery(Name = "campaignId")]
+    public Guid? CampaignId { get; set; }
+
     [FromQuery(Name = "status")]
     public string? Status { get; set; }
 

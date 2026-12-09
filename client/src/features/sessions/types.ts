@@ -19,6 +19,7 @@ export interface SessionQueueItem {
 
 export interface SessionQueueQuery {
     date?: string
+    campaignId?: string
     status?: SessionStatus
     search?: string
     pageNumber?: number

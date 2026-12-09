@@ -68,7 +68,7 @@ public class DonorImportService : IDonorImportService
         ws1.Cell(3, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
         ws1.Row(3).Height = 20;
 
-        string[] headers =
+        string[] baseHeaders =
         [
             "STT",
             "Họ và tên (*)",
@@ -80,17 +80,9 @@ public class DonorImportService : IDonorImportService
             "Nhóm máu ABO",
             "Yếu tố Rh",
             "Khung giờ đăng ký (*)",
-            "Ngày hẹn (*)",
-            "1. Đã từng hiến máu?",
-            "2. Bệnh mãn tính?",
-            "3. Xăm/xỏ/phẫu thuật 12 tháng qua?",
-            "4. Sụt cân/sốt kéo dài 6 tháng qua?",
-            "5. Cảm cúm/kháng sinh 14 ngày qua?",
-            "6. Vaccine/thuốc 7 ngày qua?",
-            "7. Nguy cơ lây nhiễm HIV/Viêm gan?",
-            "8. Triệu chứng bất thường?",
-            "9. Nữ: Mang thai/kinh nguyệt?"
+            "Ngày hẹn (*)"
         ];
+        string[] headers = [.. baseHeaders, .. SurveyQuestionCatalog.Questions.Select(q => q.ExcelHeader)];
 
         for (int col = 1; col <= headers.Length; col++)
         {
@@ -103,7 +95,7 @@ public class DonorImportService : IDonorImportService
             cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
             cell.Style.Alignment.WrapText = true;
         }
-        ws1.Row(4).Height = 40;
+        ws1.Row(4).Height = 56;
 
         var orderedSlots = campaign.Slots.OrderBy(s => s.StartTime).ToList();
         var slotStrings = orderedSlots
@@ -248,13 +240,11 @@ public class DonorImportService : IDonorImportService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy đợt hiến máu với mã #{campaignId}.");
         }
 
-        if (campaign.Status == CampaignStatus.COMPLETED ||
-            campaign.Status == CampaignStatus.CANCELLED ||
-            campaign.Status == CampaignStatus.REJECTED)
+        if (campaign.Status != CampaignStatus.APPROVED && campaign.Status != CampaignStatus.IN_PROGRESS)
         {
             throw new HttpException(
                 StatusCodes.Status400BadRequest,
-                $"Đợt hiến máu đang ở trạng thái '{campaign.Status}', không thể nhập thêm danh sách người hiến.");
+                $"Đợt hiến máu đang ở trạng thái '{campaign.Status}'. Chỉ cho phép nhập danh sách khi đợt hiến ở trạng thái Đã phê duyệt (APPROVED) hoặc Đang diễn ra (IN_PROGRESS).");
         }
 
         var slotLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
@@ -277,6 +267,7 @@ public class DonorImportService : IDonorImportService
 
         var existingCitizenIdsInCampaign = new HashSet<string>(existingAppointments, StringComparer.OrdinalIgnoreCase);
         var processedInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var processedPhonesInFile = new HashSet<string>(StringComparer.Ordinal);
 
         var result = new DonorImportResultDto
         {
@@ -400,7 +391,7 @@ public class DonorImportService : IDonorImportService
 
             var phoneRaw = row.Cell(6).GetString()?.Trim();
             var phone = CleanPhone(phoneRaw);
-            if (string.IsNullOrWhiteSpace(phone) || !Regex.IsMatch(phone, @"^[0-9]{10,11}$"))
+            if (string.IsNullOrWhiteSpace(phone) || !Regex.IsMatch(phone, @"^0\d{9}$"))
             {
                 result.ErrorsCount++;
                 result.Errors.Add(new DonorImportRowErrorDto
@@ -409,7 +400,39 @@ public class DonorImportService : IDonorImportService
                     Stt = stt,
                     CitizenId = citizenId,
                     FullName = fullName,
-                    ErrorMessage = "Số điện thoại không hợp lệ. Vui lòng nhập số điện thoại gồm 10-11 chữ số."
+                    ErrorMessage = "Số điện thoại không hợp lệ (phải gồm 10 chữ số, bắt đầu bằng 0)."
+                });
+                rowNumber++;
+                continue;
+            }
+
+            if (processedPhonesInFile.Contains(phone))
+            {
+                result.ErrorsCount++;
+                result.Errors.Add(new DonorImportRowErrorDto
+                {
+                    RowNumber = rowNumber,
+                    Stt = stt,
+                    CitizenId = citizenId,
+                    FullName = fullName,
+                    ErrorMessage = $"Số điện thoại '{phone}' bị trùng lặp với người hiến khác trong file Excel."
+                });
+                rowNumber++;
+                continue;
+            }
+
+            var phoneUsedByOther = trackedDonors.Any(d => d.PhoneNumber == phone && d.CitizenId != citizenId) ||
+                                   await _context.Donors.AsNoTracking().AnyAsync(d => d.PhoneNumber == phone && d.CitizenId != citizenId);
+            if (phoneUsedByOther)
+            {
+                result.ErrorsCount++;
+                result.Errors.Add(new DonorImportRowErrorDto
+                {
+                    RowNumber = rowNumber,
+                    Stt = stt,
+                    CitizenId = citizenId,
+                    FullName = fullName,
+                    ErrorMessage = $"Số điện thoại '{phone}' đã được sử dụng bởi người hiến khác trong hệ thống."
                 });
                 rowNumber++;
                 continue;
@@ -449,6 +472,23 @@ public class DonorImportService : IDonorImportService
 
             var donor = trackedDonors.FirstOrDefault(d => d.CitizenId == citizenId) ??
                         await _context.Donors.FirstOrDefaultAsync(d => d.CitizenId == citizenId);
+
+            var eligibilityTarget = donor ?? new Donor { DateOfBirth = dateOfBirth };
+            var eligibilityError = DonorEligibilityValidator.GetEligibilityError(eligibilityTarget, apptDate);
+            if (eligibilityError != null)
+            {
+                result.ErrorsCount++;
+                result.Errors.Add(new DonorImportRowErrorDto
+                {
+                    RowNumber = rowNumber,
+                    Stt = stt,
+                    CitizenId = citizenId,
+                    FullName = fullName,
+                    ErrorMessage = eligibilityError
+                });
+                rowNumber++;
+                continue;
+            }
 
             if (donor == null)
             {
@@ -522,6 +562,7 @@ public class DonorImportService : IDonorImportService
 
             result.SuccessCount++;
             existingCitizenIdsInCampaign.Add(citizenId);
+            processedPhonesInFile.Add(phone);
             rowNumber++;
         }
 
@@ -602,18 +643,7 @@ public class DonorImportService : IDonorImportService
         bool hasAnyAnswer = false;
         var answers = new Dictionary<string, bool>();
 
-        string[] keys =
-        [
-            "q1_previous_donation",
-            "q2_chronic_diseases",
-            "q3_last_12_months",
-            "q4_last_6_months",
-            "q5_last_14_days",
-            "q6_last_7_days",
-            "q7_infectious_risk",
-            "q8_unexplained_symptoms",
-            "q9_female_specific"
-        ];
+        var keys = SurveyQuestionCatalog.Keys;
 
         for (int i = 0; i < keys.Length; i++)
         {

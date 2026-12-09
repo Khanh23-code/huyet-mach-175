@@ -79,7 +79,7 @@ public class DonorsController : ControllerBase
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **DONORS_VIEW** (các vai trò như DON, CLIN, MGT, BBNK).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Trả về chi tiết hồ sơ người hiến máu kèm lịch sử hiến.\n" +
-        "- 400 BadRequest: ID người hiến máu không hợp lệ (id <= 0).\n" +
+        "- 400 BadRequest: ID người hiến máu không hợp lệ (không đúng định dạng UUID hoặc rỗng).\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
         "- 403 Forbidden: Không có quyền truy cập DONORS_VIEW.\n" +
         "- 404 NotFound: Không tìm thấy người hiến máu với ID chỉ định.")]
@@ -134,7 +134,7 @@ public class DonorsController : ControllerBase
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **DONORS_EDIT** (các vai trò như DON, CLIN).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Cập nhật thành công, trả về chi tiết hồ sơ sau khi cập nhật.\n" +
-        "- 400 BadRequest: Dữ liệu không hợp lệ hoặc ID người hiến không hợp lệ (id <= 0).\n" +
+        "- 400 BadRequest: Dữ liệu không hợp lệ hoặc ID người hiến không hợp lệ (không đúng định dạng UUID hoặc rỗng).\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
         "- 403 Forbidden: Không có quyền truy cập DONORS_EDIT.\n" +
         "- 404 NotFound: Không tìm thấy người hiến máu với ID chỉ định.\n" +

@@ -11,14 +11,19 @@ interface Props {
 }
 
 interface ScanResult {
-    key: number
+    key: string
     ok: boolean
     text: string
 }
 
+const nextKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 /**
  * Máy quét USB (keyboard-wedge) gõ mã rồi gửi Enter vào ô đang focus.
- * Quét liên tục: sau mỗi lần quét ô nhập được xóa và focus lại.
+ * Quét liên tục: sau mỗi lần quét thành công ô nhập được xóa và focus lại.
  */
 export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
     const inputRef = useRef<InputRef>(null)
@@ -27,15 +32,15 @@ export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
     const checkIn = useCheckIn()
 
     const push = (ok: boolean, text: string) =>
-        setResults((prev) => [{ key: Date.now(), ok, text }, ...prev].slice(0, 5))
+        setResults((prev) => [{ key: nextKey(), ok, text }, ...prev].slice(0, 5))
 
     const submit = async () => {
         const qrCodeToken = token.trim()
         if (!qrCodeToken || checkIn.isPending) return
-        setToken('')
 
         try {
             const r = await checkIn.mutateAsync({ qrCodeToken, campaignId })
+            setToken('')
             push(true, `${r.donorName}: check-in thành công${r.timeSlot ? ` (khung ${r.timeSlot})` : ''}`)
         } catch (e) {
             push(false, parseApiError(e).message)
@@ -61,16 +66,27 @@ export default function ScanCheckInModal({ open, campaignId, onClose }: Props) {
                 Đưa mã trên phiếu hẹn hoặc ứng dụng của người hiến vào máy quét. Có thể nhập mã bằng tay rồi nhấn Enter.
             </p>
 
-            <Input
-                ref={inputRef}
-                size="large"
-                prefix={<QrcodeOutlined />}
-                placeholder="Chờ quét mã..."
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                onPressEnter={submit}
-                autoComplete="off"
-            />
+            <div style={{ display: 'flex', gap: 8 }}>
+                <Input
+                    ref={inputRef}
+                    size="large"
+                    prefix={<QrcodeOutlined />}
+                    placeholder="Chờ quét mã..."
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    onPressEnter={submit}
+                    autoComplete="off"
+                />
+                <Button
+                    type="primary"
+                    size="large"
+                    loading={checkIn.isPending}
+                    disabled={!token.trim()}
+                    onClick={submit}
+                >
+                    Xác nhận
+                </Button>
+            </div>
 
             <div style={{ display: 'grid', gap: 8, marginTop: 16 }}>
                 {results.map((r) => (

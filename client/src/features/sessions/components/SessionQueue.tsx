@@ -1,4 +1,4 @@
-import { Input, Segmented, Skeleton } from 'antd'
+import { Input, Pagination, Segmented, Skeleton } from 'antd'
 import { RightOutlined, SearchOutlined } from '@ant-design/icons'
 import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import { initials } from '@/shared/utils/string'
@@ -10,6 +10,10 @@ import type { SessionQueueItem, SessionStatus } from '../types'
 interface Props {
     items: SessionQueueItem[]
     loading: boolean
+    totalCount: number
+    page: number
+    pageSize: number
+    onPageChange: (p: number) => void
     selectedId: string | null
     onSelect: (sessionId: string) => void
     filter: SessionStatus
@@ -21,6 +25,10 @@ interface Props {
 export default function SessionQueue({
                                          items,
                                          loading,
+                                         totalCount,
+                                         page,
+                                         pageSize,
+                                         onPageChange,
                                          selectedId,
                                          onSelect,
                                          filter,
@@ -31,7 +39,7 @@ export default function SessionQueue({
     return (
         <SectionCard
             title="Đạt tiêu chuẩn"
-            subtitle={`${items.length} người hiến ${filter === 'WAITING_COLLECTION' ? 'chờ lấy máu' : '- ' + SESSION_META[filter].label.toLowerCase()}`}
+            subtitle={`${totalCount} người hiến ${filter === 'WAITING_COLLECTION' ? 'chờ lấy máu' : '- ' + SESSION_META[filter].label.toLowerCase()}`}
             noPadding
         >
             <div className="ss-queue-tools">
@@ -86,6 +94,19 @@ export default function SessionQueue({
                     ))
                 )}
             </div>
+
+            {totalCount > pageSize && (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 12px', borderTop: '1px solid var(--c-border)' }}>
+                    <Pagination
+                        size="small"
+                        current={page}
+                        pageSize={pageSize}
+                        total={totalCount}
+                        showSizeChanger={false}
+                        onChange={onPageChange}
+                    />
+                </div>
+            )}
 
             <div className="ss-queue-foot">
                 <span className="ss-dot" /> Tự động cập nhật hàng chờ

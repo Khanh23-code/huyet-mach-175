@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { App, Button, Checkbox, DatePicker, Input, InputNumber, Radio } from 'antd'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -6,8 +6,14 @@ import dayjs from 'dayjs'
 import SlotEditor from './SlotEditor'
 import { campaignSchema, type CampaignFormValues } from '../campaignSchema'
 import { useCampaignDetail, useCreateCampaign, useSubmitApproval, useUpdateCampaign } from '../hooks'
-import { normalizeCampaignType } from '../format'
+import {
+    OPERATING_DAY_ORDER,
+    normalizeCampaignType,
+    normalizeOperatingDays,
+    normalizeOperatingDaysList,
+} from '../format'
 import { applyServerErrors, parseApiError } from '@/services/apiError'
+import { getTodayIso } from '@/shared/utils/date'
 import type { CampaignDetail, CampaignListItem, CampaignType } from '../types'
 import '../pages/CampaignPage.css'
 
@@ -15,6 +21,45 @@ const DEFAULT_SLOTS = [
     { startTime: '07:30', endTime: '09:00', capacity: 20 },
     { startTime: '09:00', endTime: '11:00', capacity: 20 },
 ]
+
+const buildDefaultValues = (
+    data: CampaignDetail | CampaignListItem | null | undefined,
+    defaultType: CampaignType,
+): CampaignFormValues => {
+    if (data) {
+        return {
+            campaignName: data.campaignName,
+            campaignType: normalizeCampaignType(data.campaignType),
+            locationName: data.locationName,
+            description: data.description ?? '',
+            operatingDays: normalizeOperatingDays(data.operatingDays),
+            startDate: data.startDate ? data.startDate.split('T')[0] : '',
+            endDate: data.endDate ? data.endDate.split('T')[0] : '',
+            targetDonations: data.targetDonations,
+            maxCapacity: data.maxCapacity ?? undefined,
+            slots: data.slots && data.slots.length > 0
+                ? data.slots.map((s) => ({
+                    startTime: s.startTime.slice(0, 5),
+                    endTime: s.endTime.slice(0, 5),
+                    capacity: s.capacity,
+                }))
+                : [...DEFAULT_SLOTS],
+        }
+    }
+    const todayStr = getTodayIso()
+    return {
+        campaignName: '',
+        campaignType: defaultType,
+        locationName: '',
+        description: '',
+        operatingDays: '',
+        startDate: todayStr,
+        endDate: dayjs(todayStr).add(7, 'day').format('YYYY-MM-DD'),
+        targetDonations: 100,
+        maxCapacity: undefined,
+        slots: [...DEFAULT_SLOTS],
+    }
+}
 
 const FORM_FIELDS = [
     'campaignName',
@@ -30,13 +75,13 @@ const FORM_FIELDS = [
 ]
 
 const DAYS_OPTIONS = [
-    { label: 'Thứ 2', value: '2' },
-    { label: 'Thứ 3', value: '3' },
-    { label: 'Thứ 4', value: '4' },
-    { label: 'Thứ 5', value: '5' },
-    { label: 'Thứ 6', value: '6' },
-    { label: 'Thứ 7', value: '7' },
-    { label: 'Chủ nhật', value: '8' },
+    { label: 'Thứ 2', value: 'MON' },
+    { label: 'Thứ 3', value: 'TUE' },
+    { label: 'Thứ 4', value: 'WED' },
+    { label: 'Thứ 5', value: 'THU' },
+    { label: 'Thứ 6', value: 'FRI' },
+    { label: 'Thứ 7', value: 'SAT' },
+    { label: 'Chủ nhật', value: 'SUN' },
 ]
 
 const Field = ({
@@ -71,9 +116,14 @@ interface Props {
 
 export default function CampaignForm({ campaign, defaultType = 'EVENT', onSuccess, onCancel }: Props) {
     const { modal, message } = App.useApp()
-    const isEditing = Boolean(campaign && campaign.campaignId)
-    const detailQuery = useCampaignDetail(campaign?.campaignId ?? null)
-    const activeData = detailQuery.data ?? campaign
+    const [createdDraft, setCreatedDraft] = useState<CampaignDetail | null>(null)
+    const activeTarget = campaign ?? createdDraft
+    const effectiveId = activeTarget?.campaignId ?? null
+    const isEditing = Boolean(effectiveId)
+
+    const detailQuery = useCampaignDetail(effectiveId)
+    const activeData = detailQuery.data ?? activeTarget
+    const initializedKeyRef = useRef<string | null>(null)
 
     const createMutation = useCreateCampaign()
     const updateMutation = useUpdateCampaign()
@@ -89,24 +139,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
     } = useForm<CampaignFormValues>({
         resolver: zodResolver(campaignSchema),
         mode: 'onBlur',
-        defaultValues: {
-            campaignName: campaign?.campaignName ?? '',
-            campaignType: campaign?.campaignType ? normalizeCampaignType(campaign.campaignType) : defaultType,
-            locationName: campaign?.locationName ?? '',
-            description: campaign?.description ?? '',
-            operatingDays: campaign?.operatingDays ?? '',
-            startDate: campaign?.startDate ? campaign.startDate.split('T')[0] : dayjs().format('YYYY-MM-DD'),
-            endDate: campaign?.endDate ? campaign.endDate.split('T')[0] : dayjs().add(7, 'day').format('YYYY-MM-DD'),
-            targetDonations: campaign?.targetDonations ?? 100,
-            maxCapacity: campaign?.maxCapacity ?? undefined,
-            slots: campaign?.slots && campaign.slots.length > 0
-                ? campaign.slots.map((s) => ({
-                    startTime: s.startTime.slice(0, 5),
-                    endTime: s.endTime.slice(0, 5),
-                    capacity: s.capacity,
-                }))
-                : [...DEFAULT_SLOTS],
-        },
+        defaultValues: buildDefaultValues(activeTarget, defaultType),
     })
 
     const { fields, append, remove } = useFieldArray({ control, name: 'slots' })
@@ -114,41 +147,11 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
     const operatingDays = useWatch({ control, name: 'operatingDays' })
 
     useEffect(() => {
-        if (activeData) {
-            const cType = normalizeCampaignType(activeData.campaignType)
-            reset({
-                campaignName: activeData.campaignName,
-                campaignType: cType,
-                locationName: activeData.locationName,
-                description: activeData.description ?? '',
-                operatingDays: activeData.operatingDays ?? '',
-                startDate: activeData.startDate ? activeData.startDate.split('T')[0] : '',
-                endDate: activeData.endDate ? activeData.endDate.split('T')[0] : '',
-                targetDonations: activeData.targetDonations,
-                maxCapacity: activeData.maxCapacity ?? undefined,
-                slots: activeData.slots && activeData.slots.length > 0
-                    ? activeData.slots.map((s) => ({
-                        startTime: s.startTime.slice(0, 5),
-                        endTime: s.endTime.slice(0, 5),
-                        capacity: s.capacity,
-                    }))
-                    : [...DEFAULT_SLOTS],
-            })
-        } else {
-            reset({
-                campaignName: '',
-                campaignType: defaultType,
-                locationName: '',
-                description: '',
-                operatingDays: '',
-                startDate: dayjs().format('YYYY-MM-DD'),
-                endDate: dayjs().add(7, 'day').format('YYYY-MM-DD'),
-                targetDonations: 100,
-                maxCapacity: undefined,
-                slots: [...DEFAULT_SLOTS],
-            })
-        }
-    }, [activeData, defaultType, reset])
+        const key = effectiveId ? `${effectiveId}:${detailQuery.data ? 'detail' : 'summary'}` : `new:${defaultType}`
+        if (initializedKeyRef.current === key) return
+        initializedKeyRef.current = key
+        reset(buildDefaultValues(activeData, defaultType))
+    }, [effectiveId, detailQuery.data, activeData, defaultType, reset])
 
     const handleFormSubmit = async (values: CampaignFormValues, andSubmitApproval = false) => {
         const payload = {
@@ -156,7 +159,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
             description: values.description ? values.description.trim() : undefined,
             locationName: values.locationName.trim(),
             campaignType: values.campaignType,
-            operatingDays: values.campaignType === 'RECURRING' ? values.operatingDays : undefined,
+            operatingDays: values.campaignType === 'RECURRING' ? normalizeOperatingDays(values.operatingDays) : undefined,
             startDate: values.startDate,
             endDate: values.endDate,
             targetDonations: values.targetDonations,
@@ -169,18 +172,29 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
         }
 
         try {
-            if (isEditing && campaign) {
-                await updateMutation.mutateAsync({ id: campaign.campaignId, body: payload })
+            if (isEditing && effectiveId) {
+                await updateMutation.mutateAsync({ id: effectiveId, body: payload })
                 if (andSubmitApproval) {
-                    await submitApprovalMutation.mutateAsync(campaign.campaignId)
+                    await submitApprovalMutation.mutateAsync(effectiveId)
                     message.success('Đã cập nhật và gửi đợt hiến máu lên phê duyệt')
                 } else {
                     message.success('Cập nhật đợt hiến máu thành công')
                 }
+                if (createdDraft) {
+                    setCreatedDraft(null)
+                    reset(buildDefaultValues(null, defaultType))
+                }
             } else {
                 const created = await createMutation.mutateAsync(payload)
                 if (andSubmitApproval && created.campaignId) {
-                    await submitApprovalMutation.mutateAsync(created.campaignId)
+                    try {
+                        await submitApprovalMutation.mutateAsync(created.campaignId)
+                    } catch (submitErr) {
+                        // Lưu chiến dịch đã tạo để lần bấm tiếp theo cập nhật & gửi duyệt lại, không tạo bản nháp trùng
+                        setCreatedDraft(created)
+                        message.warning(`Đã tạo bản nháp "${created.campaignName}", nhưng gửi duyệt thất bại: ${parseApiError(submitErr).message}`)
+                        return
+                    }
                     modal.success({
                         title: 'Tạo & gửi duyệt thành công',
                         content: `Chiến dịch "${created.campaignName}" đã được gửi lên Lãnh đạo phê duyệt.`,
@@ -193,7 +207,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                         okText: 'Đóng',
                     })
                 }
-                reset()
+                reset(buildDefaultValues(null, defaultType))
             }
             onSuccess?.()
         } catch (err) {
@@ -205,7 +219,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
 
     const isPending = createMutation.isPending || updateMutation.isPending || submitApprovalMutation.isPending
 
-    const selectedDays = (operatingDays || '').split(',').map((s) => s.trim()).filter(Boolean)
+    const selectedDays = normalizeOperatingDaysList(operatingDays)
 
     return (
         <form
@@ -272,7 +286,8 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                         options={DAYS_OPTIONS}
                         value={selectedDays}
                         onChange={(checkedValues) => {
-                            setValue('operatingDays', checkedValues.sort().join(','), { shouldValidate: true })
+                            const sorted = OPERATING_DAY_ORDER.filter((d) => checkedValues.includes(d))
+                            setValue('operatingDays', sorted.join(','), { shouldValidate: true })
                         }}
                     />
                     <div className="ds-hint" style={{ marginTop: 8 }}>
@@ -325,8 +340,8 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                             size="large"
                             min={1}
                             max={10000}
-                            value={field.value}
-                            onChange={(val) => field.onChange(val ?? 0)}
+                            value={field.value ?? undefined}
+                            onChange={(val) => field.onChange((val ?? undefined) as unknown as number)}
                             placeholder="Ví dụ: 200"
                             status={errors.targetDonations ? 'error' : ''}
                         />

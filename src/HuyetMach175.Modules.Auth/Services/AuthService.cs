@@ -69,7 +69,11 @@ public class AuthService : IAuthService
         user.LastLoginAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        var roleCodes = user.UserRoles.Select(ur => ur.Role!.RoleCode.ToString()).ToList();
+        var roleCodes = user.UserRoles
+            .Where(ur => ur.Role != null && ur.Role.IsActive)
+            .Select(ur => ur.Role!.RoleCode)
+            .Distinct()
+            .ToList();
 
         var (accessToken, expireAt) = _jwtTokenGenerator.GenerateToken(
             user.UserId, 
@@ -99,19 +103,27 @@ public class AuthService : IAuthService
         };
     }
 
-    public async Task<bool> LogoutAsync(LogoutRequest request)
+    public async Task<bool> LogoutAsync(LogoutRequest request, Guid currentUserId)
     {
-        if (request == null)
+        if (request == null || string.IsNullOrWhiteSpace(request.RefreshToken))
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Refresh Token không được để trống.");
         }
 
         var tokenEntity = await _context.RefreshTokens.FirstOrDefaultAsync(t => t.Token == request.RefreshToken);
 
-        if (tokenEntity != null && !tokenEntity.IsRevoked)
+        if (tokenEntity != null)
         {
-            tokenEntity.IsRevoked = true;
-            await _context.SaveChangesAsync();
+            if (tokenEntity.UserId != currentUserId)
+            {
+                throw new HttpException(StatusCodes.Status403Forbidden, "Bạn không có quyền thu hồi phiên đăng nhập của người dùng khác.");
+            }
+
+            if (!tokenEntity.IsRevoked)
+            {
+                tokenEntity.IsRevoked = true;
+                await _context.SaveChangesAsync();
+            }
         }
 
         return true;
@@ -148,7 +160,10 @@ public class AuthService : IAuthService
         }
 
         var roleCodes = user.UserRoles
-            .Select(ur => ur.Role!.RoleCode.ToString()).ToList();
+            .Where(ur => ur.Role != null && ur.Role.IsActive)
+            .Select(ur => ur.Role!.RoleCode)
+            .Distinct()
+            .ToList();
 
         tokenEntity.IsRevoked = true;
         var (newAccesToken, newExpiredAt) = _jwtTokenGenerator.GenerateToken(
@@ -204,6 +219,10 @@ public class AuthService : IAuthService
             .Distinct()
             .ToList();
 
+        var roleNames = activeRoles
+            .GroupBy(r => r.RoleCode)
+            .ToDictionary(g => g.Key, g => g.First().RoleName);
+
         var permissions = activeRoles
             .SelectMany(r => r.RolePermissions)
             .Where(rp => rp.Permission != null)
@@ -223,12 +242,40 @@ public class AuthService : IAuthService
             DepartmentId = user.DepartmentId,
             DepartmentName = user.Department?.DepartmentName ?? string.Empty,
             Roles = roleCodes,
+            RoleNames = roleNames,
             Permissions = permissions
         };
     }
 
     public async Task<UserInfoDto> UpdateCurrentUserProfileAsync(Guid userId, UpdateProfileRequest request)
     {
+        if (request == null || string.IsNullOrWhiteSpace(request.FullName))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Họ và tên không được để trống.",
+                new Dictionary<string, string> { ["fullName"] = "Họ và tên không được để trống" });
+        }
+
+        var fullName = request.FullName.Trim();
+        if (fullName.Length > 100)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Họ và tên tối đa 100 ký tự.",
+                new Dictionary<string, string> { ["fullName"] = "Họ và tên tối đa 100 ký tự" });
+        }
+
+        var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant();
+        if (email != null && email.Length > 100)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Email tối đa 100 ký tự.",
+                new Dictionary<string, string> { ["email"] = "Email tối đa 100 ký tự" });
+        }
+
+        var phone = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim();
+        if (phone != null && phone.Length > 15)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Số điện thoại tối đa 15 ký tự.",
+                new Dictionary<string, string> { ["phoneNumber"] = "Số điện thoại tối đa 15 ký tự" });
+        }
+
         var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
 
         if (user == null)
@@ -236,9 +283,27 @@ public class AuthService : IAuthService
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy thông tin người dùng trong hệ thống.");
         }
 
-        user.FullName = request.FullName;
-        user.Email = request.Email;
-        user.PhoneNumber = request.PhoneNumber;
+        var errors = new Dictionary<string, string>();
+        var others = _context.Users.AsNoTracking().Where(u => u.UserId != userId);
+
+        if (email != null && await others.AnyAsync(u => u.Email != null && u.Email.ToLower() == email))
+        {
+            errors["email"] = "Email đã được sử dụng";
+        }
+
+        if (phone != null && await others.AnyAsync(u => u.PhoneNumber == phone))
+        {
+            errors["phoneNumber"] = "Số điện thoại đã được sử dụng";
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict, "Dữ liệu bị trùng với người dùng khác", errors);
+        }
+
+        user.FullName = fullName;
+        user.Email = email;
+        user.PhoneNumber = phone;
         await _context.SaveChangesAsync();
 
         return await GetCurrentUserAsync(userId);

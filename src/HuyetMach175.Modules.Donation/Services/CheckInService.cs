@@ -32,6 +32,7 @@ public class CheckInService : ICheckInService
 
         var token = request.QrCodeToken.Trim();
         var appointment = await _context.DonationAppointments
+            .Include(a => a.Donor)
             .Include(a => a.CampaignSlot)
                 .ThenInclude(s => s!.Campaign)
             .FirstOrDefaultAsync(a => a.QrCodeToken == token);
@@ -66,7 +67,7 @@ public class CheckInService : ICheckInService
                 $"Trạng thái lịch hẹn không hợp lệ để check-in (Trạng thái hiện tại: {appointment.Status}).");
         }
 
-        // Lịch hẹn phải thuộc đúng đợt hiến máu đang làm việc
+        // Lịch hẹn phải thuộc đúng đợt hiến máu đang làm việc (nếu truyền campaignId)
         if (request.CampaignId.HasValue)
         {
             var slot = appointment.CampaignSlot;
@@ -76,8 +77,12 @@ public class CheckInService : ICheckInService
                 throw new HttpException(StatusCodes.Status400BadRequest,
                     $"Lịch hẹn này không thuộc đợt hiến máu #{request.CampaignId.Value} đang làm việc{other}.");
             }
+        }
 
-            var campaign = slot.Campaign;
+        // Luôn kiểm tra trạng thái chiến dịch nếu lịch hẹn thuộc một đợt hiến máu
+        if (appointment.CampaignSlot != null)
+        {
+            var campaign = appointment.CampaignSlot.Campaign;
             if (campaign == null ||
                 (campaign.Status != CampaignStatus.APPROVED && campaign.Status != CampaignStatus.IN_PROGRESS))
             {
@@ -93,6 +98,9 @@ public class CheckInService : ICheckInService
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Lịch hẹn này dành cho ngày {appointment.AppointmentDate:dd/MM/yyyy}, không phải hôm nay ({today:dd/MM/yyyy}).");
         }
+
+        var donor = appointment.Donor ?? await _validator.ValidateDonorAsync(appointment.DonorId);
+        _validator.ValidateEligibility(donor, today);
 
         appointment.Status = AppointmentStatus.CHECKED_IN;
         appointment.CheckedInAt = DateTime.UtcNow;

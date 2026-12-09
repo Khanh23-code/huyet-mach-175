@@ -36,7 +36,7 @@ export default function CampaignCard({ campaign, onOpen }: Props) {
     const isClosed = status === 'REJECTED' || status === 'CANCELLED'
 
     const percent = campaign.targetDonations > 0
-        ? Math.min(100, Math.round((campaign.totalRegistered / campaign.targetDonations) * 100))
+        ? Math.min(100, Math.round((campaign.totalCollected / campaign.targetDonations) * 100))
         : 0
 
     return (
@@ -89,7 +89,7 @@ export default function CampaignCard({ campaign, onOpen }: Props) {
             ) : (
                 <div className="ds-progress-wrap">
                     <div className="ds-progress-labels">
-                        <span>Đã đăng ký: <b>{campaign.totalRegistered}</b> / {campaign.targetDonations}</span>
+                        <span>Đã thu gom: <b>{campaign.totalCollected}</b> / {campaign.targetDonations} túi</span>
                         <span>{percent}%</span>
                     </div>
                     <Progress
@@ -99,7 +99,7 @@ export default function CampaignCard({ campaign, onOpen }: Props) {
                         size="small"
                     />
                     <div className="ds-muted ds-small">
-                        Đã thu gom: <b>{campaign.totalCollected}</b> túi máu
+                        Đã đăng ký: <b>{campaign.totalRegistered}</b> người hiến
                     </div>
                 </div>
             )}

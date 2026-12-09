@@ -25,7 +25,7 @@ export interface AppointmentFilterQuery {
     date?: string // "YYYY-MM-DD"
     campaignId?: string
     slotId?: string
-    status?: number // AppointmentStatus dạng số
+    status?: AppointmentStatus | number
     isWalkIn?: boolean
     search?: string
     page?: number
