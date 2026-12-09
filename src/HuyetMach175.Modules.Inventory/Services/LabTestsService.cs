@@ -105,7 +105,15 @@ public class LabTestsService : ILabTestsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Mã định danh túi máu (barcode hoặc bagId) là bắt buộc.");
         }
 
-        var antibodyResult = request.IrregularAntibody ?? request.MalariaResult ?? TestResult.NEGATIVE;
+        var rawAntibodyResult = request.IrregularAntibody ?? request.MalariaResult;
+        if (!rawAntibodyResult.HasValue)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Kết quả sàng lọc kháng thể bất thường (IrregularAntibody) là bắt buộc, không được bỏ trống.");
+        }
+
+        var antibodyResult = rawAntibodyResult.Value;
         Guid? parsedBagId = Guid.TryParse(identifier, out var parsedId) ? parsedId : null;
 
         var bloodBag = await _context.BloodBags

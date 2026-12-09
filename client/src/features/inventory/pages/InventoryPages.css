@@ -1,6 +1,6 @@
 .inv-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--space-6);
     align-items: start;
 }
@@ -14,8 +14,16 @@
 
 .inv-form-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0 var(--space-4);
+}
+
+.inv-form-row > * {
+    min-width: 0;
+}
+
+.inv-form-row .ant-select {
+    width: 100%;
 }
 
 .inv-result {
@@ -212,4 +220,27 @@
     .inv-comp__preview {
         grid-column: auto;
     }
+}
+
+/* Nhãn tạm cách ly chưa xét nghiệm */
+.inv-label-quarantine-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border: 1.5px solid #b91c1c;
+    border-radius: 3px;
+    color: #b91c1c;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+
+.inv-label-quarantine-banner {
+    margin: 6px 0;
+    padding: 4px 6px;
+    border: 1.5px solid #b91c1c;
+    background: #fef2f2;
+    color: #991b1b;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.03em;
 }

@@ -1,4 +1,10 @@
-export type DisposalReason = 'EXPIRED' | 'INFECTIOUS_POSITIVE' | 'HEMOLYSIS' | 'DAMAGED_BAG' | 'OTHER'
+export type DisposalReason =
+    | 'EXPIRED'
+    | 'INFECTIOUS_POSITIVE'
+    | 'HEMOLYSIS'
+    | 'DAMAGED_BAG'
+    | 'COLD_CHAIN_BREACH'
+    | 'OTHER'
 export type DisposalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'DISPOSED' | 'REJECTED' | 'CANCELLED'
 
 export interface DisposalRecord {

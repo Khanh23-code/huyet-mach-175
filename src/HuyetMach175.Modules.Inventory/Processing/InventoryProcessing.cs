@@ -32,10 +32,13 @@ public static class InventoryProcessing
     {
         if (status == BagStatus.DISCARDED)
         {
-            return "DISPOSAL_PENDING";
+            return BagStatus.DISCARDED.ToString();
         }
 
-        if (expiredAt < now && status != BagStatus.TRANSFUSED && status != BagStatus.ISSUED)
+        if (expiredAt < now
+            && status != BagStatus.TRANSFUSED
+            && status != BagStatus.ISSUED
+            && status != BagStatus.PROCESSED)
         {
             return "EXPIRED";
         }

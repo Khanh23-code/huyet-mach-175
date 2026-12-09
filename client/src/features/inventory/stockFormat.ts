@@ -20,7 +20,7 @@ export const STORAGE_ZONE_META: Record<
         hint: 'Chỉ lưu túi máu đạt chuẩn, sẵn sàng cấp phát hoặc giữ chỗ (AVAILABLE, RESERVED)',
     },
     DISPOSAL_HOLD: {
-        label: 'Cách ly chờ hủy (Biohazard)',
+        label: 'Cách ly chờ hủy',
         shortLabel: 'Chờ hủy',
         tone: 'danger',
         hint: 'Chỉ lưu túi máu đã khóa (LOCKED) đang chờ lập biên bản tiêu hủy',

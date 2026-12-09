@@ -21,11 +21,30 @@ interface ModalReturnEntry {
 }
 
 const DEFAULT_CHECKLIST: ReturnBatchChecklistDto = {
-    isUnusedFullVolume: true,
-    isBagIntact: true,
-    isLabelClear: true,
-    isStoredUnder30Mins: true,
+    isUnusedFullVolume: false,
+    isBagIntact: false,
+    isLabelClear: false,
+    isStoredUnder30Mins: false,
 }
+
+const CHECKLIST_FIELDS: Array<{ key: keyof ReturnBatchChecklistDto; label: string }> = [
+    {
+        key: 'isUnusedFullVolume',
+        label: 'Túi máu nguyên vẹn, còn đủ thể tích quy chuẩn, chưa đâm kim truyền.',
+    },
+    {
+        key: 'isBagIntact',
+        label: 'Vỏ túi không rách vỡ, rò rỉ, dây nối hàn kín an toàn.',
+    },
+    {
+        key: 'isLabelClear',
+        label: 'Nhãn túi máu rõ ràng, mã vạch nguyên vẹn.',
+    },
+    {
+        key: 'isStoredUnder30Mins',
+        label: 'Thời gian rời tủ lạnh dưới 30 phút, bảo quản đúng quy cách.',
+    },
+]
 
 export const CreateReturnModal: React.FC<CreateReturnModalProps> = ({ open, onClose, bag }) => {
     const [entries, setEntries] = useState<ModalReturnEntry[]>([])
@@ -275,69 +294,38 @@ export const CreateReturnModal: React.FC<CreateReturnModalProps> = ({ open, onCl
                     )}
 
                     <Form layout="vertical">
-                        {primaryEntry && (
-                            <div className="return-modal__checklist">
-                                <div className="return-modal__checklist-title">
-                                    Bảng kiểm an toàn sinh học (áp dụng cho túi đầu tiên / mặc định lô)
+                        <div style={{ display: 'grid', gap: 12 }}>
+                            {entries.map((entry) => (
+                                <div key={entry.bag.allocationId} className="return-modal__checklist">
+                                    <div className="return-modal__checklist-title">
+                                        Bảng kiểm an toàn sinh học — <span className="text-mono">{entry.bag.barcode}</span> ({entry.bag.componentName})
+                                    </div>
+                                    {CHECKLIST_FIELDS.map((field) => (
+                                        <Checkbox
+                                            key={field.key}
+                                            checked={entry.checklist[field.key]}
+                                            onChange={(e) =>
+                                                setEntries((prev) =>
+                                                    prev.map((it) =>
+                                                        it.bag.allocationId === entry.bag.allocationId
+                                                            ? {
+                                                                  ...it,
+                                                                  checklist: {
+                                                                      ...it.checklist,
+                                                                      [field.key]: e.target.checked,
+                                                                  },
+                                                              }
+                                                            : it,
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            {field.label}
+                                        </Checkbox>
+                                    ))}
                                 </div>
-                                <Checkbox
-                                    checked={primaryEntry.checklist.isUnusedFullVolume}
-                                    onChange={(e) =>
-                                        setEntries((prev) =>
-                                            prev.map((it, i) =>
-                                                i === 0
-                                                    ? { ...it, checklist: { ...it.checklist, isUnusedFullVolume: e.target.checked } }
-                                                    : it,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    Túi máu nguyên vẹn, còn đủ thể tích quy chuẩn, chưa đâm kim truyền.
-                                </Checkbox>
-                                <Checkbox
-                                    checked={primaryEntry.checklist.isBagIntact}
-                                    onChange={(e) =>
-                                        setEntries((prev) =>
-                                            prev.map((it, i) =>
-                                                i === 0
-                                                    ? { ...it, checklist: { ...it.checklist, isBagIntact: e.target.checked } }
-                                                    : it,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    Vỏ túi không rách vỡ, rò rỉ, dây nối hàn kín an toàn.
-                                </Checkbox>
-                                <Checkbox
-                                    checked={primaryEntry.checklist.isLabelClear}
-                                    onChange={(e) =>
-                                        setEntries((prev) =>
-                                            prev.map((it, i) =>
-                                                i === 0
-                                                    ? { ...it, checklist: { ...it.checklist, isLabelClear: e.target.checked } }
-                                                    : it,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    Nhãn túi máu rõ ràng, mã vạch nguyên vẹn.
-                                </Checkbox>
-                                <Checkbox
-                                    checked={primaryEntry.checklist.isStoredUnder30Mins}
-                                    onChange={(e) =>
-                                        setEntries((prev) =>
-                                            prev.map((it, i) =>
-                                                i === 0
-                                                    ? { ...it, checklist: { ...it.checklist, isStoredUnder30Mins: e.target.checked } }
-                                                    : it,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    Thời gian rời tủ lạnh dưới 30 phút, bảo quản đúng quy cách.
-                                </Checkbox>
-                            </div>
-                        )}
+                            ))}
+                        </div>
 
                         {!allChecked && (
                             <Alert

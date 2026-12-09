@@ -13,12 +13,11 @@ public sealed class NotificationDeliveryOptions
     public int MaxDrainIterations { get; set; } = 5;
 
     /// <summary>
-    /// Các tên miền giả lập trong dữ liệu seed sẽ tự động chuyển trạng thái Skipped
-    /// để tránh Gmail SMTP bị dội thư lỗi (bounce) khi gửi cho các tài khoản mẫu chưa đổi sang mail thật.
+    /// Các tên miền dự trữ/giả lập mặc định không gửi SMTP.
+    /// Các tên miền giả lập riêng của môi trường local (nếu có) cấu hình thêm trong appsettings.Development.json.
     /// </summary>
     public string[] SkippedEmailDomains { get; set; } =
     [
-        "huyetmach175.vn",
         "example.com",
         "localhost",
         "invalid"

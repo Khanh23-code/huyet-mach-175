@@ -135,10 +135,10 @@ export function ClinicalReturnCreatePanel() {
                     reasonOption: PRESET_REASONS[0],
                     customReason: '',
                     checklist: {
-                        isUnusedFullVolume: true,
-                        isBagIntact: true,
-                        isLabelClear: true,
-                        isStoredUnder30Mins: true,
+                        isUnusedFullVolume: false,
+                        isBagIntact: false,
+                        isLabelClear: false,
+                        isStoredUnder30Mins: false,
                     },
                 },
             ])

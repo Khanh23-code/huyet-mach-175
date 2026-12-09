@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { Alert, App, Button, Input, Select, Skeleton, Space, Table, Tag } from 'antd'
@@ -21,8 +21,7 @@ import './Stock.css'
 import './ExpiryAlerts.css'
 
 const REFRESH_MS = 30_000
-const FETCH_SIZE = 200
-const PAGE_SIZE = 10
+const DEFAULT_PAGE_SIZE = 20
 const DAY_OPTIONS = [1, 3, 7, 14, 30].map((d) => ({ value: d, label: `${d} ngày` }))
 const COMPONENT_OPTIONS = Object.entries(COMPONENT_LABEL).map(([value, label]) => ({ value, label }))
 const two = (n: number) => String(n).padStart(2, '0')
@@ -38,25 +37,44 @@ export default function ExpiryAlertsPage() {
     const [days, setDays] = useState(7)
     const [component, setComponent] = useState<string | undefined>()
     const [keyword, setKeyword] = useState('')
+    const [search, setSearch] = useState('')
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [moving, setMoving] = useState<RelocatableBag | null>(null)
 
+    useEffect(() => {
+        const t = setTimeout(() => {
+            setSearch(keyword.trim())
+            setPage(1)
+        }, 350)
+        return () => clearTimeout(t)
+    }, [keyword])
+
     const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useExpiringSoon(
-        { daysThreshold: days, pageNumber: 1, pageSize: FETCH_SIZE },
+        {
+            daysThreshold: days,
+            componentType: component,
+            search: search || undefined,
+            pageNumber: page,
+            pageSize,
+        },
+        REFRESH_MS,
+    )
+    const { data: under24Data, isLoading: under24Loading } = useExpiringSoon(
+        { daysThreshold: 1, pageNumber: 1, pageSize: 1 },
+        REFRESH_MS,
+    )
+    const { data: under72Data, isLoading: under72Loading } = useExpiringSoon(
+        { daysThreshold: 3, pageNumber: 1, pageSize: 1 },
         REFRESH_MS,
     )
 
-    // Cận hạn nhất lên đầu (FEFO)
-    const all = useMemo(() => [...(data?.items ?? [])].sort((a, b) => a.hoursRemaining - b.hoursRemaining), [data])
-    const rows = useMemo(() => {
-        const k = keyword.trim().toLowerCase()
-        return all.filter(
-            (r) => (!component || r.componentTypeCode === component) && (!k || r.barcode.toLowerCase().includes(k)),
-        )
-    }, [all, component, keyword])
+    // Backend đã sắp xếp tăng dần theo ExpiredAt (FEFO)
+    const rows = useMemo(() => data?.items ?? [], [data])
+    const totalCount = data?.totalCount ?? 0
 
-    const under24 = all.filter((r) => r.hoursRemaining < 24).length
-    const d1to3 = all.filter((r) => r.hoursRemaining >= 24 && r.hoursRemaining <= 72).length
+    const under24 = under24Data?.totalCount ?? 0
+    const d1to3 = Math.max(0, (under72Data?.totalCount ?? 0) - under24)
     const misplacedCount = rows.filter((r) => isBagMisplacedZone(r)).length
 
     const canDispose = (r: ExpiringSoonBag) =>
@@ -124,11 +142,11 @@ export default function ExpiryAlertsPage() {
             <div className="exp-top">
                 <div className="exp-stat">
                     <span className="exp-stat__icon exp-stat__icon--red"><ExclamationOutlined /></span>
-                    <div><b>{isLoading ? '—' : two(under24)}</b><small>Dưới 24 giờ</small></div>
+                    <div><b>{under24Loading ? '—' : two(under24)}</b><small>Dưới 24 giờ</small></div>
                 </div>
                 <div className="exp-stat">
                     <span className="exp-stat__icon exp-stat__icon--amber"><HourglassOutlined /></span>
-                    <div><b>{isLoading ? '—' : two(d1to3)}</b><small>Từ 1–3 ngày</small></div>
+                    <div><b>{under24Loading || under72Loading ? '—' : two(d1to3)}</b><small>Từ 1–3 ngày</small></div>
                 </div>
                 <div className="exp-threshold">
                     <BellOutlined className="exp-threshold__bell" />
@@ -159,7 +177,7 @@ export default function ExpiryAlertsPage() {
 
             <SectionCard
                 title="Danh sách cần xử lý"
-                subtitle={`${two(rows.length)} túi máu đang cận hạn sử dụng`}
+                subtitle={`${two(totalCount)} túi máu đang cận hạn sử dụng`}
                 noPadding
                 extra={
                     <div className="disp-tools" style={{ marginBottom: 0 }}>
@@ -184,7 +202,18 @@ export default function ExpiryAlertsPage() {
                         scroll={{ x: 1180 }}
                         locale={{ emptyText: `Không có túi máu nào hết hạn trong ${days} ngày tới` }}
                         rowClassName={(r) => (r.hoursRemaining < 24 ? 'exp-row-urgent' : '')}
-                        pagination={{ current: page, pageSize: PAGE_SIZE, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }}
+                        pagination={{
+                            current: page,
+                            pageSize,
+                            total: totalCount,
+                            showSizeChanger: true,
+                            pageSizeOptions: ['10', '20', '50', '100'],
+                            showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} túi máu`,
+                            onChange: (p, ps) => {
+                                setPage(ps !== pageSize ? 1 : p)
+                                setPageSize(ps)
+                            },
+                        }}
                         columns={[
                             {
                                 title: 'MÃ TÚI MÁU', dataIndex: 'barcode',
@@ -233,14 +262,15 @@ export default function ExpiryAlertsPage() {
                                                 Chuyển tủ Chờ hủy
                                             </Button>
                                         )}
-                                        <Button
-                                            color="primary"
-                                            variant="filled"
-                                            // TODO(sprint sau): nối API phân bổ / giữ chỗ
-                                            onClick={() => message.info('Phân bổ theo FEFO sẽ có ở sprint sau')}
-                                        >
-                                            Ưu tiên phân bổ
-                                        </Button>
+                                        {r.status === 'AVAILABLE' && can(PERMISSIONS.BLOOD_REQUEST_APPROVE) && (
+                                            <Button
+                                                color="primary"
+                                                variant="filled"
+                                                onClick={() => navigate('/coordination/queue')}
+                                            >
+                                                Ưu tiên phân bổ
+                                            </Button>
+                                        )}
                                         {canDispose(r) && (
                                             <Button danger loading={lock.isPending && lock.variables?.barcode === r.barcode} onClick={() => dispose(r)}>
                                                 Lập biên bản hủy

@@ -20,6 +20,8 @@ import {
     RightOutlined,
     SyncOutlined,
     CloseCircleOutlined,
+    PlusOutlined,
+    DeleteOutlined,
 } from '@ant-design/icons'
 import {
     BloodGroupTag,
@@ -42,7 +44,7 @@ import { ConfirmSendRequestModal, type ConfirmSendRequestData } from '../compone
 import { BloodRequestDetailDrawer } from '../components/BloodRequestDetailDrawer'
 import { ClinicalReturnCreatePanel } from '../components/ClinicalReturnCreatePanel'
 import { getUrgencyMeta, getStatusMeta, formatUnits } from '../format'
-import { formatBloodGroup, parseBloodGroup } from '@/shared/formatters/medical'
+import { formatBloodGroup, tryParseBloodGroup } from '@/shared/formatters/medical'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
 import { usePermission } from '@/features/auth/usePermission'
@@ -88,7 +90,7 @@ export default function ClinicalBloodRequestsPage() {
     const [statusFilter, setStatusFilter] = useState<string | undefined>()
     const [filterDropdownOpen, setFilterDropdownOpen] = useState(false)
     const [pageNumber, setPageNumber] = useState(1)
-    const pageSize = 10
+    const [pageSize, setPageSize] = useState(10)
 
     // Query danh sách phiếu (chỉ gọi lần đầu khi vào tab Danh sách trong phiên)
     const {
@@ -129,12 +131,16 @@ export default function ClinicalBloodRequestsPage() {
     const isSubmittingRequest =
         createMutation.isPending || updateDraftMutation.isPending || submitDraftMutation.isPending
 
+    const defaultRequestItem = () => ({
+        componentTypeId: componentTypes[0]?.componentTypeId,
+        requestedUnits: 2,
+    })
+
     const resetCreateFormNow = () => {
         form.resetFields()
         form.setFieldsValue({
             urgencyLevel: 'URGENT',
-            requestedUnits: 2,
-            componentTypeId: componentTypes[0]?.componentTypeId,
+            items: [defaultRequestItem()],
         })
         setSelectedPatient(null)
         setEditingDraft(null)
@@ -147,8 +153,7 @@ export default function ClinicalBloodRequestsPage() {
             form.resetFields()
             form.setFieldsValue({
                 urgencyLevel: 'URGENT',
-                requestedUnits: 2,
-                componentTypeId: componentTypes[0]?.componentTypeId,
+                items: [{ componentTypeId: componentTypes[0]?.componentTypeId, requestedUnits: 2 }],
             })
             setSelectedPatient(null)
             setEditingDraft(null)
@@ -158,7 +163,14 @@ export default function ClinicalBloodRequestsPage() {
 
         if (draftToLoad) {
             const bloodGroupStr = formatBloodGroup(draftToLoad.patientBloodType, draftToLoad.patientRh)
-            const item = draftToLoad.items[0]
+            const loadedItems =
+                draftToLoad.items.length > 0
+                    ? draftToLoad.items.map((i) => ({
+                          componentTypeId: i.componentTypeId,
+                          requestedUnits: i.requestedUnits,
+                      }))
+                    : [{ componentTypeId: componentTypes[0]?.componentTypeId, requestedUnits: 2 }]
+
             const patientObj: HisPatientDto = {
                 patientCode: draftToLoad.patientCode,
                 patientName: draftToLoad.patientName,
@@ -176,8 +188,7 @@ export default function ClinicalBloodRequestsPage() {
             form.setFieldsValue({
                 patientDisplay: `${draftToLoad.patientName} - ${draftToLoad.patientCode}`,
                 bloodGroup: bloodGroupStr,
-                componentTypeId: item?.componentTypeId || componentTypes[0]?.componentTypeId,
-                requestedUnits: item?.requestedUnits || 2,
+                items: loadedItems,
                 urgencyLevel: draftToLoad.urgencyLevel,
                 diagnosis: draftToLoad.diagnosis || '',
             })
@@ -185,8 +196,17 @@ export default function ClinicalBloodRequestsPage() {
             return
         }
 
-        if (componentTypes.length > 0 && !form.getFieldValue('componentTypeId')) {
-            form.setFieldsValue({ componentTypeId: componentTypes[0].componentTypeId })
+        const currentItems = form.getFieldValue('items') as Array<{ componentTypeId?: string; requestedUnits?: number }> | undefined
+        if (componentTypes.length > 0 && (!currentItems || currentItems.length === 0)) {
+            form.setFieldsValue({
+                items: [{ componentTypeId: componentTypes[0].componentTypeId, requestedUnits: 2 }],
+            })
+        } else if (componentTypes.length > 0 && currentItems && !currentItems[0]?.componentTypeId) {
+            form.setFieldsValue({
+                items: currentItems.map((it, idx) =>
+                    idx === 0 ? { ...it, componentTypeId: componentTypes[0].componentTypeId } : it,
+                ),
+            })
         }
     }, [activeTab, shouldResetCreateForm, draftToLoad, componentTypes, form])
 
@@ -211,24 +231,46 @@ export default function ClinicalBloodRequestsPage() {
         })
     }
 
+    const extractValidatedItems = (
+        rawItems?: Array<{ componentTypeId?: string; requestedUnits?: number }>,
+    ): Array<{ componentTypeId: string; requestedUnits: number }> | null => {
+        const list = (rawItems ?? []).filter((it) => it && it.componentTypeId)
+        if (list.length === 0) {
+            message.warning('Vui lòng chọn ít nhất một chế phẩm máu.')
+            return null
+        }
+
+        const seen = new Set<string>()
+        const normalized: Array<{ componentTypeId: string; requestedUnits: number }> = []
+        for (const row of list) {
+            const id = row.componentTypeId!
+            if (seen.has(id)) {
+                message.warning('Mỗi loại chế phẩm chỉ được chọn một dòng trên cùng một phiếu.')
+                return null
+            }
+            seen.add(id)
+            normalized.push({
+                componentTypeId: id,
+                requestedUnits: Number(row.requestedUnits) || 1,
+            })
+        }
+        return normalized
+    }
+
     const buildDraftUpdateDto = (
         values: any,
         patient: HisPatientDto,
-        currentDraft: BloodRequestDetailDto,
-    ): UpdateBloodRequestDto => {
-        const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
-        const primaryItem = {
-            componentTypeId: values.componentTypeId,
-            requestedUnits: values.requestedUnits,
+    ): UpdateBloodRequestDto | null => {
+        const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+        if (!parsedBloodGroup) {
+            message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+            return null
         }
-        const extraItems = currentDraft.items
-            .slice(1)
-            .filter((i) => i.componentTypeId !== values.componentTypeId)
-            .map((i) => ({
-                componentTypeId: i.componentTypeId,
-                requestedUnits: i.requestedUnits,
-            }))
 
+        const items = extractValidatedItems(values.items)
+        if (!items) return null
+
+        const { bloodType, rhFactor } = parsedBloodGroup
         return {
             patientCode: patient.patientCode,
             patientName: patient.patientName,
@@ -236,7 +278,7 @@ export default function ClinicalBloodRequestsPage() {
             patientRh: rhFactor,
             urgencyLevel: values.urgencyLevel,
             diagnosis: values.diagnosis,
-            items: [primaryItem, ...extraItems],
+            items,
         }
     }
 
@@ -256,13 +298,22 @@ export default function ClinicalBloodRequestsPage() {
             }
 
             if (editingDraft) {
+                const dto = buildDraftUpdateDto(values, selectedPatient)
+                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: editingDraft.requestId,
-                    dto: buildDraftUpdateDto(values, selectedPatient, editingDraft),
+                    dto,
                 })
                 message.success(`Đã cập nhật phiếu nháp ${updated.requestCode}`)
             } else {
-                const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
+                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+                if (!parsedBloodGroup) {
+                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+                    return
+                }
+                const items = extractValidatedItems(values.items)
+                if (!items) return
+                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
                     patientCode: selectedPatient.patientCode,
                     patientName: selectedPatient.patientName,
@@ -271,12 +322,7 @@ export default function ClinicalBloodRequestsPage() {
                     urgencyLevel: values.urgencyLevel,
                     diagnosis: values.diagnosis,
                     isDraft: true,
-                    items: [
-                        {
-                            componentTypeId: values.componentTypeId,
-                            requestedUnits: values.requestedUnits,
-                        },
-                    ],
+                    items,
                 })
             }
 
@@ -302,7 +348,17 @@ export default function ClinicalBloodRequestsPage() {
                 return
             }
 
-            const comp = componentTypes.find((c) => c.componentTypeId === values.componentTypeId)
+            const items = extractValidatedItems(values.items)
+            if (!items) return
+
+            const confirmItems = items.map((it) => {
+                const comp = componentTypes.find((c) => c.componentTypeId === it.componentTypeId)
+                return {
+                    componentName: comp?.typeName || 'Chế phẩm máu',
+                    units: it.requestedUnits,
+                }
+            })
+            const totalUnits = confirmItems.reduce((sum, it) => sum + it.units, 0)
 
             setConfirmContext(
                 editingDraft
@@ -318,8 +374,9 @@ export default function ClinicalBloodRequestsPage() {
                 patientName: selectedPatient.patientName,
                 patientCode: selectedPatient.patientCode,
                 bloodGroup: values.bloodGroup,
-                componentName: comp?.typeName || 'Chế phẩm máu',
-                units: values.requestedUnits,
+                componentName: confirmItems[0]?.componentName || 'Chế phẩm máu',
+                units: totalUnits,
+                items: confirmItems,
                 urgencyLevel: values.urgencyLevel,
                 doctorName: editingDraft?.doctorName || displayName || 'Bác sĩ điều trị',
                 departmentName:
@@ -354,14 +411,23 @@ export default function ClinicalBloodRequestsPage() {
 
             if (confirmContext.mode === 'edit-and-submit') {
                 if (!editingDraft || editingDraft.requestId !== confirmContext.draftId) return
+                const dto = buildDraftUpdateDto(values, selectedPatient)
+                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: confirmContext.draftId,
-                    dto: buildDraftUpdateDto(values, selectedPatient, editingDraft),
+                    dto,
                 })
                 setEditingDraft(updated)
                 await submitDraftMutation.mutateAsync(confirmContext.draftId)
             } else {
-                const { bloodType, rhFactor } = parseBloodGroup(values.bloodGroup)
+                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
+                if (!parsedBloodGroup) {
+                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+                    return
+                }
+                const items = extractValidatedItems(values.items)
+                if (!items) return
+                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
                     patientCode: selectedPatient.patientCode,
                     patientName: selectedPatient.patientName,
@@ -370,12 +436,7 @@ export default function ClinicalBloodRequestsPage() {
                     urgencyLevel: values.urgencyLevel,
                     diagnosis: values.diagnosis,
                     isDraft: false,
-                    items: [
-                        {
-                            componentTypeId: values.componentTypeId,
-                            requestedUnits: values.requestedUnits,
-                        },
-                    ],
+                    items,
                 })
             }
 
@@ -425,6 +486,10 @@ export default function ClinicalBloodRequestsPage() {
             bloodGroup: bloodGroupStr,
             componentName: item?.componentName || 'Chế phẩm máu',
             units: draft.totalRequestedUnits || item?.requestedUnits || 1,
+            items: draft.items.map((it) => ({
+                componentName: it.componentName || 'Chế phẩm máu',
+                units: it.requestedUnits,
+            })),
             urgencyLevel: draft.urgencyLevel,
             doctorName: draft.doctorName || displayName || 'Bác sĩ điều trị',
             departmentName: draft.departmentName || (user as any)?.departmentName || 'Khoa Điều trị',
@@ -453,7 +518,7 @@ export default function ClinicalBloodRequestsPage() {
                 render: (_, record) => (
                     <div className="req-col-code">
                         <div className="req-code-text">{record.requestCode}</div>
-                        <div className="req-dept-text">Khoa Điều trị</div>
+                        <div className="req-dept-text">{record.departmentName || '—'}</div>
                     </div>
                 ),
             },
@@ -751,7 +816,12 @@ export default function ClinicalBloodRequestsPage() {
                             current: pageNumber,
                             pageSize,
                             total: requestPage?.totalCount || 0,
-                            onChange: (p) => setPageNumber(p),
+                            showSizeChanger: true,
+                            pageSizeOptions: ['10', '20', '50', '100'],
+                            onChange: (p, ps) => {
+                                setPageNumber(ps !== pageSize ? 1 : p)
+                                setPageSize(ps)
+                            },
                             showTotal: (total, range) => `Hiển thị ${range[0]}–${range[1]} trong ${total} phiếu yêu cầu`,
                         }}
                         onRow={(record) => ({
@@ -814,8 +884,12 @@ export default function ClinicalBloodRequestsPage() {
                         className="create-request-form"
                         initialValues={{
                             urgencyLevel: 'URGENT',
-                            requestedUnits: 2,
-                            componentTypeId: componentTypes[0]?.componentTypeId,
+                            items: [
+                                {
+                                    componentTypeId: componentTypes[0]?.componentTypeId,
+                                    requestedUnits: 2,
+                                },
+                            ],
                         }}
                     >
                         {/* Hàng 1: Bệnh nhân + nút Chọn từ HIS */}
@@ -857,7 +931,7 @@ export default function ClinicalBloodRequestsPage() {
                             )}
                         </Form.Item>
 
-                        {/* Hàng 2: Nhóm máu & Sản phẩm máu */}
+                        {/* Hàng 2: Nhóm máu & Mức độ ưu tiên */}
                         <div className="form-two-cols">
                             <Form.Item
                                 name="bloodGroup"
@@ -869,32 +943,6 @@ export default function ClinicalBloodRequestsPage() {
                                     options={BLOOD_GROUPS_DISPLAY.map((g) => ({ label: g, value: g }))}
                                     size="large"
                                 />
-                            </Form.Item>
-
-                            <Form.Item
-                                name="componentTypeId"
-                                label={<span className="form-label-bold">Sản phẩm máu <span className="req-star">*</span></span>}
-                                rules={[{ required: true, message: 'Vui lòng chọn loại chế phẩm' }]}
-                            >
-                                <Select
-                                    placeholder="Chọn loại chế phẩm máu"
-                                    options={componentTypes.map((c) => ({
-                                        label: c.typeName,
-                                        value: c.componentTypeId,
-                                    }))}
-                                    size="large"
-                                />
-                            </Form.Item>
-                        </div>
-
-                        {/* Hàng 3: Số lượng (túi) & Mức độ ưu tiên */}
-                        <div className="form-two-cols">
-                            <Form.Item
-                                name="requestedUnits"
-                                label={<span className="form-label-bold">Số lượng (túi) <span className="req-star">*</span></span>}
-                                rules={[{ required: true, message: 'Vui lòng nhập số túi' }]}
-                            >
-                                <InputNumber min={1} max={100} style={{ width: '100%' }} size="large" />
                             </Form.Item>
 
                             <Form.Item
@@ -912,6 +960,112 @@ export default function ClinicalBloodRequestsPage() {
                                 />
                             </Form.Item>
                         </div>
+
+                        {/* Hàng 3: Danh sách chế phẩm máu & số lượng (Form.List hỗ trợ đa chế phẩm) */}
+                        <Form.Item
+                            label={<span className="form-label-bold">Danh sách chế phẩm máu &amp; Số lượng <span className="req-star">*</span></span>}
+                            required
+                            style={{ marginBottom: 20 }}
+                        >
+                            <Form.List name="items">
+                                {(fields, { add, remove }) => {
+                                    const currentItems = (form.getFieldValue('items') ?? []) as Array<{
+                                        componentTypeId?: string
+                                    }>
+                                    return (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                            {fields.map(({ key, name, ...restField }) => {
+                                                const currentId = currentItems[name]?.componentTypeId
+                                                const usedIds = new Set(
+                                                    currentItems
+                                                        .map((it, idx) => (idx === name ? undefined : it?.componentTypeId))
+                                                        .filter(Boolean),
+                                                )
+                                                return (
+                                                    <div
+                                                        key={key}
+                                                        style={{
+                                                            display: 'grid',
+                                                            gridTemplateColumns: 'minmax(0, 1fr) 140px auto',
+                                                            gap: 10,
+                                                            alignItems: 'start',
+                                                        }}
+                                                    >
+                                                        <Form.Item
+                                                            {...restField}
+                                                            name={[name, 'componentTypeId']}
+                                                            rules={[{ required: true, message: 'Chọn loại chế phẩm' }]}
+                                                            style={{ marginBottom: 0 }}
+                                                        >
+                                                            <Select
+                                                                placeholder="Chọn loại chế phẩm máu"
+                                                                size="large"
+                                                                options={componentTypes.map((c) => ({
+                                                                    label: c.typeName,
+                                                                    value: c.componentTypeId,
+                                                                    disabled:
+                                                                        usedIds.has(c.componentTypeId) &&
+                                                                        c.componentTypeId !== currentId,
+                                                                }))}
+                                                            />
+                                                        </Form.Item>
+
+                                                        <Form.Item
+                                                            {...restField}
+                                                            name={[name, 'requestedUnits']}
+                                                            rules={[{ required: true, message: 'Nhập số túi' }]}
+                                                            style={{ marginBottom: 0 }}
+                                                        >
+                                                            <InputNumber
+                                                                min={1}
+                                                                max={100}
+                                                                style={{ width: '100%' }}
+                                                                size="large"
+                                                                placeholder="Số túi"
+                                                            />
+                                                        </Form.Item>
+
+                                                        <Button
+                                                            size="large"
+                                                            type="text"
+                                                            danger
+                                                            icon={<DeleteOutlined />}
+                                                            disabled={fields.length <= 1 || isSubmittingRequest}
+                                                            onClick={() => remove(name)}
+                                                            aria-label="Xóa dòng chế phẩm"
+                                                        />
+                                                    </div>
+                                                )
+                                            })}
+
+                                            <div>
+                                                <Button
+                                                    type="dashed"
+                                                    icon={<PlusOutlined />}
+                                                    disabled={
+                                                        fields.length >= componentTypes.length || isSubmittingRequest
+                                                    }
+                                                    onClick={() => {
+                                                        const used = new Set(
+                                                            currentItems.map((it) => it?.componentTypeId).filter(Boolean),
+                                                        )
+                                                        const nextComp = componentTypes.find(
+                                                            (c) => !used.has(c.componentTypeId),
+                                                        )
+                                                        add({
+                                                            componentTypeId: nextComp?.componentTypeId,
+                                                            requestedUnits: 1,
+                                                        })
+                                                    }}
+                                                >
+                                                    Thêm chế phẩm khác
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    )
+                                }}
+                            </Form.List>
+                        </Form.Item>
 
                         {/* Hàng 4: Chỉ định lâm sàng */}
                         <Form.Item

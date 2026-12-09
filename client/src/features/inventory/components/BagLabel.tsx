@@ -3,7 +3,8 @@ import BarcodeSvg from '@/shared/components/BarcodeSvg'
 
 export interface LabelData {
     barcode: string
-    bloodGroup: string
+    bloodGroup?: string
+    isQuarantine?: boolean
     volumeMl: number
     collectedAt: string
     expiredAt?: string
@@ -11,12 +12,23 @@ export interface LabelData {
 }
 
 export default function BagLabel({ bag }: { bag: LabelData }) {
+    const isQuarantine = Boolean(bag.isQuarantine)
+
     return (
         <div className="ss-label">
             <div className="ss-label-head">
                 <span>BỆNH VIỆN 175 - NGÂN HÀNG MÁU</span>
-                <b className="ss-label-group">{bag.bloodGroup}</b>
+                {isQuarantine ? (
+                    <b className="inv-label-quarantine-badge">CÁCH LY</b>
+                ) : (
+                    bag.bloodGroup && <b className="ss-label-group">{bag.bloodGroup}</b>
+                )}
             </div>
+            {isQuarantine && (
+                <div className="inv-label-quarantine-banner">
+                    CHƯA XÉT NGHIỆM - CẤM CẤP PHÁT LÂM SÀNG
+                </div>
+            )}
             <BarcodeSvg value={bag.barcode} />
             <dl className="ss-label-rows">
                 <dt>Mã ID</dt>

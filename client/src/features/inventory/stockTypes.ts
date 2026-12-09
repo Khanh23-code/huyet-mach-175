@@ -34,6 +34,7 @@ export interface BagQuery {
     componentType?: string
     search?: string
     locationId?: string
+    requiresZoneRelocation?: boolean
     pageNumber?: number
     pageSize?: number
 }
@@ -42,6 +43,7 @@ export interface InventoryOverview {
     totalBags: number
     totalVolumeMl: number
     availableBags: number
+    reservedBags: number
     expiringSoonBags: number
     disposalPendingBags: number
     testingOrProcessingBags: number
@@ -92,6 +94,7 @@ export interface ExpiringQuery {
     componentType?: string
     storageLocationId?: string
     status?: string
+    search?: string
     pageNumber?: number
     pageSize?: number
 }

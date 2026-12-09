@@ -64,7 +64,7 @@ export const ROUTE_GROUPS: RouteGroup[] = [
             { key: 'stock', label: 'Tồn kho & kiểm kê', path: '/inventory/stock', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
             { key: 'lab-tests', label: 'Xét nghiệm túi máu', path: '/inventory/lab-tests', requiredPermission: PERMISSIONS.LAB_VIEW },
             { key: 'processing', label: 'Điều chế chế phẩm', path: '/inventory/processing', requiredPermission: PERMISSIONS.PROCESSING_VIEW },
-            { key: 'disposals', label: 'Xử lý hủy túi máu', path: '/inventory/disposals', requiredPermission: PERMISSIONS.DISPOSAL_EDIT },
+            { key: 'disposals', label: 'Xử lý hủy túi máu', path: '/inventory/disposals', requiredPermission: PERMISSIONS.DISPOSAL_VIEW },
             { key: 'disposal-approvals', label: 'Phê duyệt biên bản hủy', path: '/inventory/disposal-approvals', requiredPermission: PERMISSIONS.DISPOSAL_APPROVE },
             { key: 'expiry-alerts', label: 'Cảnh báo cận hạn', path: '/inventory/expiring', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
         ],
@@ -75,10 +75,10 @@ export const ROUTE_GROUPS: RouteGroup[] = [
         label: 'Yêu cầu máu (Lâm sàng)',
         icon: <FileTextOutlined />,
         defaultOpen: true,
-        requiredPermission: PERMISSIONS.BLOOD_REQUEST_EDIT,
         children: [
-            { key: 'clinical-requests', label: 'Lập phiếu & Theo dõi', path: '/clinical/requests', requiredPermission: PERMISSIONS.BLOOD_REQUEST_EDIT },
-            { key: 'clinical-handovers', label: 'Nhận & truyền túi máu', path: '/clinical/handovers', requiredPermission: PERMISSIONS.BLOOD_REQUEST_EDIT },
+            { key: 'clinical-requests', label: 'Lập phiếu & Theo dõi', path: '/clinical/requests', requiredPermission: PERMISSIONS.BLOOD_REQUEST_VIEW },
+            { key: 'clinical-handovers', label: 'Nhận & truyền túi máu', path: '/clinical/handovers', requiredPermission: PERMISSIONS.BLOOD_REQUEST_VIEW },
+            { key: 'clinical-returns', label: 'Hoàn trả túi máu', path: '/clinical/returns', requiredPermission: PERMISSIONS.BLOOD_RETURN_EDIT },
         ],
     },
     {
@@ -87,7 +87,6 @@ export const ROUTE_GROUPS: RouteGroup[] = [
         label: 'Điều phối Kho máu',
         icon: <BarChartOutlined />,
         defaultOpen: true,
-        requiredPermission: PERMISSIONS.BLOOD_REQUEST_APPROVE,
         children: [
             {
                 key: 'supply-demand',
@@ -108,9 +107,10 @@ export const ROUTE_GROUPS: RouteGroup[] = [
                 requiredPermission: PERMISSIONS.BLOOD_REQUEST_APPROVE,
             },
             {
-                key: 'returns-scan', label: 'Tiếp nhận hoàn trả',
+                key: 'returns-scan',
+                label: 'Tiếp nhận hoàn trả',
                 path: '/inventory/returns',
-                requiredPermission: PERMISSIONS.BLOOD_RETURN_APPROVE
+                requiredPermission: PERMISSIONS.BLOOD_RETURN_APPROVE,
             },
         ],
     },
@@ -132,7 +132,12 @@ export const ROUTE_GROUPS: RouteGroup[] = [
         icon: <SettingOutlined />,
         defaultOpen: true,
         children: [
-            { key: 'users', label: 'Người dùng & Phân quyền', path: '/admin/users', requiredPermission: PERMISSIONS.USERS_VIEW },
+            {
+                key: 'users',
+                label: 'Người dùng & Phân quyền',
+                path: '/admin/users',
+                requiredPermission: [PERMISSIONS.USERS_VIEW, PERMISSIONS.ROLES_VIEW],
+            },
             // TODO: audit-logs, parameters, donation-sites, integrations: thêm khi có trang + mã quyền
         ],
     },

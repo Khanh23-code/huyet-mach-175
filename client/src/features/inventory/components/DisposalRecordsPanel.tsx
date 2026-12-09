@@ -12,14 +12,15 @@ interface Props {
     canEdit: boolean
 }
 
-const PAGE_SIZE = 20
+const DEFAULT_PAGE_SIZE = 20
 
 export default function DisposalRecordsPanel({ canEdit }: Props) {
     const [status, setStatus] = useState<string | undefined>()
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [openId, setOpenId] = useState<string | null>(null)
 
-    const { data, isLoading, isFetching } = useDisposals({ status, pageNumber: page, pageSize: PAGE_SIZE })
+    const { data, isLoading, isFetching } = useDisposals({ status, pageNumber: page, pageSize })
     const cancel = useCancelDisposal()
     const execute = useExecuteDisposal()
 
@@ -94,10 +95,15 @@ export default function DisposalRecordsPanel({ canEdit }: Props) {
                 locale={{ emptyText: 'Chưa có biên bản nào' }}
                 pagination={{
                     current: page,
-                    pageSize: PAGE_SIZE,
+                    pageSize,
                     total: data?.totalCount ?? 0,
-                    showSizeChanger: false,
-                    onChange: setPage,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50', '100'],
+                    showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} biên bản`,
+                    onChange: (p, ps) => {
+                        setPage(ps !== pageSize ? 1 : p)
+                        setPageSize(ps)
+                    },
                 }}
                 columns={[
                     { title: 'Mã biên bản', dataIndex: 'disposalCode', render: (v: string) => <span className="inv-mono">{v}</span> },

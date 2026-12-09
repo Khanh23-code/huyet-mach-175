@@ -6,6 +6,7 @@ export const REASON_OPTIONS: { value: DisposalReason; label: string }[] = [
     { value: 'EXPIRED', label: 'Hết hạn sử dụng' },
     { value: 'HEMOLYSIS', label: 'Máu tán huyết / biến chất' },
     { value: 'DAMAGED_BAG', label: 'Hỏng túi / rò rỉ' },
+    { value: 'COLD_CHAIN_BREACH', label: 'Vi phạm dây chuyền lạnh' },
     { value: 'OTHER', label: 'Lý do khác' },
 ]
 

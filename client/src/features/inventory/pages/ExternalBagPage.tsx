@@ -29,7 +29,7 @@ interface FormValues {
 
 const toLabel = (r: RegisterExternalResponse): LabelData => ({
     barcode: r.barcode,
-    bloodGroup: r.bloodGroup,
+    isQuarantine: true,
     volumeMl: r.volumeMl,
     collectedAt: r.collectedAt,
     expiredAt: r.expiredAt,
@@ -154,6 +154,8 @@ export default function ExternalBagPage() {
                                 rules={[{ required: true, message: 'Vui lòng chọn vị trí lưu trữ' }]}
                             >
                                 <Select
+                                    style={{ width: '100%' }}
+                                    popupMatchSelectWidth={false}
                                     placeholder="Chọn tủ / ngăn biệt trữ..."
                                     loading={locLoading}
                                     options={locations}
