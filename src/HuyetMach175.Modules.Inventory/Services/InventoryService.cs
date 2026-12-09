@@ -37,33 +37,20 @@ public class InventoryService : IInventoryService
 
         if (!string.IsNullOrWhiteSpace(filter.BloodType))
         {
-            var btStr = filter.BloodType.Trim().ToUpperInvariant();
-            if (Enum.TryParse<BloodType>(btStr, true, out var parsedBloodType))
-            {
-                query = query.Where(b => b.BloodType == parsedBloodType);
-            }
+            var parsedBloodType = ParseBloodTypeOrThrow(filter.BloodType);
+            query = query.Where(b => b.BloodType == parsedBloodType);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.RhFactor))
         {
-            var rhStr = filter.RhFactor.Trim().ToUpperInvariant();
-            if (rhStr is "+" or "POS" or "POSITIVE")
-            {
-                query = query.Where(b => b.RhFactor == RhFactor.POSITIVE);
-            }
-            else if (rhStr is "-" or "NEG" or "NEGATIVE")
-            {
-                query = query.Where(b => b.RhFactor == RhFactor.NEGATIVE);
-            }
+            var parsedRh = ParseRhFactorOrThrow(filter.RhFactor);
+            query = query.Where(b => b.RhFactor == parsedRh);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.ComponentType))
         {
-            var componentCode = InventoryProcessing.MapComponentCode(filter.ComponentType);
-            if (componentCode.HasValue)
-            {
-                query = query.Where(b => b.ComponentType != null && b.ComponentType.TypeCode == componentCode.Value);
-            }
+            var componentCode = ParseComponentCodeOrThrow(filter.ComponentType);
+            query = query.Where(b => b.ComponentType != null && b.ComponentType.TypeCode == componentCode);
         }
 
         if (filter.IsExpiringSoon == true)
@@ -76,11 +63,26 @@ public class InventoryService : IInventoryService
             var stStr = filter.Status.Trim().ToUpperInvariant();
             if (stStr is "EXPIRED")
             {
-                query = query.Where(b => b.ExpiredAt < now && b.Status != BagStatus.DISCARDED && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED);
+                query = query.Where(b =>
+                    b.ExpiredAt < now &&
+                    b.Status != BagStatus.DISCARDED &&
+                    b.Status != BagStatus.TRANSFUSED &&
+                    b.Status != BagStatus.ISSUED &&
+                    b.Status != BagStatus.PROCESSED);
             }
-            else if (stStr is "DISPOSAL_PENDING" or "DISCARDED")
+            else if (stStr is "DISPOSAL_PENDING")
             {
-                query = query.Where(b => b.Status == BagStatus.DISCARDED || (b.ExpiredAt < now && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED));
+                query = query.Where(b =>
+                    b.Status == BagStatus.LOCKED ||
+                    (b.ExpiredAt < now &&
+                     b.Status != BagStatus.DISCARDED &&
+                     b.Status != BagStatus.TRANSFUSED &&
+                     b.Status != BagStatus.ISSUED &&
+                     b.Status != BagStatus.PROCESSED));
+            }
+            else if (stStr is "DISCARDED")
+            {
+                query = query.Where(b => b.Status == BagStatus.DISCARDED);
             }
             else if (stStr is "TESTING")
             {
@@ -101,64 +103,94 @@ public class InventoryService : IInventoryService
                     query = query.Where(b => b.Status == parsedStatus);
                 }
             }
+            else
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Trạng thái lọc tồn kho '{filter.Status}' không hợp lệ.");
+            }
         }
 
-        var bags = await query
-            .Select(b => new
+        var groupedRows = await query
+            .GroupBy(b => new
             {
-                b.BagId,
                 b.BloodType,
                 b.RhFactor,
                 ComponentCode = b.ComponentType != null ? b.ComponentType.TypeCode : ComponentCode.WB,
                 ComponentTypeName = b.ComponentType != null ? b.ComponentType.TypeName : "Máu toàn phần",
-                b.VolumeMl,
-                b.ExpiredAt,
-                b.Status
+                b.Status,
+                IsExpired = b.ExpiredAt < now,
+                IsExpiringSoon = b.ExpiredAt >= now && b.ExpiredAt <= expiringThreshold
+            })
+            .Select(g => new
+            {
+                g.Key.BloodType,
+                g.Key.RhFactor,
+                g.Key.ComponentCode,
+                g.Key.ComponentTypeName,
+                g.Key.Status,
+                g.Key.IsExpired,
+                g.Key.IsExpiringSoon,
+                BagCount = g.Count(),
+                TotalVolumeMl = g.Sum(x => x.VolumeMl)
             })
             .ToListAsync();
 
-        var totalBags = bags.Count;
-        var totalVolumeMl = bags.Sum(b => b.VolumeMl);
+        var totalBags = groupedRows.Sum(r => r.BagCount);
+        var totalVolumeMl = groupedRows.Sum(r => r.TotalVolumeMl);
 
-        var availableBags = bags.Count(b => b.Status == BagStatus.AVAILABLE && b.ExpiredAt >= now);
+        var availableBags = groupedRows
+            .Where(r => r.Status == BagStatus.AVAILABLE && !r.IsExpired)
+            .Sum(r => r.BagCount);
 
-        var expiringSoonBags = bags.Count(b =>
-            (b.Status == BagStatus.AVAILABLE ||
-             b.Status == BagStatus.READY_TESTING ||
-             b.Status == BagStatus.TESTED_PASSED ||
-             b.Status == BagStatus.LOCKED ||
-             b.Status == BagStatus.RESERVED) &&
-            b.ExpiredAt >= now &&
-            b.ExpiredAt <= expiringThreshold);
+        var reservedBags = groupedRows
+            .Where(r => r.Status == BagStatus.RESERVED && !r.IsExpired)
+            .Sum(r => r.BagCount);
 
-        var disposalPendingBags = bags.Count(b =>
-            b.Status == BagStatus.DISCARDED ||
-            (b.ExpiredAt < now && b.Status != BagStatus.TRANSFUSED && b.Status != BagStatus.ISSUED));
+        var expiringSoonBags = groupedRows
+            .Where(r =>
+                (r.Status == BagStatus.AVAILABLE ||
+                 r.Status == BagStatus.READY_TESTING ||
+                 r.Status == BagStatus.TESTED_PASSED ||
+                 r.Status == BagStatus.LOCKED ||
+                 r.Status == BagStatus.RESERVED) &&
+                r.IsExpiringSoon)
+            .Sum(r => r.BagCount);
 
-        var testingOrProcessingBags = bags.Count(b =>
-            b.Status == BagStatus.NEWLY_COLLECTED ||
-            b.Status == BagStatus.READY_TESTING ||
-            b.Status == BagStatus.TESTED_PASSED ||
-            b.Status == BagStatus.PROCESSED);
+        var disposalPendingBags = groupedRows
+            .Where(r =>
+                r.Status == BagStatus.LOCKED ||
+                (r.IsExpired &&
+                 r.Status != BagStatus.DISCARDED &&
+                 r.Status != BagStatus.TRANSFUSED &&
+                 r.Status != BagStatus.ISSUED &&
+                 r.Status != BagStatus.PROCESSED))
+            .Sum(r => r.BagCount);
+
+        var testingOrProcessingBags = groupedRows
+            .Where(r =>
+                r.Status == BagStatus.NEWLY_COLLECTED ||
+                r.Status == BagStatus.READY_TESTING ||
+                r.Status == BagStatus.TESTED_PASSED)
+            .Sum(r => r.BagCount);
 
         var overview = new InventoryOverviewDto
         {
             TotalBags = totalBags,
             TotalVolumeMl = totalVolumeMl,
             AvailableBags = availableBags,
+            ReservedBags = reservedBags,
             ExpiringSoonBags = expiringSoonBags,
             DisposalPendingBags = disposalPendingBags,
             TestingOrProcessingBags = testingOrProcessingBags
         };
 
-        var breakdown = bags
-            .GroupBy(b => new
+        var breakdown = groupedRows
+            .GroupBy(r => new
             {
-                b.BloodType,
-                b.RhFactor,
-                b.ComponentCode,
-                b.ComponentTypeName,
-                Status = InventoryProcessing.ResolveEffectiveStatus(b.Status, b.ExpiredAt, now)
+                r.BloodType,
+                r.RhFactor,
+                r.ComponentCode,
+                r.ComponentTypeName,
+                Status = ResolveEffectiveStatusFromFlags(r.Status, r.IsExpired)
             })
             .Select(g => new InventoryBreakdownItemDto
             {
@@ -168,8 +200,8 @@ public class InventoryService : IInventoryService
                 ComponentType = InventoryProcessing.FormatComponentCode(g.Key.ComponentCode),
                 ComponentTypeName = g.Key.ComponentTypeName,
                 Status = g.Key.Status,
-                TotalBags = g.Count(),
-                TotalVolumeMl = g.Sum(x => x.VolumeMl)
+                TotalBags = g.Sum(x => x.BagCount),
+                TotalVolumeMl = g.Sum(x => x.TotalVolumeMl)
             })
             .OrderBy(i => i.BloodType)
             .ThenBy(i => i.RhFactor)
@@ -205,42 +237,36 @@ public class InventoryService : IInventoryService
 
         if (!string.IsNullOrWhiteSpace(filter.BloodType))
         {
-            var btStr = filter.BloodType.Trim().ToUpperInvariant();
-            if (Enum.TryParse<BloodType>(btStr, true, out var parsedBloodType))
-            {
-                query = query.Where(b => b.BloodType == parsedBloodType);
-            }
+            var parsedBloodType = ParseBloodTypeOrThrow(filter.BloodType);
+            query = query.Where(b => b.BloodType == parsedBloodType);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.RhFactor))
         {
-            var rhStr = filter.RhFactor.Trim().ToUpperInvariant();
-            if (rhStr is "+" or "POS" or "POSITIVE")
-            {
-                query = query.Where(b => b.RhFactor == RhFactor.POSITIVE);
-            }
-            else if (rhStr is "-" or "NEG" or "NEGATIVE")
-            {
-                query = query.Where(b => b.RhFactor == RhFactor.NEGATIVE);
-            }
+            var parsedRh = ParseRhFactorOrThrow(filter.RhFactor);
+            query = query.Where(b => b.RhFactor == parsedRh);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.ComponentType))
         {
-            var componentCode = InventoryProcessing.MapComponentCode(filter.ComponentType);
-            if (componentCode.HasValue)
-            {
-                query = query.Where(b => b.ComponentType != null && b.ComponentType.TypeCode == componentCode.Value);
-            }
+            var componentCode = ParseComponentCodeOrThrow(filter.ComponentType);
+            query = query.Where(b => b.ComponentType != null && b.ComponentType.TypeCode == componentCode);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var kw = filter.Search.Trim();
+            query = query.Where(b => EF.Functions.ILike(b.Barcode, $"%{kw}%"));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
         {
             var stStr = filter.Status.Trim().ToUpperInvariant();
-            if (Enum.TryParse<BagStatus>(stStr, true, out var parsedStatus))
+            if (!Enum.TryParse<BagStatus>(stStr, true, out var parsedStatus))
             {
-                query = query.Where(b => b.Status == parsedStatus);
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Trạng thái túi máu '{filter.Status}' không hợp lệ.");
             }
+            query = query.Where(b => b.Status == parsedStatus);
         }
         else
         {
@@ -451,5 +477,54 @@ public class InventoryService : IInventoryService
             RelocatedBy = userId,
             Message = $"Điều chuyển túi máu {bloodBag.Barcode} sang vị trí '{newLocName}' thành công."
         };
+    }
+
+    private static BloodType ParseBloodTypeOrThrow(string rawBloodType)
+    {
+        var btStr = rawBloodType.Trim().ToUpperInvariant();
+        if (!Enum.TryParse<BloodType>(btStr, true, out var parsed))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Nhóm máu ABO '{rawBloodType}' không hợp lệ.");
+        }
+        return parsed;
+    }
+
+    private static RhFactor ParseRhFactorOrThrow(string rawRh)
+    {
+        var rhStr = rawRh.Trim().ToUpperInvariant();
+        return rhStr switch
+        {
+            "+" or "POS" or "POSITIVE" => RhFactor.POSITIVE,
+            "-" or "NEG" or "NEGATIVE" => RhFactor.NEGATIVE,
+            _ => throw new HttpException(StatusCodes.Status400BadRequest, $"Yếu tố Rh '{rawRh}' không hợp lệ.")
+        };
+    }
+
+    private static ComponentCode ParseComponentCodeOrThrow(string rawComponent)
+    {
+        var componentCode = InventoryProcessing.MapComponentCode(rawComponent);
+        if (!componentCode.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Loại chế phẩm máu '{rawComponent}' không hợp lệ.");
+        }
+        return componentCode.Value;
+    }
+
+    private static string ResolveEffectiveStatusFromFlags(BagStatus status, bool isExpired)
+    {
+        if (status == BagStatus.DISCARDED)
+        {
+            return BagStatus.DISCARDED.ToString();
+        }
+
+        if (isExpired
+            && status != BagStatus.TRANSFUSED
+            && status != BagStatus.ISSUED
+            && status != BagStatus.PROCESSED)
+        {
+            return "EXPIRED";
+        }
+
+        return status.ToString();
     }
 }

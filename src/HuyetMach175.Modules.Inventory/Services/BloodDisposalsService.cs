@@ -43,18 +43,20 @@ public class BloodDisposalsService : IBloodDisposalsService
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
         {
-            if (Enum.TryParse<DisposalStatus>(filter.Status.Trim(), true, out var parsedStatus))
+            if (!Enum.TryParse<DisposalStatus>(filter.Status.Trim(), true, out var parsedStatus))
             {
-                query = query.Where(r => r.Status == parsedStatus);
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Trạng thái biên bản hủy '{filter.Status}' không hợp lệ.");
             }
+            query = query.Where(r => r.Status == parsedStatus);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Reason))
         {
-            if (Enum.TryParse<DisposalReason>(filter.Reason.Trim(), true, out var parsedReason))
+            if (!Enum.TryParse<DisposalReason>(filter.Reason.Trim(), true, out var parsedReason))
             {
-                query = query.Where(r => r.Reason == parsedReason);
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Lý do tiêu hủy '{filter.Reason}' không hợp lệ.");
             }
+            query = query.Where(r => r.Reason == parsedReason);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))

@@ -328,6 +328,8 @@ public class BloodRequestsService : IBloodRequestsService
 
         var query = _context.BloodRequests
             .AsNoTracking()
+            .Include(r => r.Doctor)
+                .ThenInclude(d => d!.Department)
             .Include(r => r.Items)
             .Where(r => r.DoctorId == doctorId);
 

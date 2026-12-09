@@ -34,8 +34,7 @@ export default function StockPage() {
     const cards = [
         { label: 'Tổng túi máu', value: o?.totalBags, sub: 'Trong kho' },
         { label: 'Có sẵn', value: o?.availableBags, sub: 'Sẵn sàng cấp phát' },
-        // TODO(BE): overview chưa có số túi "Đặt chỗ" (sprint sau) -> tạm 0
-        { label: 'Đặt chỗ', value: 0, sub: 'Chờ bàn giao' },
+        { label: 'Đặt chỗ', value: o?.reservedBags, sub: 'Chờ bàn giao' },
         { label: 'Kiểm dịch', value: o?.testingOrProcessingBags, sub: 'Đang xét nghiệm / điều chế' },
         { label: 'Cận hạn', value: o?.expiringSoonBags, sub: '≤ 3 ngày' },
     ]

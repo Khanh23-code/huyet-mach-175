@@ -47,10 +47,12 @@ public sealed class NotificationsInboxService : INotificationsInboxService
     {
         var safePageNumber = Math.Max(1, pageNumber);
         var safePageSize = Math.Clamp(pageSize, 1, 50);
+        var nowUtc = DateTime.UtcNow;
 
         var baseQuery = _context.Notifications
             .AsNoTracking()
-            .Where(n => n.RecipientUserId == currentUserId);
+            .Where(n => n.RecipientUserId == currentUserId &&
+                        (n.ExpiresAt == null || n.ExpiresAt > nowUtc));
 
         var unreadCount = await baseQuery
             .CountAsync(n => !n.IsRead, cancellationToken);
@@ -96,9 +98,14 @@ public sealed class NotificationsInboxService : INotificationsInboxService
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        var nowUtc = DateTime.UtcNow;
         var count = await _context.Notifications
             .AsNoTracking()
-            .CountAsync(n => n.RecipientUserId == currentUserId && !n.IsRead, cancellationToken);
+            .CountAsync(
+                n => n.RecipientUserId == currentUserId &&
+                     !n.IsRead &&
+                     (n.ExpiresAt == null || n.ExpiresAt > nowUtc),
+                cancellationToken);
 
         return new UnreadCountResponse(count);
     }

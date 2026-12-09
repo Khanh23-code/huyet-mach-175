@@ -6,6 +6,7 @@ public class ClinicalBloodRequestDto
 {
     public Guid RequestId { get; set; }
     public string RequestCode { get; set; } = string.Empty;
+    public string? DepartmentName { get; set; }
     public string PatientCode { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
     public BloodType PatientBloodType { get; set; }

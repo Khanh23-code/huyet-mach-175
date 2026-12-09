@@ -12,8 +12,8 @@ public static class BloodRequestMappings
     {
         RequestStatus.DRAFT => 0,
         RequestStatus.PENDING => 1,
-        RequestStatus.READY => 2,
-        RequestStatus.COMPLETED => 3,
+        RequestStatus.READY => 3,
+        RequestStatus.COMPLETED => 4,
         RequestStatus.REJECTED => -1,
         _ => 0
     };
@@ -24,6 +24,7 @@ public static class BloodRequestMappings
         {
             RequestId = request.RequestId,
             RequestCode = request.RequestCode,
+            DepartmentName = request.Doctor?.Department?.DepartmentName,
             PatientCode = request.PatientCode,
             PatientName = request.PatientName,
             PatientBloodType = request.PatientBloodType,

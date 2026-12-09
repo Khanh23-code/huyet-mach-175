@@ -15,13 +15,21 @@ interface Props {
     onCreated: () => void
 }
 
-const VALID_REASONS: DisposalReason[] = ['EXPIRED', 'INFECTIOUS_POSITIVE', 'HEMOLYSIS', 'DAMAGED_BAG', 'OTHER']
-const PAGE_SIZE = 20
+const VALID_REASONS: DisposalReason[] = [
+    'EXPIRED',
+    'INFECTIOUS_POSITIVE',
+    'HEMOLYSIS',
+    'DAMAGED_BAG',
+    'COLD_CHAIN_BREACH',
+    'OTHER',
+]
+const DEFAULT_PAGE_SIZE = 20
 
 export default function DisposalCandidatesPanel({ presetBarcode, presetReason, canEdit, onCreated }: Props) {
     const [keyword, setKeyword] = useState(presetBarcode)
     const [search, setSearch] = useState(presetBarcode)
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [selected, setSelected] = useState<Record<string, DisposalCandidate>>({})
     const resolvedPresetReason: DisposalReason | null =
         presetReason && VALID_REASONS.includes(presetReason as DisposalReason)
@@ -37,7 +45,7 @@ export default function DisposalCandidatesPanel({ presetBarcode, presetReason, c
     const { data, isLoading, isFetching } = useDisposalCandidates({
         search: search || undefined,
         pageNumber: page,
-        pageSize: PAGE_SIZE,
+        pageSize,
     })
 
     useEffect(() => {
@@ -123,10 +131,15 @@ export default function DisposalCandidatesPanel({ presetBarcode, presetReason, c
                     }}
                     pagination={{
                         current: page,
-                        pageSize: PAGE_SIZE,
+                        pageSize,
                         total: data?.totalCount ?? 0,
-                        showSizeChanger: false,
-                        onChange: setPage,
+                        showSizeChanger: true,
+                        pageSizeOptions: ['10', '20', '50', '100'],
+                        showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} túi máu`,
+                        onChange: (p, ps) => {
+                            setPage(ps !== pageSize ? 1 : p)
+                            setPageSize(ps)
+                        },
                     }}
                     columns={[
                         { title: 'Barcode', dataIndex: 'barcode', render: (v: string) => <span className="inv-mono">{v}</span> },

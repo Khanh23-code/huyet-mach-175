@@ -19,7 +19,12 @@ public static class BloodCompatibilityRules
 
     public static string FormatBloodGroup(BloodType bloodType, RhFactor rhFactor)
     {
-        var rhSymbol = rhFactor == RhFactor.POSITIVE ? "+" : "-";
+        var rhSymbol = rhFactor switch
+        {
+            RhFactor.POSITIVE => "+",
+            RhFactor.NEGATIVE => "-",
+            _ => throw new ArgumentOutOfRangeException(nameof(rhFactor), rhFactor, "Yếu tố Rh không hợp lệ.")
+        };
         return $"{bloodType}{rhSymbol}";
     }
 

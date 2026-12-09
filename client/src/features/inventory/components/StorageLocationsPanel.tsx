@@ -11,7 +11,7 @@ import type { StorageLocation, StorageZone } from '../types'
 import StorageLocationFormModal from './StorageLocationFormModal'
 import LocationBagsModal from './LocationBagsModal'
 
-const PAGE_SIZE = 10
+const DEFAULT_PAGE_SIZE = 10
 
 export default function StorageLocationsPanel() {
     const { message } = App.useApp()
@@ -20,6 +20,7 @@ export default function StorageLocationsPanel() {
     const [zone, setZone] = useState<StorageZone | undefined>()
     const [isActive, setIsActive] = useState<boolean | undefined>()
     const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [editing, setEditing] = useState<StorageLocation | null>(null)
     const [formOpen, setFormOpen] = useState(false)
     const [viewing, setViewing] = useState<StorageLocation | null>(null)
@@ -31,7 +32,7 @@ export default function StorageLocationsPanel() {
     }, [keyword])
 
     const { data, isLoading, isFetching } = useManagedLocations({
-        search: search || undefined, zone, isActive, pageNumber: page, pageSize: PAGE_SIZE,
+        search: search || undefined, zone, isActive, pageNumber: page, pageSize,
     })
 
     const openForm = (l: StorageLocation | null) => { setEditing(l); setFormOpen(true) }
@@ -86,7 +87,18 @@ export default function StorageLocationsPanel() {
                 dataSource={data?.items ?? []}
                 scroll={{ x: 1020 }}
                 locale={{ emptyText: 'Chưa có tủ lưu trữ nào' }}
-                pagination={{ current: page, pageSize: PAGE_SIZE, total: data?.totalCount ?? 0, showSizeChanger: false, onChange: setPage }}
+                pagination={{
+                    current: page,
+                    pageSize,
+                    total: data?.totalCount ?? 0,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50', '100'],
+                    showTotal: (t, [a, b]) => `Hiển thị ${a}–${b} / ${t} vị trí`,
+                    onChange: (p, ps) => {
+                        setPage(ps !== pageSize ? 1 : p)
+                        setPageSize(ps)
+                    },
+                }}
                 columns={[
                     { title: 'Tên tủ', dataIndex: 'refrigeratorName', render: (v: string) => <b>{v}</b> },
                     { title: 'Ngăn / kệ', dataIndex: 'shelfNumber', width: 110 },
