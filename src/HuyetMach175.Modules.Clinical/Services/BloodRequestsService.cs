@@ -409,16 +409,11 @@ public class BloodRequestsService : IBloodRequestsService
 
         if (bloodRequest.DoctorId != currentUserId)
         {
-            var canViewAll = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.UserId == currentUserId && u.IsActive)
-                .SelectMany(u => u.UserRoles)
-                .Where(ur => ur.Role != null && ur.Role.IsActive)
-                .AnyAsync(ur =>
-                    ur.Role!.RoleCode == "SYS" ||
-                    ur.Role.RoleCode == "MGT" ||
-                    ur.Role.RoleCode == "BBNK" ||
-                    ur.Role.RolePermissions.Any(rp => rp.Permission != null && rp.Permission.PermissionCode == "BLOOD_REQUEST_APPROVE"));
+            var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+                _context,
+                currentUserId,
+                "BLOOD_REQUEST_ALL_VIEW",
+                "BLOOD_REQUEST_APPROVE");
 
             if (!canViewAll)
             {

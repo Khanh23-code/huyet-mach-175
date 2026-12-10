@@ -102,18 +102,25 @@ public static class BloodRequestProcessing
         return (patientCode, patientName);
     }
 
-    public static async Task<bool> HasHospitalWideClinicalAccessAsync(ApplicationDbContext context, Guid userId, string approvePermissionCode)
+    public static async Task<bool> HasHospitalWideClinicalAccessAsync(
+        ApplicationDbContext context,
+        Guid userId,
+        params string[] permissionCodes)
     {
+        if (permissionCodes.Length == 0)
+        {
+            return false;
+        }
+
         return await context.Users
             .AsNoTracking()
             .Where(u => u.UserId == userId && u.IsActive)
             .SelectMany(u => u.UserRoles)
             .Where(ur => ur.Role != null && ur.Role.IsActive)
-            .AnyAsync(ur =>
-                ur.Role!.RoleCode == "SYS" ||
-                ur.Role.RoleCode == "MGT" ||
-                ur.Role.RoleCode == "BBNK" ||
-                ur.Role.RolePermissions.Any(rp => rp.Permission != null && rp.Permission.PermissionCode == approvePermissionCode));
+            .SelectMany(ur => ur.Role!.RolePermissions)
+            .AnyAsync(rp =>
+                rp.Permission != null &&
+                permissionCodes.Contains(rp.Permission.PermissionCode));
     }
 
     public static async Task<string> GenerateRequestCodeAsync(ApplicationDbContext context, DateTime nowUtc)
