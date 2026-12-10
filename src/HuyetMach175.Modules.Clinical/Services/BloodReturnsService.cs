@@ -444,6 +444,7 @@ public class BloodReturnsService : IBloodReturnsService
         var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
             _context,
             userId,
+            "BLOOD_RETURN_VIEW_ALL",
             "BLOOD_RETURN_APPROVE");
 
         if (!canViewAll && batch.DepartmentId != currentUser.DepartmentId)
@@ -466,6 +467,7 @@ public class BloodReturnsService : IBloodReturnsService
         var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
             _context,
             userId,
+            "BLOOD_RETURN_VIEW_ALL",
             "BLOOD_RETURN_APPROVE");
 
         var query = BloodReturnProcessing.BuildReturnBatchDetailQuery(_context)
@@ -774,7 +776,11 @@ public class BloodReturnsService : IBloodReturnsService
         var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, userId, "Thông tin người dùng không hợp lệ.");
         BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
 
-        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(_context, userId, "BLOOD_RETURN_APPROVE");
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_RETURN_VIEW_ALL",
+            "BLOOD_RETURN_APPROVE");
 
         var query = _context.BloodReturns
             .AsNoTracking()

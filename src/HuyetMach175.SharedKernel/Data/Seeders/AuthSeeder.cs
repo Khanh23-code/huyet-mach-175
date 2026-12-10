@@ -143,11 +143,13 @@ public static class AuthSeeder
             new() { PermissionCode = "DISPOSAL_APPROVE", PermissionName = "Phê duyệt / Từ chối tiêu hủy túi máu", ModuleCode = "DISPOSAL", ModuleName = "Tiêu hủy máu", ActionType = PermissionAction.APPROVE, Description = "Phê duyệt hoặc từ chối đề xuất tiêu hủy túi máu" },
 
             new() { PermissionCode = "BLOOD_REQUEST_VIEW", PermissionName = "Xem danh sách và chi tiết Phiếu yêu cầu máu", ModuleCode = "BLOOD_REQUEST", ModuleName = "Điều phối máu", ActionType = PermissionAction.VIEW, Description = "Xem danh sách và chi tiết phiếu yêu cầu, cấp phát máu" },
+            new() { PermissionCode = "BLOOD_REQUEST_VIEW_ALL", PermissionName = "Xem Phiếu yêu cầu & Bàn giao máu toàn viện", ModuleCode = "BLOOD_REQUEST_ALL", ModuleName = "Điều phối máu (Toàn viện)", ActionType = PermissionAction.VIEW, Description = "Xem chi tiết phiếu yêu cầu và lô bàn giao máu của tất cả các khoa" },
             new() { PermissionCode = "BLOOD_REQUEST_EDIT", PermissionName = "Tạo, lưu nháp và tiếp nhận máu theo phiếu", ModuleCode = "BLOOD_REQUEST", ModuleName = "Điều phối máu", ActionType = PermissionAction.EDIT, Description = "Bác sĩ lâm sàng lập phiếu yêu cầu máu, xác nhận tiếp nhận và hoàn trả máu" },
             new() { PermissionCode = "BLOOD_REQUEST_APPROVE", PermissionName = "Duyệt, giữ chỗ và cấp phát túi máu", ModuleCode = "BLOOD_REQUEST", ModuleName = "Điều phối máu", ActionType = PermissionAction.APPROVE, Description = "Ngân hàng máu duyệt phiếu yêu cầu, giữ chỗ và xuất kho cấp phát máu" },
             new() { PermissionCode = "BLOOD_REQUEST_CANCEL", PermissionName = "Hủy hoặc từ chối phiếu yêu cầu máu", ModuleCode = "BLOOD_REQUEST", ModuleName = "Điều phối máu", ActionType = PermissionAction.CANCEL, Description = "Hủy phiếu nháp/chờ duyệt hoặc từ chối yêu cầu máu" },
 
             new() { PermissionCode = "BLOOD_RETURN_VIEW", PermissionName = "Xem danh sách và chi tiết Phiếu hoàn trả máu", ModuleCode = "BLOOD_RETURN", ModuleName = "Hoàn trả máu", ActionType = PermissionAction.VIEW, Description = "Xem danh sách và chi tiết phiếu hoàn trả túi máu" },
+            new() { PermissionCode = "BLOOD_RETURN_VIEW_ALL", PermissionName = "Xem Phiếu & Lô hoàn trả máu toàn viện", ModuleCode = "BLOOD_RETURN_ALL", ModuleName = "Hoàn trả máu (Toàn viện)", ActionType = PermissionAction.VIEW, Description = "Xem danh sách và chi tiết phiếu, lô hoàn trả máu của tất cả các khoa" },
             new() { PermissionCode = "BLOOD_RETURN_EDIT", PermissionName = "Lập phiếu hoàn trả túi máu", ModuleCode = "BLOOD_RETURN", ModuleName = "Hoàn trả máu", ActionType = PermissionAction.EDIT, Description = "Lâm sàng lập phiếu hoàn trả túi máu chưa sử dụng" },
             new() { PermissionCode = "BLOOD_RETURN_APPROVE", PermissionName = "Kiểm định và xử lý túi máu hoàn trả", ModuleCode = "BLOOD_RETURN", ModuleName = "Hoàn trả máu", ActionType = PermissionAction.APPROVE, Description = "Ngân hàng máu kiểm định túi máu hoàn trả để tái nhập kho hoặc tiêu hủy" },
         };
@@ -234,7 +236,8 @@ public static class AuthSeeder
                 "CAMPAIGN_VIEW", "CAMPAIGN_APPROVE", "CAMPAIGN_CANCEL",
                 "DONORS_VIEW", "APPOINTMENTS_VIEW", "SURVEY_VIEW", "SCREENING_VIEW", "SESSION_VIEW", "INVENTORY_VIEW", "LAB_VIEW", "PROCESSING_VIEW",
                 "DISPOSAL_VIEW", "DISPOSAL_APPROVE",
-                "BLOOD_REQUEST_VIEW", "BLOOD_RETURN_VIEW"
+                "BLOOD_REQUEST_VIEW", "BLOOD_REQUEST_VIEW_ALL",
+                "BLOOD_RETURN_VIEW", "BLOOD_RETURN_VIEW_ALL"
             },
             ["CLIN"] = new[]
             {

@@ -21,7 +21,6 @@ export const VOLUME_OPTIONS = [
 /**
  * 9 câu của bảng hỏi online (khóa khớp BE: SurveysController / DbInitializer).
  * q1 chỉ là thông tin (đã từng hiến máu), q2..q9 trả lời "Có" sẽ tính là cảnh báo.
- * TODO: BE chưa trả nội dung câu hỏi. Đối chiếu nhãn dưới đây với bảng hỏi trên app người hiến.
  */
 export const QUESTIONS: { key: string; label: string; risk: boolean }[] = [
     { key: 'q1_previous_donation', label: 'Anh/chị đã từng hiến máu chưa?', risk: false },

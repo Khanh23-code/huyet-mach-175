@@ -464,7 +464,11 @@ public class BloodHandoversService : IBloodHandoversService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy lô bàn giao với mã '{normalizedCode}'.");
         }
 
-        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(_context, userId, "BLOOD_REQUEST_APPROVE");
+        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_APPROVE");
         if (!hasHospitalWideAccess)
         {
             BloodRequestProcessing.EnsureSameDepartmentAccess(
@@ -535,7 +539,11 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
-        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(_context, userId, "BLOOD_REQUEST_APPROVE");
+        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_APPROVE");
 
         var query = BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .AsNoTracking()
@@ -603,7 +611,11 @@ public class BloodHandoversService : IBloodHandoversService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy phiên bàn giao #{sessionId}.");
         }
 
-        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(_context, userId, "BLOOD_REQUEST_APPROVE");
+        var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_APPROVE");
         if (!hasHospitalWideAccess)
         {
             BloodRequestProcessing.EnsureSameDepartmentAccess(
