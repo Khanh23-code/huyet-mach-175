@@ -412,7 +412,7 @@ public class BloodRequestsService : IBloodRequestsService
             var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
                 _context,
                 currentUserId,
-                "BLOOD_REQUEST_VIEW_ALL",
+                "BLOOD_REQUEST_ALL_VIEW",
                 "BLOOD_REQUEST_APPROVE");
 
             if (!canViewAll)

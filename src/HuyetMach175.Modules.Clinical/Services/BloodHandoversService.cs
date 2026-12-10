@@ -467,7 +467,7 @@ public class BloodHandoversService : IBloodHandoversService
         var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
             _context,
             userId,
-            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_ALL_VIEW",
             "BLOOD_REQUEST_APPROVE");
         if (!hasHospitalWideAccess)
         {
@@ -542,7 +542,7 @@ public class BloodHandoversService : IBloodHandoversService
         var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
             _context,
             userId,
-            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_ALL_VIEW",
             "BLOOD_REQUEST_APPROVE");
 
         var query = BloodHandoverProcessing.BuildSessionDetailQuery(_context)
@@ -614,7 +614,7 @@ public class BloodHandoversService : IBloodHandoversService
         var hasHospitalWideAccess = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
             _context,
             userId,
-            "BLOOD_REQUEST_VIEW_ALL",
+            "BLOOD_REQUEST_ALL_VIEW",
             "BLOOD_REQUEST_APPROVE");
         if (!hasHospitalWideAccess)
         {
