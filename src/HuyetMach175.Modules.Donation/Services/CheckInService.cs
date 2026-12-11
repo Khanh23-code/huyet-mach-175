@@ -3,6 +3,7 @@ using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Donation.DTOs.Appointments;
 using HuyetMach175.Modules.Donation.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -102,10 +103,29 @@ public class CheckInService : ICheckInService
         var donor = appointment.Donor ?? await _validator.ValidateDonorAsync(appointment.DonorId);
         _validator.ValidateEligibility(donor, today);
 
+        var hasOtherCheckedInToday = await _context.DonationAppointments
+            .AnyAsync(a => a.DonorId == appointment.DonorId &&
+                           a.AppointmentDate == today &&
+                           a.AppointmentId != appointment.AppointmentId &&
+                           a.Status == AppointmentStatus.CHECKED_IN);
+        if (hasOtherCheckedInToday)
+        {
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Người hiến này đã được tiếp nhận (CHECKED_IN) ở một lịch hẹn khác trong ngày hôm nay.");
+        }
+
         appointment.Status = AppointmentStatus.CHECKED_IN;
         appointment.CheckedInAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsUniqueViolation(ex, "uq_active_appointment_per_day"))
+        {
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Người hiến này đã có lịch hẹn đang hoạt động (BOOKED/CHECKED_IN) trong ngày hôm nay.");
+        }
 
         var updated = await _context.DonationAppointments
             .AsNoTracking()
@@ -172,7 +192,15 @@ public class CheckInService : ICheckInService
         };
 
         _context.DonationAppointments.Add(appointment);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsUniqueViolation(ex, "uq_active_appointment_per_day"))
+        {
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Người hiến này đã có lịch hẹn đang hoạt động (BOOKED/CHECKED_IN) trong ngày hôm nay.");
+        }
 
         var created = await _context.DonationAppointments
             .AsNoTracking()
