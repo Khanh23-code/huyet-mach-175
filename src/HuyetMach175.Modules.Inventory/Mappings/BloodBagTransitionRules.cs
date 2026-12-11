@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 
@@ -116,7 +117,7 @@ public static class BloodBagTransitionRules
         if (bag.ExpiredAt <= now)
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Túi máu đã hết hạn sử dụng vào lúc {bag.ExpiredAt.AddHours(7):dd/MM/yyyy HH:mm} (giờ Việt Nam). " +
+                $"Túi máu đã hết hạn sử dụng vào lúc {VietnamClock.ConvertUtcToVietnam(bag.ExpiredAt):dd/MM/yyyy HH:mm} (giờ Việt Nam). " +
                 "Không thể cập nhật trạng thái thủ công. Vui lòng xử lý qua quy trình lập biên bản tiêu hủy.");
         }
 

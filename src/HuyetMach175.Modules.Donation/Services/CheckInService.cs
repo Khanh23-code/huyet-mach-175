@@ -22,7 +22,7 @@ public class CheckInService : ICheckInService
     }
 
     /// <summary>Giờ Việt Nam (UTC+7), không phụ thuộc múi giờ của server.</summary>
-    private static DateTime VietnamNow() => DateTime.UtcNow.AddHours(7);
+    private static DateTime VietnamNow() => VietnamClock.ConvertUtcToVietnam(DateTime.UtcNow);
 
     public async Task<AppointmentDetailDto> CheckInAsync(CheckInAppointmentRequest request)
     {

@@ -127,7 +127,7 @@ public class AppointmentsService : IAppointmentsService
     {
         var donor = await _validator.ValidateDonorAsync(request.DonorId);
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = VietnamClock.CurrentVietnamToday();
         if (request.AppointmentDate < today)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Ngày hẹn không được nằm trong quá khứ.");

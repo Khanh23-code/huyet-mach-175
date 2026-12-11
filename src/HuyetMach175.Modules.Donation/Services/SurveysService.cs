@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Donation.DTOs.Common;
 using HuyetMach175.Modules.Donation.DTOs.Surveys;
 using HuyetMach175.Modules.Donation.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +33,7 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến 100.");
         }
 
-        var targetDate = filter.Date ?? DateOnly.FromDateTime(DateTime.Today);
+        var targetDate = filter.Date ?? VietnamClock.CurrentVietnamToday();
 
         var query = _context.DonationAppointments
             .AsNoTracking()
@@ -154,7 +155,7 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Lịch hẹn này đã bị hủy, không thể nộp bảng khảo sát.");
         }
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = VietnamClock.CurrentVietnamToday();
         if (appointment.AppointmentDate < today)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Lịch hẹn đã quá hạn khám, không thể nộp bảng khảo sát.");

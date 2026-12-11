@@ -14,7 +14,7 @@ public static class BloodReturnProcessing
 {
     public static async Task<string> GenerateReturnCodeAsync(ApplicationDbContext context, DateTime nowUtc)
     {
-        var localDate = nowUtc.AddHours(7);
+        var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc);
         var prefix = $"HT-{localDate:yyMMdd}-";
 
         var countToday = await context.BloodReturns
@@ -33,7 +33,7 @@ public static class BloodReturnProcessing
 
     public static async Task<string> GenerateReturnBatchCodeAsync(ApplicationDbContext context, DateTime nowUtc)
     {
-        var localDate = nowUtc.AddHours(7);
+        var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc);
         var prefix = $"LOT-RT-{localDate:yyyyMMdd}-";
 
         var existingCodes = await context.BloodReturnBatches
@@ -327,7 +327,7 @@ public static class BloodReturnProcessing
             return new List<string>();
         }
 
-        var localDate = nowUtc.AddHours(7);
+        var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc);
         var prefix = $"HT-{localDate:yyMMdd}-";
 
         var existingCodes = await context.BloodReturns

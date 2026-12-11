@@ -72,7 +72,7 @@ public class BloodBagExpirationWorker : BackgroundService
             var notificationService = scope.ServiceProvider.GetService<INotificationIngestionService>();
 
             var now = DateTime.UtcNow;
-            var nowVn = TimeZoneInfo.ConvertTimeFromUtc(now, GetVietnamTimeZone());
+            var nowVn = VietnamClock.ConvertUtcToVietnam(now);
             var nowVnText = nowVn.ToString("dd/MM/yyyy HH:mm");
 
             // Whitelist tường minh — tuyệt đối loại trừ ISSUED, TRANSFUSED, DISCARDED, PROCESSED.
@@ -127,9 +127,7 @@ public class BloodBagExpirationWorker : BackgroundService
                     ? $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber} ({bag.Location.Zone})"
                     : "Chưa phân bổ vị trí";
 
-                var expiredAtVn = TimeZoneInfo.ConvertTimeFromUtc(
-                    DateTime.SpecifyKind(bag.ExpiredAt, DateTimeKind.Utc),
-                    GetVietnamTimeZone());
+                var expiredAtVn = VietnamClock.ConvertUtcToVietnam(bag.ExpiredAt);
 
                 var changeReason = requiresZoneRelocation
                     ? $"Hệ thống tự động khóa do hết hạn ({expiredAtVn:dd/MM/yyyy HH:mm} VN). Cảnh báo lệch phân vùng tại '{locationLabel}', cần chuyển sang tủ chờ hủy (DISPOSAL_HOLD)."
@@ -354,7 +352,7 @@ public class BloodBagExpirationWorker : BackgroundService
     {
         try
         {
-            var localDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, GetVietnamTimeZone()).ToString("yyyy-MM-dd");
+            var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc).ToString("yyyy-MM-dd");
 
             foreach (var alert in alerts)
             {
@@ -396,7 +394,7 @@ public class BloodBagExpirationWorker : BackgroundService
     {
         try
         {
-            var localDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, GetVietnamTimeZone()).ToString("yyyy-MM-dd");
+            var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc).ToString("yyyy-MM-dd");
             foreach (var bag in bagsRequiringRelocation)
             {
                 var locationName = bag.Location != null
@@ -434,23 +432,4 @@ public class BloodBagExpirationWorker : BackgroundService
 
     private static string Truncate255(string value) =>
         value.Length <= 255 ? value : value[..255];
-
-    private static TimeZoneInfo GetVietnamTimeZone()
-    {
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time"); // Windows
-        }
-        catch
-        {
-            try
-            {
-                return TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"); // Linux/macOS
-            }
-            catch
-            {
-                return TimeZoneInfo.CreateCustomTimeZone("UTC+7", TimeSpan.FromHours(7), "Vietnam Standard Time", "Vietnam Standard Time");
-            }
-        }
-    }
 }

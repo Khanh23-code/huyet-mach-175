@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using HuyetMach175.Api.Data;
 using HuyetMach175.SharedKernel.Authorization;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Services;
 
 using HuyetMach175.Modules.Auth;
@@ -21,6 +22,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
 
 builder.Services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+builder.Services.AddSingleton<IVietnamClock, VietnamClock>();
 builder.Services.AddAuthModule(builder.Configuration);
 builder.Services.AddClinicalModule();
 builder.Services.AddDonationModule();

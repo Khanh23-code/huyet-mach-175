@@ -32,7 +32,7 @@ public class DonationSessionsService : IDonationSessionsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến 100.");
         }
 
-        var targetDate = filter.Date ?? DateOnly.FromDateTime(DateTime.Today);
+        var targetDate = filter.Date ?? VietnamClock.CurrentVietnamToday();
 
         var query = _context.DonationSessions
             .AsNoTracking()
@@ -283,6 +283,19 @@ public class DonationSessionsService : IDonationSessionsService
                 "Phiên lấy máu chưa được bắt đầu (chưa sinh túi máu và in tem). Vui lòng bấm 'Bắt đầu' trước khi hoàn tất.");
         }
 
+        if (request.Status == SessionStatus.COMPLETED)
+        {
+            var targetVolumeMl = BloodBagLabel.VolumeMl(session.TargetVolumeMl);
+            var minAllowed = (int)Math.Ceiling(targetVolumeMl * 0.90m);
+            var maxAllowed = (int)Math.Floor(targetVolumeMl * 1.10m);
+            if (Math.Abs(request.ActualVolumeMl!.Value - targetVolumeMl) > targetVolumeMl * 0.10m)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Thể tích thực tế ({request.ActualVolumeMl.Value} ml) vượt quá sai số ±10% so với chỉ định {targetVolumeMl} ml (ngưỡng hợp lệ: {minAllowed}–{maxAllowed} ml). Vui lòng ghi nhận sự cố và hủy phiên (ABORTED) nếu thu gom không đạt tỷ lệ máu – chất chống đông.");
+            }
+        }
+
         session.PhlebotomistId = phlebotomistId;
         session.ActualVolumeMl = request.Status == SessionStatus.COMPLETED ? request.ActualVolumeMl : null;
         session.CollectionIncident = request.CollectionIncident;
@@ -296,7 +309,7 @@ public class DonationSessionsService : IDonationSessionsService
             if (donor != null)
             {
                 donor.TotalDonations += 1;
-                donor.LastDonationDate = DateOnly.FromDateTime(DateTime.Today);
+                donor.LastDonationDate = VietnamClock.CurrentVietnamToday();
             }
 
             existingBag!.VolumeMl = request.ActualVolumeMl!.Value;

@@ -236,7 +236,7 @@ public class BloodDisposalsService : IBloodDisposalsService
                     .Where(b => bagIds.Contains(b.BagId))
                     .ToListAsync();
 
-                var todayPrefix = $"DSP-{DateTime.UtcNow:yyyyMMdd}-";
+                var todayPrefix = $"DSP-{VietnamClock.ConvertUtcToVietnam(now):yyyyMMdd}-";
                 var countToday = await _context.BloodDisposalRecords
                     .CountAsync(r => r.DisposalCode.StartsWith(todayPrefix));
                 var seq = countToday + 1;
