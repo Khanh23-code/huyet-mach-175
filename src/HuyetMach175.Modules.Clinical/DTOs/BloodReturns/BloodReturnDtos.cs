@@ -31,6 +31,7 @@ public class CreateBloodReturnResponse
     public string ReturnCode { get; set; } = string.Empty;
     public Guid? BloodReturnBatchId { get; set; }
     public string? BatchCode { get; set; }
+    public ReturnBatchStatus? BatchStatus { get; set; }
     public Guid AllocationId { get; set; }
     public Guid RequestId { get; set; }
     public string RequestCode { get; set; } = string.Empty;
@@ -90,6 +91,7 @@ public class PendingBloodReturnDto
     public string ReturnCode { get; set; } = string.Empty;
     public Guid? BloodReturnBatchId { get; set; }
     public string? BatchCode { get; set; }
+    public ReturnBatchStatus? BatchStatus { get; set; }
     public Guid AllocationId { get; set; }
     public Guid BagId { get; set; }
     public string Barcode { get; set; } = string.Empty;
@@ -128,6 +130,7 @@ public class ReturnInspectionDto
     public string ReturnCode { get; set; } = string.Empty;
     public Guid? BloodReturnBatchId { get; set; }
     public string? BatchCode { get; set; }
+    public ReturnBatchStatus? BatchStatus { get; set; }
     public Guid AllocationId { get; set; }
     public Guid BagId { get; set; }
     public string Barcode { get; set; } = string.Empty;

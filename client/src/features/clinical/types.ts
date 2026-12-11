@@ -25,7 +25,7 @@ export type RequestStatus = 'DRAFT' | 'PENDING' | 'READY' | 'COMPLETED' | 'REJEC
 
 export type ComponentCode = 'WB' | 'PRBC' | 'FFP' | 'PLT'
 
-export type AllocationStatus = 'RESERVED' | 'ISSUED' | 'COMPLETED' | 'RETURNED'
+export type AllocationStatus = 'RESERVED' | 'ISSUED' | 'COMPLETED' | 'RETURNED' | 'CANCELLED'
 
 export type ReturnFinalAction = 'PENDING_INSPECTION' | 'RESTOCK' | 'DISCARD' | 'CANCELLED'
 
@@ -204,6 +204,7 @@ export interface CreateBloodReturnResponse {
     returnCode: string
     bloodReturnBatchId?: string | null
     batchCode?: string | null
+    batchStatus?: ReturnBatchStatus | null
     allocationId: string
     requestId: string
     requestCode: string
@@ -253,6 +254,7 @@ export interface PendingBloodReturnDto {
     returnCode: string
     bloodReturnBatchId?: string | null
     batchCode?: string | null
+    batchStatus?: ReturnBatchStatus | null
     allocationId: string
     bagId: string
     barcode: string

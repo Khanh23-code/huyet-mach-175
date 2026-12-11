@@ -460,23 +460,46 @@ public class BloodRequestsService : IBloodRequestsService
         var oldStatus = bloodRequest.Status;
         var now = DateTime.UtcNow;
 
+        var hasOpenHandoverSession = await _context.BloodHandoverSessions
+            .AsNoTracking()
+            .AnyAsync(s =>
+                s.RequestId == bloodRequest.RequestId &&
+                (s.Status == HandoverSessionStatus.PREPARING || s.Status == HandoverSessionStatus.DISPATCHED));
+
+        if (hasOpenHandoverSession)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Phiếu yêu cầu {bloodRequest.RequestCode} đang có phiên bàn giao chưa hoàn tất (PREPARING/DISPATCHED). Vui lòng hủy phiên bàn giao trước khi từ chối phiếu.");
+        }
+
         var reservedAllocations = bloodRequest.Allocations
             .Where(a => a.Status == AllocationStatus.RESERVED)
             .ToList();
 
         var releasedBags = new List<BloodBag>();
+        var lockedExpiredBags = new List<BloodBag>();
         foreach (var allocation in reservedAllocations)
         {
+            allocation.Status = AllocationStatus.CANCELLED;
+
             if (allocation.Bag != null && allocation.Bag.Status == BagStatus.RESERVED)
             {
-                allocation.Bag.Status = BagStatus.AVAILABLE;
-                releasedBags.Add(allocation.Bag);
+                if (allocation.Bag.ExpiredAt > now)
+                {
+                    allocation.Bag.Status = BagStatus.AVAILABLE;
+                    releasedBags.Add(allocation.Bag);
+                }
+                else
+                {
+                    allocation.Bag.Status = BagStatus.LOCKED;
+                    if (string.IsNullOrWhiteSpace(allocation.Bag.DiscardReason))
+                    {
+                        allocation.Bag.DiscardReason = "EXPIRED";
+                    }
+                    lockedExpiredBags.Add(allocation.Bag);
+                }
             }
-        }
-
-        if (reservedAllocations.Count > 0)
-        {
-            _context.BloodAllocations.RemoveRange(reservedAllocations);
         }
 
         foreach (var item in bloodRequest.Items)
@@ -501,11 +524,14 @@ public class BloodRequestsService : IBloodRequestsService
             {
                 status = bloodRequest.Status.ToString(),
                 rejectionReason = bloodRequest.RejectionReason,
-                releasedBagIds = releasedBags.Select(b => b.BagId).ToList()
+                cancelledAllocationIds = reservedAllocations.Select(a => a.AllocationId).ToList(),
+                releasedBagIds = releasedBags.Select(b => b.BagId).ToList(),
+                lockedExpiredBagIds = lockedExpiredBags.Select(b => b.BagId).ToList()
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Từ chối phiếu yêu cầu máu {bloodRequest.RequestCode}. Lý do: {reason}. Hoàn trả {releasedBags.Count} túi máu đã giữ chỗ.",
+            ChangeReason = $"Từ chối phiếu yêu cầu máu {bloodRequest.RequestCode}. Lý do: {reason}. Hoàn trả kho {releasedBags.Count} túi máu" +
+                           (lockedExpiredBags.Count > 0 ? $" và khóa {lockedExpiredBags.Count} túi đã hết hạn" : "") + ".",
             CreatedAt = now
         };
 
@@ -522,6 +548,20 @@ public class BloodRequestsService : IBloodRequestsService
                 PerformedById = userId,
                 AuditLogId = auditLog.LogId,
                 Notes = $"Hoàn trả giữ chỗ do từ chối phiếu {bloodRequest.RequestCode}",
+                CreatedAt = now
+            });
+        }
+
+        foreach (var bag in lockedExpiredBags)
+        {
+            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+            {
+                BagId = bag.BagId,
+                FromStatus = BagStatus.RESERVED,
+                ToStatus = BagStatus.LOCKED,
+                PerformedById = userId,
+                AuditLogId = auditLog.LogId,
+                Notes = $"Khóa túi đã hết hạn khi từ chối phiếu {bloodRequest.RequestCode}",
                 CreatedAt = now
             });
         }

@@ -707,7 +707,9 @@ public class BloodHandoversService : IBloodHandoversService
         var allItemsAllocated = session.Request.Items.Count > 0 &&
                                 session.Request.Items.All(i => i.AllocatedUnits >= i.RequestedUnits);
         var allAllocationsDone = session.Request.Allocations
-            .All(a => a.Status == AllocationStatus.COMPLETED || a.Status == AllocationStatus.RETURNED);
+            .All(a => a.Status == AllocationStatus.COMPLETED ||
+                      a.Status == AllocationStatus.RETURNED ||
+                      a.Status == AllocationStatus.CANCELLED);
 
         if (allItemsAllocated && allAllocationsDone)
         {

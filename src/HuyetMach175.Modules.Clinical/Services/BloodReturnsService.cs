@@ -662,11 +662,12 @@ public class BloodReturnsService : IBloodReturnsService
         }
 
         if (bloodReturn?.BloodReturnBatch != null &&
-            (bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.RECEIVED_AT_BBNK ||
+            (bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.DISPATCHED ||
+             bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.RECEIVED_AT_BBNK ||
              bloodReturn.BloodReturnBatch.Status == ReturnBatchStatus.COMPLETED))
         {
             throw new HttpException(StatusCodes.Status409Conflict,
-                $"Lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} đã được Ngân hàng máu tiếp nhận, không thể hủy phiếu hoàn trả.");
+                $"Lô hoàn trả {bloodReturn.BloodReturnBatch.BatchCode} đang ở trạng thái '{bloodReturn.BloodReturnBatch.Status}', không thể hủy phiếu hoàn trả.");
         }
 
         BloodReturnProcessing.ValidatePendingReturnForInspection(
@@ -692,15 +693,32 @@ public class BloodReturnsService : IBloodReturnsService
 
         var now = DateTime.UtcNow;
         var appliedCancelReason = string.IsNullOrWhiteSpace(cancelReason) ? null : cancelReason;
+        var isExpired = bag.ExpiredAt <= now;
 
         bloodReturn.FinalAction = ReturnFinalAction.CANCELLED;
         bloodReturn.Qualified = false;
         bloodReturn.ProcessedAt = now;
-        bag.Status = BagStatus.ISSUED;
+
+        if (!isExpired)
+        {
+            bag.Status = BagStatus.ISSUED;
+        }
+        else
+        {
+            bag.Status = BagStatus.LOCKED;
+            if (string.IsNullOrWhiteSpace(bag.DiscardReason))
+            {
+                bag.DiscardReason = "EXPIRED";
+            }
+        }
+
+        var outcomeText = isExpired
+            ? $"giữ nguyên LOCKED do túi {bag.Barcode} đã hết hạn sử dụng"
+            : $"khôi phục túi {bag.Barcode} về ISSUED";
 
         var changeReason = string.IsNullOrWhiteSpace(appliedCancelReason)
-            ? $"Lâm sàng hủy phiếu hoàn trả {bloodReturn.ReturnCode} lập nhầm; khôi phục túi {bag.Barcode} về ISSUED."
-            : $"Lâm sàng hủy phiếu hoàn trả {bloodReturn.ReturnCode} ({appliedCancelReason}); khôi phục túi {bag.Barcode} về ISSUED.";
+            ? $"Lâm sàng hủy phiếu hoàn trả {bloodReturn.ReturnCode} lập nhầm; {outcomeText}."
+            : $"Lâm sàng hủy phiếu hoàn trả {bloodReturn.ReturnCode} ({appliedCancelReason}); {outcomeText}.";
 
         var auditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_returns",
@@ -712,6 +730,7 @@ public class BloodReturnsService : IBloodReturnsService
                 returnCode = bloodReturn.ReturnCode,
                 finalAction = bloodReturn.FinalAction.ToString(),
                 bagStatus = bag.Status.ToString(),
+                keptLockedDueToExpiry = isExpired,
                 cancelledBy = userId,
                 cancelledAt = now,
                 cancelReason = appliedCancelReason
@@ -724,20 +743,23 @@ public class BloodReturnsService : IBloodReturnsService
         _context.AuditLogs.Add(auditLog);
         await _context.SaveChangesAsync();
 
-        var noteText = string.IsNullOrWhiteSpace(appliedCancelReason)
-            ? $"Khôi phục trạng thái túi máu do hủy phiếu hoàn trả {bloodReturn.ReturnCode}"
-            : $"Khôi phục trạng thái túi máu do hủy phiếu hoàn trả {bloodReturn.ReturnCode}: {appliedCancelReason}";
-
-        _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+        if (!isExpired)
         {
-            BagId = bag.BagId,
-            FromStatus = BagStatus.LOCKED,
-            ToStatus = BagStatus.ISSUED,
-            PerformedById = userId,
-            AuditLogId = auditLog.LogId,
-            Notes = BloodReturnProcessing.Truncate255(noteText),
-            CreatedAt = now
-        });
+            var noteText = string.IsNullOrWhiteSpace(appliedCancelReason)
+                ? $"Khôi phục trạng thái túi máu do hủy phiếu hoàn trả {bloodReturn.ReturnCode}"
+                : $"Khôi phục trạng thái túi máu do hủy phiếu hoàn trả {bloodReturn.ReturnCode}: {appliedCancelReason}";
+
+            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+            {
+                BagId = bag.BagId,
+                FromStatus = BagStatus.LOCKED,
+                ToStatus = BagStatus.ISSUED,
+                PerformedById = userId,
+                AuditLogId = auditLog.LogId,
+                Notes = BloodReturnProcessing.Truncate255(noteText),
+                CreatedAt = now
+            });
+        }
 
         if (bloodReturn.BloodReturnBatch != null && bloodReturn.BloodReturnBatch.Status != ReturnBatchStatus.CANCELLED)
         {
