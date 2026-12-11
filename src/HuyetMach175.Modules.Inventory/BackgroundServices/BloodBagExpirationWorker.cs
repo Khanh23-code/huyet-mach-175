@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,38 +14,43 @@ namespace HuyetMach175.Modules.Inventory.BackgroundServices;
 
 public class BloodBagExpirationWorker : BackgroundService
 {
+    private const int DefaultIntervalMinutes = 30;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<BloodBagExpirationWorker> _logger;
 
-    public BloodBagExpirationWorker(IServiceProvider serviceProvider, ILogger<BloodBagExpirationWorker> logger)
+    public BloodBagExpirationWorker(
+        IServiceProvider serviceProvider,
+        IConfiguration configuration,
+        ILogger<BloodBagExpirationWorker> logger)
     {
         _serviceProvider = serviceProvider;
+        _configuration = configuration;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("BloodBagExpirationWorker is starting.");
+        var intervalMinutes = _configuration.GetValue<int?>("BloodBagExpiration:IntervalMinutes") ?? DefaultIntervalMinutes;
+        if (intervalMinutes < 1)
+        {
+            intervalMinutes = DefaultIntervalMinutes;
+        }
+
+        _logger.LogInformation("BloodBagExpirationWorker is starting with interval {IntervalMinutes} minute(s).", intervalMinutes);
 
         await CheckAndLockExpiredBagsAsync();
 
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(intervalMinutes));
+
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Calculate delay until next 00:00:00 (Vietnam Time UTC+7)
-            var nowVn = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, GetVietnamTimeZone());
-            var tomorrowMidnightVn = nowVn.Date.AddDays(1);
-            var delay = tomorrowMidnightVn - nowVn;
-
-            if (delay <= TimeSpan.Zero)
-            {
-                delay = TimeSpan.FromMinutes(1);
-            }
-
-            _logger.LogInformation("BloodBagExpirationWorker scheduled next run in {DelayHours:0.##} hours at {NextRun}.", delay.TotalHours, tomorrowMidnightVn);
-
             try
             {
-                await Task.Delay(delay, stoppingToken);
+                if (!await timer.WaitForNextTickAsync(stoppingToken))
+                {
+                    break;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -66,14 +72,19 @@ public class BloodBagExpirationWorker : BackgroundService
             var notificationService = scope.ServiceProvider.GetService<INotificationIngestionService>();
 
             var now = DateTime.UtcNow;
+            var nowVn = TimeZoneInfo.ConvertTimeFromUtc(now, GetVietnamTimeZone());
+            var nowVnText = nowVn.ToString("dd/MM/yyyy HH:mm");
 
+            // Whitelist tường minh — tuyệt đối loại trừ ISSUED, TRANSFUSED, DISCARDED, PROCESSED.
             var expiredBags = await context.BloodBags
                 .Include(b => b.Location)
                 .Where(b => b.ExpiredAt <= now &&
-                            b.Status != BagStatus.LOCKED &&
-                            b.Status != BagStatus.DISCARDED &&
-                            b.Status != BagStatus.TRANSFUSED &&
-                            b.Status != BagStatus.PROCESSED)
+                            (b.Status == BagStatus.NEWLY_COLLECTED ||
+                             b.Status == BagStatus.READY_TESTING ||
+                             b.Status == BagStatus.TESTED_PASSED ||
+                             b.Status == BagStatus.AVAILABLE ||
+                             b.Status == BagStatus.RESERVED ||
+                             (b.Status == BagStatus.LOCKED && string.IsNullOrEmpty(b.DiscardReason))))
                 .ToListAsync();
 
             if (expiredBags.Count == 0)
@@ -84,6 +95,10 @@ public class BloodBagExpirationWorker : BackgroundService
             _logger.LogInformation("Found {Count} expired blood bag(s) to automatically lock.", expiredBags.Count);
 
             var bagsRequiringRelocation = new List<BloodBag>();
+            var expiredReservedBagIds = new List<Guid>();
+            var affectedRequestAlerts = new List<ExpiredReservedRequestAlert>();
+
+            await using var transaction = await context.Database.BeginTransactionAsync();
 
             foreach (var bag in expiredBags)
             {
@@ -97,20 +112,32 @@ public class BloodBagExpirationWorker : BackgroundService
                     bagsRequiringRelocation.Add(bag);
                 }
 
+                if (oldStatus == BagStatus.RESERVED)
+                {
+                    expiredReservedBagIds.Add(bag.BagId);
+                }
+
                 bag.Status = BagStatus.LOCKED;
-                bag.DiscardReason = "EXPIRED";
+                if (string.IsNullOrWhiteSpace(bag.DiscardReason))
+                {
+                    bag.DiscardReason = "EXPIRED";
+                }
 
                 var locationLabel = bag.Location != null
                     ? $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber} ({bag.Location.Zone})"
                     : "Chưa phân bổ vị trí";
 
+                var expiredAtVn = TimeZoneInfo.ConvertTimeFromUtc(
+                    DateTime.SpecifyKind(bag.ExpiredAt, DateTimeKind.Utc),
+                    GetVietnamTimeZone());
+
                 var changeReason = requiresZoneRelocation
-                    ? $"Hệ thống tự động khóa do hết hạn ({bag.ExpiredAt:dd/MM/yyyy HH:mm}). Cảnh báo lệch phân vùng tại '{locationLabel}', cần chuyển sang tủ chờ hủy (DISPOSAL_HOLD)."
-                    : $"Hệ thống tự động tạm khóa do hết hạn sử dụng vào lúc {bag.ExpiredAt:dd/MM/yyyy HH:mm}.";
+                    ? $"Hệ thống tự động khóa do hết hạn ({expiredAtVn:dd/MM/yyyy HH:mm} VN). Cảnh báo lệch phân vùng tại '{locationLabel}', cần chuyển sang tủ chờ hủy (DISPOSAL_HOLD)."
+                    : $"Hệ thống tự động tạm khóa do hết hạn sử dụng ({expiredAtVn:dd/MM/yyyy HH:mm} VN) tại lần quét {nowVnText} VN.";
 
                 var statusNote = requiresZoneRelocation
-                    ? $"Tự động khóa do hết hạn lúc 00:00. Cảnh báo: cần chuyển vật lý từ {currentZone} sang tủ chờ hủy (DISPOSAL_HOLD)."
-                    : "Hệ thống tự động tạm khóa do hết hạn sử dụng lúc 00:00";
+                    ? $"Tự động khóa do hết hạn lúc {nowVnText} VN. Cảnh báo: cần chuyển vật lý từ {currentZone} sang tủ chờ hủy (DISPOSAL_HOLD)."
+                    : $"Hệ thống tự động tạm khóa do hết hạn sử dụng lúc {nowVnText} VN.";
 
                 var auditLog = new AuditLog
                 {
@@ -127,7 +154,7 @@ public class BloodBagExpirationWorker : BackgroundService
                     NewState = JsonSerializer.Serialize(new
                     {
                         status = BagStatus.LOCKED.ToString(),
-                        discardReason = "EXPIRED",
+                        discardReason = bag.DiscardReason,
                         locationId = bag.LocationId,
                         locationZone = currentZone?.ToString(),
                         requiresZoneRelocation
@@ -138,38 +165,227 @@ public class BloodBagExpirationWorker : BackgroundService
                     CreatedAt = now
                 };
                 context.AuditLogs.Add(auditLog);
-                await context.SaveChangesAsync();
 
-                var statusLog = new BloodBagStatusLog
+                if (oldStatus != BagStatus.LOCKED)
                 {
-                    BagId = bag.BagId,
-                    FromStatus = oldStatus,
-                    ToStatus = BagStatus.LOCKED,
-                    PerformedById = null,
-                    AuditLogId = auditLog.LogId,
-                    Notes = Truncate255(statusNote),
-                    CreatedAt = now
-                };
-                context.BloodBagStatusLogs.Add(statusLog);
+                    context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+                    {
+                        BagId = bag.BagId,
+                        FromStatus = oldStatus,
+                        ToStatus = BagStatus.LOCKED,
+                        PerformedById = null,
+                        AuditLogId = auditLog.LogId,
+                        Notes = Truncate255(statusNote),
+                        CreatedAt = now
+                    });
+                }
+            }
+
+            if (expiredReservedBagIds.Count > 0)
+            {
+                affectedRequestAlerts = await ReleaseExpiredReservedAllocationsAsync(
+                    context,
+                    expiredReservedBagIds,
+                    now,
+                    nowVnText);
             }
 
             await context.SaveChangesAsync();
-            _logger.LogInformation(
-                "Successfully locked {Count} expired blood bag(s) ({RelocationCount} requiring physical zone relocation).",
-                expiredBags.Count,
-                bagsRequiringRelocation.Count);
+            await transaction.CommitAsync();
 
-            if (notificationService != null && bagsRequiringRelocation.Count > 0)
+            _logger.LogInformation(
+                "Successfully locked {Count} expired blood bag(s) ({RelocationCount} requiring physical zone relocation, {ReservedCount} released from RESERVED).",
+                expiredBags.Count,
+                bagsRequiringRelocation.Count,
+                expiredReservedBagIds.Count);
+
+            if (notificationService != null)
             {
-                await NotifyZoneRelocationRequiredAsync(notificationService, bagsRequiringRelocation, now);
+                if (bagsRequiringRelocation.Count > 0)
+                {
+                    await NotifyZoneRelocationRequiredAsync(notificationService, bagsRequiringRelocation, now);
+                }
+
+                if (affectedRequestAlerts.Count > 0)
+                {
+                    await NotifyExpiredReservedRequestsAsync(notificationService, affectedRequestAlerts, now);
+                }
             }
 
             return expiredBags.Count;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogWarning(ex, "Concurrency conflict detected while locking expired blood bags; will retry on next pass.");
+            return 0;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while checking and locking expired blood bags.");
             return 0;
+        }
+    }
+
+    private static async Task<List<ExpiredReservedRequestAlert>> ReleaseExpiredReservedAllocationsAsync(
+        ApplicationDbContext context,
+        List<Guid> expiredReservedBagIds,
+        DateTime nowUtc,
+        string nowVnText)
+    {
+        var allocations = await context.BloodAllocations
+            .Include(a => a.Bag)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Items)
+            .Where(a => a.Status == AllocationStatus.RESERVED && expiredReservedBagIds.Contains(a.BagId))
+            .ToListAsync();
+
+        var openSessions = await context.BloodHandoverSessions
+            .Include(s => s.Items)
+            .Where(s =>
+                (s.Status == HandoverSessionStatus.PREPARING || s.Status == HandoverSessionStatus.DISPATCHED) &&
+                s.Items.Any(i => expiredReservedBagIds.Contains(i.BagId)))
+            .ToListAsync();
+
+        var expiredSessionCodesByRequestId = new Dictionary<Guid, List<string>>();
+        foreach (var session in openSessions)
+        {
+            var oldSessionStatus = session.Status;
+            session.Status = HandoverSessionStatus.EXPIRED;
+
+            if (!expiredSessionCodesByRequestId.TryGetValue(session.RequestId, out var codes))
+            {
+                codes = new List<string>();
+                expiredSessionCodesByRequestId[session.RequestId] = codes;
+            }
+            codes.Add(session.SessionCode);
+
+            context.AuditLogs.Add(new AuditLog
+            {
+                TableName = "blood_handover_sessions",
+                RecordId = session.HandoverSessionId,
+                ActionType = ActionType.STATUS_CHANGE,
+                OldState = JsonSerializer.Serialize(new { status = oldSessionStatus.ToString() }),
+                NewState = JsonSerializer.Serialize(new
+                {
+                    status = HandoverSessionStatus.EXPIRED.ToString(),
+                    reason = "RESERVED_BAG_EXPIRED",
+                    expiredBagIds = session.Items
+                        .Where(i => expiredReservedBagIds.Contains(i.BagId))
+                        .Select(i => i.BagId)
+                        .ToList()
+                }),
+                PerformedBy = null,
+                IpAddress = "127.0.0.1 (System Worker)",
+                ChangeReason = Truncate255($"Tự động đóng phiên bàn giao {session.SessionCode} lúc {nowVnText} VN do có túi máu trong lô đã hết hạn sử dụng."),
+                CreatedAt = nowUtc
+            });
+        }
+
+        var alerts = new List<ExpiredReservedRequestAlert>();
+
+        foreach (var requestGroup in allocations.Where(a => a.Request != null).GroupBy(a => a.RequestId))
+        {
+            var bloodRequest = requestGroup.First().Request!;
+            var oldRequestStatus = bloodRequest.Status;
+            var expiredBarcodes = new List<string>();
+
+            foreach (var allocation in requestGroup)
+            {
+                allocation.Status = AllocationStatus.CANCELLED;
+
+                if (allocation.Bag != null)
+                {
+                    expiredBarcodes.Add(allocation.Bag.Barcode);
+                    var matchingItem = bloodRequest.Items
+                        .FirstOrDefault(i => i.ComponentTypeId == allocation.Bag.ComponentTypeId && i.AllocatedUnits > 0);
+                    if (matchingItem != null)
+                    {
+                        matchingItem.AllocatedUnits = Math.Max(0, matchingItem.AllocatedUnits - 1);
+                    }
+                }
+            }
+
+            var revertedToPending = false;
+            if (bloodRequest.Status == RequestStatus.READY &&
+                bloodRequest.Items.Any(i => i.AllocatedUnits < i.RequestedUnits))
+            {
+                bloodRequest.Status = RequestStatus.PENDING;
+                revertedToPending = true;
+            }
+
+            context.AuditLogs.Add(new AuditLog
+            {
+                TableName = "blood_requests",
+                RecordId = bloodRequest.RequestId,
+                ActionType = ActionType.STATUS_CHANGE,
+                OldState = JsonSerializer.Serialize(new { status = oldRequestStatus.ToString() }),
+                NewState = JsonSerializer.Serialize(new
+                {
+                    status = bloodRequest.Status.ToString(),
+                    cancelledAllocationIds = requestGroup.Select(a => a.AllocationId).ToList(),
+                    expiredBarcodes,
+                    revertedToPending
+                }),
+                PerformedBy = null,
+                IpAddress = "127.0.0.1 (System Worker)",
+                ChangeReason = Truncate255(
+                    $"Tự động hủy giữ chỗ {expiredBarcodes.Count} túi hết hạn ({string.Join(", ", expiredBarcodes)}) trên phiếu {bloodRequest.RequestCode}" +
+                    (revertedToPending ? " và lùi trạng thái phiếu từ READY về PENDING." : ".")),
+                CreatedAt = nowUtc
+            });
+
+            expiredSessionCodesByRequestId.TryGetValue(bloodRequest.RequestId, out var closedSessions);
+            alerts.Add(new ExpiredReservedRequestAlert(
+                bloodRequest.RequestId,
+                bloodRequest.RequestCode,
+                bloodRequest.DoctorId,
+                expiredBarcodes,
+                revertedToPending,
+                closedSessions ?? new List<string>()));
+        }
+
+        return alerts;
+    }
+
+    private async Task NotifyExpiredReservedRequestsAsync(
+        INotificationIngestionService notificationService,
+        List<ExpiredReservedRequestAlert> alerts,
+        DateTime nowUtc)
+    {
+        try
+        {
+            var localDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, GetVietnamTimeZone()).ToString("yyyy-MM-dd");
+
+            foreach (var alert in alerts)
+            {
+                var bagList = string.Join(", ", alert.ExpiredBarcodes);
+                var statusNote = alert.RevertedToPending
+                    ? " Phiếu đã tự động lùi từ READY về PENDING để chọn túi thay thế."
+                    : string.Empty;
+                var sessionNote = alert.ClosedSessionCodes.Count > 0
+                    ? $" Các phiên bàn giao đang mở ({string.Join(", ", alert.ClosedSessionCodes)}) đã tự động đóng."
+                    : string.Empty;
+
+                var content = $"Túi máu đang giữ chỗ ({bagList}) cho phiếu {alert.RequestCode} đã quá hạn sử dụng và bị hệ thống tự động hủy giữ chỗ.{statusNote}{sessionNote} Vui lòng kiểm tra và điều phối túi máu thay thế ngay.";
+
+                await notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"Khẩn: Túi máu giữ chỗ cho phiếu {alert.RequestCode} đã hết hạn",
+                    Content: content,
+                    NotificationType: "RESERVED_BAG_EXPIRED",
+                    SourceModule: "Inventory",
+                    UserIds: alert.DoctorId.HasValue ? new[] { alert.DoctorId.Value } : null,
+                    PermissionCode: "BLOOD_REQUEST_APPROVE",
+                    SourceEventId: alert.RequestId,
+                    DeduplicationKeyPrefix: $"reserved-bag-expired:{alert.RequestId}:{localDate}",
+                    ResourceType: "blood_request",
+                    ResourceId: alert.RequestId,
+                    ActionPath: "/coordination/queue",
+                    Priority: NotificationPriority.Critical));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send notifications for expired reserved blood bags.");
         }
     }
 
@@ -207,6 +423,14 @@ public class BloodBagExpirationWorker : BackgroundService
             _logger.LogWarning(ex, "Failed to send zone relocation notifications for expired blood bags.");
         }
     }
+
+    private sealed record ExpiredReservedRequestAlert(
+        Guid RequestId,
+        string RequestCode,
+        Guid? DoctorId,
+        List<string> ExpiredBarcodes,
+        bool RevertedToPending,
+        List<string> ClosedSessionCodes);
 
     private static string Truncate255(string value) =>
         value.Length <= 255 ? value : value[..255];

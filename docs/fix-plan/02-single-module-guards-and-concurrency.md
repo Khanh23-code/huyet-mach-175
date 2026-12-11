@@ -21,7 +21,7 @@
 
 ---
 
-## NHÓM 2B — CHỐNG RACE CONDITION, DEADLOCK & SỬA BACKGROUND WORKERS
+## [x] NHÓM 2B — CHỐNG RACE CONDITION, DEADLOCK & SỬA BACKGROUND WORKERS
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Tác động & Kiểm soát |
 | :---: | :--- | :--- | :--- | :--- |

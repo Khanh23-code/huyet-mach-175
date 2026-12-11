@@ -510,14 +510,18 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
+        var loweredCode = normalizedCode.ToLowerInvariant();
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_handover_sessions WHERE LOWER(session_code) = {loweredCode} FOR UPDATE");
 
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Items)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Allocations)
-            .FirstOrDefaultAsync(s => s.SessionCode.ToLower() == normalizedCode.ToLowerInvariant());
+            .FirstOrDefaultAsync(s => s.SessionCode.ToLower() == loweredCode);
 
         if (session == null || session.Request == null)
         {
@@ -532,14 +536,23 @@ public class BloodHandoversService : IBloodHandoversService
         BloodHandoverProcessing.ValidateConfirmReceiveBatchState(session, request?.ConfirmedBagCount, now);
         BloodHandoverProcessing.ValidateExpectedPatientCode(session.Request, userId, request?.ExpectedPatientCode);
 
-        await CompleteSessionReceiptAsync(
-            session,
-            userId,
-            ipAddress,
-            now,
-            $"Lâm sàng quét mã lô {session.SessionCode} và xác nhận tiếp nhận đủ {session.Items.Count} túi cho phiếu {session.Request.RequestCode}.");
+        try
+        {
+            await CompleteSessionReceiptAsync(
+                session,
+                userId,
+                ipAddress,
+                now,
+                $"Lâm sàng quét mã lô {session.SessionCode} và xác nhận tiếp nhận đủ {session.Items.Count} túi cho phiếu {session.Request.RequestCode}.");
 
-        await transaction.CommitAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Lô bàn giao {session.SessionCode} hoặc túi máu trong lô vừa được cập nhật đồng thời. Vui lòng tải lại và kiểm tra.");
+        }
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
     }
@@ -660,6 +673,9 @@ public class BloodHandoversService : IBloodHandoversService
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_handover_sessions WHERE handover_session_id = {sessionId} FOR UPDATE");
+
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Items)
@@ -680,14 +696,23 @@ public class BloodHandoversService : IBloodHandoversService
         BloodHandoverProcessing.ValidateConfirmSessionStateAndBarcodes(session, scannedBarcodes, now);
         BloodHandoverProcessing.ValidateExpectedPatientCode(session.Request, userId, request.ExpectedPatientCode);
 
-        await CompleteSessionReceiptAsync(
-            session,
-            userId,
-            ipAddress,
-            now,
-            $"Lâm sàng xác nhận bàn giao phiên {session.SessionCode} ({session.Items.Count} túi) cho phiếu {session.Request.RequestCode}.");
+        try
+        {
+            await CompleteSessionReceiptAsync(
+                session,
+                userId,
+                ipAddress,
+                now,
+                $"Lâm sàng xác nhận bàn giao phiên {session.SessionCode} ({session.Items.Count} túi) cho phiếu {session.Request.RequestCode}.");
 
-        await transaction.CommitAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Phiên bàn giao {session.SessionCode} hoặc túi máu trong phiên vừa được cập nhật đồng thời. Vui lòng tải lại và kiểm tra.");
+        }
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
     }
