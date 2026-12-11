@@ -5,9 +5,58 @@ using Microsoft.AspNetCore.Http;
 
 namespace HuyetMach175.Modules.Inventory.Mappings;
 
+public sealed record BloodBagUnlockContext(
+    bool HasActiveDisposal,
+    bool HasFailedOrPositiveLabTest,
+    bool HasPassedLabTest,
+    bool HasDiscardReturn,
+    bool HasPendingReturnInspection,
+    bool IsExternalBag)
+{
+    public static readonly BloodBagUnlockContext Empty = new(false, false, false, false, false, false);
+
+    public string? GetUnlockBlockReason(BagStatus? targetStatus = null)
+    {
+        if (HasActiveDisposal)
+        {
+            return "Túi máu đang nằm trong một biên bản tiêu hủy đang chờ xử lý. Vui lòng hoàn tất hoặc rút biên bản tiêu hủy trước khi mở khóa.";
+        }
+
+        if (HasFailedOrPositiveLabTest)
+        {
+            return "Túi máu có kết quả xét nghiệm sàng lọc KHÔNG ĐẠT (FAILED) hoặc dương tính tác nhân truyền nhiễm (TTI). Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
+        }
+
+        if (HasDiscardReturn)
+        {
+            return "Túi máu đã bị kiểm định hoàn trả kết luận TIÊU HỦY (DISCARD). Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
+        }
+
+        if (HasPendingReturnInspection)
+        {
+            return "Túi máu đang nằm trong phiếu hoàn trả chờ kiểm định (PENDING_INSPECTION). Vui lòng xử lý qua màn hình Kiểm định hoàn trả thay vì mở khóa thủ công.";
+        }
+
+        if (targetStatus == BagStatus.AVAILABLE && !HasPassedLabTest && !IsExternalBag)
+        {
+            return "Túi máu chưa có kết quả xét nghiệm sàng lọc ĐẠT (PASSED), không thể mở khóa trực tiếp sang Sẵn sàng (AVAILABLE). Chỉ có thể chuyển về Chờ xét nghiệm (READY_TESTING).";
+        }
+
+        return null;
+    }
+
+    public bool CanUnlock => GetUnlockBlockReason() == null;
+    public bool CanUnlockToAvailable => GetUnlockBlockReason(BagStatus.AVAILABLE) == null;
+}
+
 public static class BloodBagTransitionRules
 {
-    public static void ValidateTransition(BloodBag bag, BagStatus targetStatus, bool hasActiveDisposal, DateTime now)
+    public static void ValidateTransition(
+        BloodBag bag,
+        BagStatus targetStatus,
+        BloodBagUnlockContext unlockContext,
+        string? notes,
+        DateTime now)
     {
         // Chốt chặn 1: Xét nghiệm đạt (TESTED_PASSED) bắt buộc từ lab-tests
         if (targetStatus == BagStatus.TESTED_PASSED)
@@ -30,18 +79,36 @@ public static class BloodBagTransitionRules
                 "Không thể chuyển ngược trạng thái về NEWLY_COLLECTED (Mới thu gom).");
         }
 
-        // Chốt chặn 4: Đã hủy không thể đổi
+        // Chốt chặn 4: Terminal States (DISCARDED, TRANSFUSED, PROCESSED) — cấm tuyệt đối mọi chuyển đổi
         if (bag.Status == BagStatus.DISCARDED)
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 "Túi máu đã bị tiêu hủy (DISCARDED), không thể thực hiện bất kỳ thao tác chuyển trạng thái nào.");
         }
 
-        // Chốt chặn 5: Đã truyền không thể đổi
         if (bag.Status == BagStatus.TRANSFUSED)
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 "Túi máu đã được truyền cho bệnh nhân (TRANSFUSED), không thể thay đổi trạng thái.");
+        }
+
+        if (bag.Status == BagStatus.PROCESSED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                "Túi máu gốc đã được điều chế tách thành phần (PROCESSED), đây là trạng thái kết thúc của túi mẹ và không thể thay đổi.");
+        }
+
+        // Chốt chặn 5: Khóa chuyển tay đối với túi đang ISSUED hoặc RESERVED (tránh phá vỡ 1:1 Lock & luồng Lâm sàng)
+        if (bag.Status == BagStatus.ISSUED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                "Không thể chuyển trạng thái thủ công đối với túi máu đang ở trạng thái Đã xuất kho (ISSUED). Mọi thay đổi phải thực hiện qua luồng Xác nhận truyền máu hoặc Hoàn trả từ Lâm sàng.");
+        }
+
+        if (bag.Status == BagStatus.RESERVED)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                "Không thể chuyển trạng thái thủ công đối với túi máu đang được Đặt giữ (RESERVED). Vui lòng thao tác qua luồng Điều phối / Bàn giao hoặc hủy đặt giữ trên phiếu yêu cầu.");
         }
 
         // Chốt chặn 6: Túi đã hết hạn sử dụng không được cập nhật trạng thái thủ công ở bất kỳ đích nào.
@@ -60,37 +127,33 @@ public static class BloodBagTransitionRules
                 $"Túi máu hiện tại đã ở trạng thái '{BloodBagMappings.FormatLifecycleStatusLabel(bag.Status)}' ({bag.Status}).");
         }
 
-        // Chốt chặn 8: Kiểm tra biên bản hủy đang chờ xử lý
-        if (bag.Status == BagStatus.LOCKED && hasActiveDisposal)
+        // Chốt chặn 8: No-Resurrection Guard khi mở khóa từ LOCKED
+        if (bag.Status == BagStatus.LOCKED)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                "Túi máu đang nằm trong một biên bản tiêu hủy đang chờ xử lý. Vui lòng hoàn tất hoặc rút biên bản tiêu hủy trước khi mở khóa.");
+            var blockReason = unlockContext.GetUnlockBlockReason(targetStatus);
+            if (blockReason != null)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, blockReason);
+            }
+
+            if (string.IsNullOrWhiteSpace(notes))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    "Bắt buộc nhập ghi chú (lý do thẩm định) khi mở khóa túi máu từ trạng thái Tạm khóa (LOCKED).");
+            }
         }
 
-        if (bag.Status == BagStatus.ISSUED && targetStatus == BagStatus.TRANSFUSED)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                "Không thể chuyển thủ công từ ISSUED sang TRANSFUSED tại Kho. Lâm sàng bắt buộc xác nhận truyền máu tại giường bệnh.");
-        }
-
-        if (bag.Status == BagStatus.ISSUED && targetStatus == BagStatus.AVAILABLE)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                "Không thể chuyển thủ công từ ISSUED về AVAILABLE tại Kho. Túi chưa sử dụng phải đi qua luồng lập phiếu hoàn trả của Lâm sàng và kiểm định tiếp nhận.");
-        }
-
-        // Chốt chặn 9: State Machine logic
+        // Chốt chặn 9: State Machine whitelist (không wildcard, không đường vòng cấp phát)
         bool isValid = (bag.Status, targetStatus) switch
         {
             (BagStatus.NEWLY_COLLECTED, BagStatus.READY_TESTING) => true,
+            (BagStatus.NEWLY_COLLECTED, BagStatus.LOCKED) => true,
+            (BagStatus.READY_TESTING, BagStatus.LOCKED) => true,
             (BagStatus.TESTED_PASSED, BagStatus.AVAILABLE) => true,
-            (BagStatus.AVAILABLE, BagStatus.RESERVED) => true,
-            (BagStatus.RESERVED, BagStatus.ISSUED) => true,
-            (BagStatus.RESERVED, BagStatus.AVAILABLE) => true,
-            (_, BagStatus.LOCKED) => true,
+            (BagStatus.TESTED_PASSED, BagStatus.LOCKED) => true,
+            (BagStatus.AVAILABLE, BagStatus.LOCKED) => true,
             (BagStatus.LOCKED, BagStatus.AVAILABLE) => true,
             (BagStatus.LOCKED, BagStatus.READY_TESTING) => true,
-            (BagStatus.LOCKED, BagStatus.TESTED_PASSED) => true,
             _ => false
         };
 
