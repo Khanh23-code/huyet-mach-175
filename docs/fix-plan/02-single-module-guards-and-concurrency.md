@@ -7,7 +7,7 @@
 
 ---
 
-## NHÓM 2A — BỊT LỖ HỔNG HỒI SINH TÚI MÁU (`NO-RESURRECTION GUARD`) TRÊN 10 TRẠNG THÁI HIỆN TẠI
+## [x] NHÓM 2A — BỊT LỖ HỔNG HỒI SINH TÚI MÁU (`NO-RESURRECTION GUARD`) TRÊN 10 TRẠNG THÁI HIỆN TẠI
 
 > **Mục tiêu:** Vá khẩn cấp các lỗi P0 hồi sinh túi TTI+ / túi hết hạn / túi `PROCESSED` ngay trên bộ enum hiện có, **trước khi** chuyển đổi lên 17 trạng thái ở Phần 6.
 

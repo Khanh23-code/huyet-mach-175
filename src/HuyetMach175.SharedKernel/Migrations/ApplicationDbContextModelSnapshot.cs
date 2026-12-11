@@ -214,6 +214,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("volume_ml");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("BagId");
 
                     b.HasIndex("Barcode")
@@ -225,7 +231,10 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.HasIndex("ParentBagId");
 
-                    b.HasIndex("SessionId");
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_blood_bags_primary_session")
+                        .HasFilter("session_id IS NOT NULL AND parent_bag_id IS NULL");
 
                     b.HasIndex("ExternalUnitName", "ExternalCode")
                         .IsUnique()
@@ -528,6 +537,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("HandoverSessionId");
 
                     b.HasIndex("CancelledBy");
@@ -692,7 +707,10 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.HasIndex("RequestId");
 
-                    b.ToTable("blood_request_items");
+                    b.ToTable("blood_request_items", t =>
+                        {
+                            t.HasCheckConstraint("ck_blood_request_items_allocated_lte_requested", "allocated_units >= 0 AND allocated_units <= requested_units");
+                        });
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodReturn", b =>
@@ -985,7 +1003,7 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasIndex("DonorId", "AppointmentDate")
                         .IsUnique()
                         .HasDatabaseName("uq_active_appointment_per_day")
-                        .HasFilter("status = 'BOOKED'");
+                        .HasFilter("status IN ('BOOKED', 'CHECKED_IN')");
 
                     b.ToTable("donation_appointments");
                 });
@@ -1160,6 +1178,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("target_volume_ml");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("SessionId");
 

@@ -16,6 +16,9 @@ public class DonationSessionConfiguration : IEntityTypeConfiguration<DonationSes
         builder.Property(s => s.Status)
             .HasConversion<string>();
 
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
+
         builder.HasOne(s => s.Appointment)
             .WithOne(da => da.DonationSession)
             .HasForeignKey<DonationSession>(s => s.AppointmentId)
