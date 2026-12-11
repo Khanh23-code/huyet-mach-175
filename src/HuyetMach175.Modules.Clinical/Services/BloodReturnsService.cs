@@ -5,6 +5,7 @@ using HuyetMach175.Modules.Clinical.DTOs.BloodReturns;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -25,11 +26,15 @@ public class BloodReturnsService : IBloodReturnsService
         var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, userId, "Thông tin người lập phiếu hoàn trả không hợp lệ.");
         var (returnReason, _) = BloodReturnProcessing.ValidateCreateReturnInput(request);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
+        return await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
+            _context,
+            async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        var allocation = await _context.BloodAllocations
-            .Include(a => a.Bag)
-                .ThenInclude(b => b!.ComponentType)
+                var allocation = await _context.BloodAllocations
+                    .Include(a => a.Bag)
+                        .ThenInclude(b => b!.ComponentType)
             .Include(a => a.BloodReturns)
             .Include(a => a.Request)
                 .ThenInclude(r => r!.Doctor)
@@ -114,6 +119,8 @@ public class BloodReturnsService : IBloodReturnsService
         await transaction.CommitAsync();
 
         return bloodReturn.ToCreateResponse(allocation, currentUser, isEligibleForRestockEvaluation, failedChecklistFlags);
+            },
+            "Không thể sinh mã phiếu hoàn trả máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
 
     public async Task<ReturnBatchDto> CreateAndDispatchReturnBatchAsync(
@@ -196,9 +203,13 @@ public class BloodReturnsService : IBloodReturnsService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Danh sách túi hoàn trả bị trùng mã barcode: {string.Join(", ", duplicateBagCodes)}.");
         }
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
+        var (createdBatchId, createdAt) = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
+            _context,
+            async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        var loweredBarcodes = normalizedItems.Select(i => i.BagCode.ToLowerInvariant()).ToList();
+                var loweredBarcodes = normalizedItems.Select(i => i.BagCode.ToLowerInvariant()).ToList();
         var bags = await _context.BloodBags
             .Include(b => b.ComponentType)
             .Where(b => loweredBarcodes.Contains(b.Barcode.ToLower()))
@@ -415,7 +426,11 @@ public class BloodReturnsService : IBloodReturnsService
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return await LoadReturnBatchDtoAsync(batch.Id, now);
+        return (batch.Id, now);
+            },
+            "Không thể sinh mã lô hoặc phiếu hoàn trả máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
+
+        return await LoadReturnBatchDtoAsync(createdBatchId, createdAt);
     }
 
     public async Task<ReturnBatchDto> GetReturnBatchByCodeAsync(string batchCode, Guid userId)

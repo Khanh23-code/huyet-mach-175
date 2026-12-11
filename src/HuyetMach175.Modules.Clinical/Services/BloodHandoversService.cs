@@ -4,6 +4,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -38,75 +39,83 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAndValidateReservedBatchAsync(
+        var sessionId = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
             _context,
-            normalizedBarcodes,
-            request.RequestId,
-            now);
-
-        var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
-        var expiresAt = now.AddMinutes(request.TimeoutMinutes);
-
-        var session = new BloodHandoverSession
-        {
-            SessionCode = sessionCode,
-            RequestId = bloodRequest.RequestId,
-            InitiatedBy = userId,
-            DispatchedBy = userId,
-            Status = HandoverSessionStatus.DISPATCHED,
-            CreatedAt = now,
-            DispatchedAt = now,
-            ExpiresAt = expiresAt,
-            Items = allocations.Select(a => new BloodHandoverSessionItem
+            async () =>
             {
-                AllocationId = a.AllocationId,
-                BagId = a.BagId,
-                IsScannedAtDispatch = true,
-                ScannedAt = now
-            }).ToList()
-        };
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        _context.BloodHandoverSessions.Add(session);
-        await _context.SaveChangesAsync();
+                var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAndValidateReservedBatchAsync(
+                    _context,
+                    normalizedBarcodes,
+                    request.RequestId,
+                    now);
 
-        var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
-            session,
-            bloodRequest,
-            bags.Count,
-            request.TimeoutMinutes,
-            now);
-        if (handoverNotification != null)
-        {
-            _context.Notifications.Add(handoverNotification);
-        }
+                var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
+                var expiresAt = now.AddMinutes(request.TimeoutMinutes);
 
-        _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
-            "blood_handover_sessions",
-            session.HandoverSessionId,
-            ActionType.INSERT,
-            null,
-            new
-            {
-                sessionCode = session.SessionCode,
-                status = session.Status.ToString(),
-                requestId = bloodRequest.RequestId,
-                requestCode = bloodRequest.RequestCode,
-                timeoutMinutes = request.TimeoutMinutes,
-                expiresAt,
-                bagIds = bags.Select(b => b.BagId).ToList(),
-                barcodes = bags.Select(b => b.Barcode).ToList()
+                var session = new BloodHandoverSession
+                {
+                    SessionCode = sessionCode,
+                    RequestId = bloodRequest.RequestId,
+                    InitiatedBy = userId,
+                    DispatchedBy = userId,
+                    Status = HandoverSessionStatus.DISPATCHED,
+                    CreatedAt = now,
+                    DispatchedAt = now,
+                    ExpiresAt = expiresAt,
+                    Items = allocations.Select(a => new BloodHandoverSessionItem
+                    {
+                        AllocationId = a.AllocationId,
+                        BagId = a.BagId,
+                        IsScannedAtDispatch = true,
+                        ScannedAt = now
+                    }).ToList()
+                };
+
+                _context.BloodHandoverSessions.Add(session);
+                await _context.SaveChangesAsync();
+
+                var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
+                    session,
+                    bloodRequest,
+                    bags.Count,
+                    request.TimeoutMinutes,
+                    now);
+                if (handoverNotification != null)
+                {
+                    _context.Notifications.Add(handoverNotification);
+                }
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_handover_sessions",
+                    session.HandoverSessionId,
+                    ActionType.INSERT,
+                    null,
+                    new
+                    {
+                        sessionCode = session.SessionCode,
+                        status = session.Status.ToString(),
+                        requestId = bloodRequest.RequestId,
+                        requestCode = bloodRequest.RequestCode,
+                        timeoutMinutes = request.TimeoutMinutes,
+                        expiresAt,
+                        bagIds = bags.Select(b => b.BagId).ToList(),
+                        barcodes = bags.Select(b => b.Barcode).ToList()
+                    },
+                    userId,
+                    ipAddress,
+                    $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
+                    now));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return session.HandoverSessionId;
             },
-            userId,
-            ipAddress,
-            $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
-            now));
+            "Không thể sinh mã phiên bàn giao do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
+        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, sessionId, userId, now);
     }
 
     public async Task<HandoverSessionDto> OpenHandoverBatchAsync(OpenHandoverBatchRequest request, Guid userId, string? ipAddress)
@@ -132,61 +141,69 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAllocatedBagsForOpenBatchAsync(
+        var sessionId = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
             _context,
-            request.RequestId,
-            request.Barcodes,
-            now);
-
-        var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
-        var expiresAt = now.AddMinutes(request.TimeoutMinutes);
-
-        var session = new BloodHandoverSession
-        {
-            SessionCode = sessionCode,
-            RequestId = bloodRequest.RequestId,
-            InitiatedBy = userId,
-            Status = HandoverSessionStatus.PREPARING,
-            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
-            CreatedAt = now,
-            ExpiresAt = expiresAt,
-            Items = allocations.Select(a => new BloodHandoverSessionItem
+            async () =>
             {
-                AllocationId = a.AllocationId,
-                BagId = a.BagId,
-                IsScannedAtDispatch = false,
-                ScannedAt = null
-            }).ToList()
-        };
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        _context.BloodHandoverSessions.Add(session);
-        await _context.SaveChangesAsync();
+                var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAllocatedBagsForOpenBatchAsync(
+                    _context,
+                    request.RequestId,
+                    request.Barcodes,
+                    now);
 
-        _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
-            "blood_handover_sessions",
-            session.HandoverSessionId,
-            ActionType.INSERT,
-            null,
-            new
-            {
-                batchCode = session.SessionCode,
-                status = session.Status.ToString(),
-                requestId = bloodRequest.RequestId,
-                requestCode = bloodRequest.RequestCode,
-                bagIds = bags.Select(b => b.BagId).ToList(),
-                barcodes = bags.Select(b => b.Barcode).ToList()
+                var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
+                var expiresAt = now.AddMinutes(request.TimeoutMinutes);
+
+                var session = new BloodHandoverSession
+                {
+                    SessionCode = sessionCode,
+                    RequestId = bloodRequest.RequestId,
+                    InitiatedBy = userId,
+                    Status = HandoverSessionStatus.PREPARING,
+                    Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
+                    CreatedAt = now,
+                    ExpiresAt = expiresAt,
+                    Items = allocations.Select(a => new BloodHandoverSessionItem
+                    {
+                        AllocationId = a.AllocationId,
+                        BagId = a.BagId,
+                        IsScannedAtDispatch = false,
+                        ScannedAt = null
+                    }).ToList()
+                };
+
+                _context.BloodHandoverSessions.Add(session);
+                await _context.SaveChangesAsync();
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_handover_sessions",
+                    session.HandoverSessionId,
+                    ActionType.INSERT,
+                    null,
+                    new
+                    {
+                        batchCode = session.SessionCode,
+                        status = session.Status.ToString(),
+                        requestId = bloodRequest.RequestId,
+                        requestCode = bloodRequest.RequestCode,
+                        bagIds = bags.Select(b => b.BagId).ToList(),
+                        barcodes = bags.Select(b => b.Barcode).ToList()
+                    },
+                    userId,
+                    ipAddress,
+                    $"Mở phiên đóng gói lô bàn giao {session.SessionCode} ({bags.Count} túi giữ chỗ) cho phiếu {bloodRequest.RequestCode}.",
+                    now));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return session.HandoverSessionId;
             },
-            userId,
-            ipAddress,
-            $"Mở phiên đóng gói lô bàn giao {session.SessionCode} ({bags.Count} túi giữ chỗ) cho phiếu {bloodRequest.RequestCode}.",
-            now));
+            "Không thể sinh mã lô bàn giao do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
+        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, sessionId, userId, now);
     }
 
     public async Task<HandoverSessionDto> ScanBagForDispatchAsync(Guid sessionId, ScanBagForDispatchRequest request, Guid userId, string? ipAddress)

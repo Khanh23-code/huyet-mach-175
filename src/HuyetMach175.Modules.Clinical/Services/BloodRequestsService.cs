@@ -6,6 +6,7 @@ using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -42,78 +43,84 @@ public class BloodRequestsService : IBloodRequestsService
 
         var now = DateTime.UtcNow;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var requestCode = await BloodRequestProcessing.GenerateRequestCodeAsync(_context, now);
-        var status = request.IsDraft ? RequestStatus.DRAFT : RequestStatus.PENDING;
-
-        var entity = new BloodRequest
-        {
-            RequestCode = requestCode,
-            DoctorId = doctorId,
-            PatientCode = patientCode,
-            PatientName = patientName,
-            PatientBloodType = request.PatientBloodType,
-            PatientRh = request.PatientRh,
-            UrgencyLevel = request.UrgencyLevel,
-            Diagnosis = request.Diagnosis?.Trim(),
-            Status = status,
-            CreatedAt = now
-        };
-
-        _context.BloodRequests.Add(entity);
-        await _context.SaveChangesAsync();
-
-        foreach (var item in request.Items)
-        {
-            _context.BloodRequestItems.Add(new BloodRequestItem
+        return await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
+            _context,
+            async () =>
             {
-                RequestId = entity.RequestId,
-                ComponentTypeId = item.ComponentTypeId,
-                RequestedUnits = item.RequestedUnits,
-                AllocatedUnits = 0
-            });
-        }
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        var auditLog = new AuditLog
-        {
-            TableName = "blood_requests",
-            RecordId = entity.RequestId,
-            ActionType = ActionType.INSERT,
-            OldState = null,
-            NewState = JsonSerializer.Serialize(new
-            {
-                requestId = entity.RequestId,
-                requestCode = entity.RequestCode,
-                doctorId = entity.DoctorId,
-                patientCode = entity.PatientCode,
-                patientName = entity.PatientName,
-                patientBloodType = entity.PatientBloodType.ToString(),
-                patientRh = entity.PatientRh.ToString(),
-                urgencyLevel = entity.UrgencyLevel.ToString(),
-                status = entity.Status.ToString(),
-                totalRequestedUnits = request.Items.Sum(i => i.RequestedUnits)
-            }),
-            PerformedBy = doctorId,
-            IpAddress = ipAddress,
-            ChangeReason = request.IsDraft
-                ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode})."
-                : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
-            CreatedAt = now
-        };
+                var requestCode = await BloodRequestProcessing.GenerateRequestCodeAsync(_context, now);
+                var status = request.IsDraft ? RequestStatus.DRAFT : RequestStatus.PENDING;
 
-        _context.AuditLogs.Add(auditLog);
-        await _context.SaveChangesAsync();
+                var entity = new BloodRequest
+                {
+                    RequestCode = requestCode,
+                    DoctorId = doctorId,
+                    PatientCode = patientCode,
+                    PatientName = patientName,
+                    PatientBloodType = request.PatientBloodType,
+                    PatientRh = request.PatientRh,
+                    UrgencyLevel = request.UrgencyLevel,
+                    Diagnosis = request.Diagnosis?.Trim(),
+                    Status = status,
+                    CreatedAt = now
+                };
 
-        await transaction.CommitAsync();
+                _context.BloodRequests.Add(entity);
+                await _context.SaveChangesAsync();
 
-        return new CreateBloodRequestResponse
-        {
-            RequestId = entity.RequestId,
-            RequestCode = entity.RequestCode,
-            Status = entity.Status,
-            CreatedAt = entity.CreatedAt
-        };
+                foreach (var item in request.Items)
+                {
+                    _context.BloodRequestItems.Add(new BloodRequestItem
+                    {
+                        RequestId = entity.RequestId,
+                        ComponentTypeId = item.ComponentTypeId,
+                        RequestedUnits = item.RequestedUnits,
+                        AllocatedUnits = 0
+                    });
+                }
+
+                var auditLog = new AuditLog
+                {
+                    TableName = "blood_requests",
+                    RecordId = entity.RequestId,
+                    ActionType = ActionType.INSERT,
+                    OldState = null,
+                    NewState = JsonSerializer.Serialize(new
+                    {
+                        requestId = entity.RequestId,
+                        requestCode = entity.RequestCode,
+                        doctorId = entity.DoctorId,
+                        patientCode = entity.PatientCode,
+                        patientName = entity.PatientName,
+                        patientBloodType = entity.PatientBloodType.ToString(),
+                        patientRh = entity.PatientRh.ToString(),
+                        urgencyLevel = entity.UrgencyLevel.ToString(),
+                        status = entity.Status.ToString(),
+                        totalRequestedUnits = request.Items.Sum(i => i.RequestedUnits)
+                    }),
+                    PerformedBy = doctorId,
+                    IpAddress = ipAddress,
+                    ChangeReason = request.IsDraft
+                        ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode})."
+                        : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
+                    CreatedAt = now
+                };
+
+                _context.AuditLogs.Add(auditLog);
+                await _context.SaveChangesAsync();
+
+                await transaction.CommitAsync();
+
+                return new CreateBloodRequestResponse
+                {
+                    RequestId = entity.RequestId,
+                    RequestCode = entity.RequestCode,
+                    Status = entity.Status,
+                    CreatedAt = entity.CreatedAt
+                };
+            },
+            "Không thể sinh mã phiếu yêu cầu máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
 
     public async Task<BloodRequestDetailDto> UpdateDraftBloodRequestAsync(Guid id, UpdateBloodRequestDto request, Guid doctorId, string? ipAddress)

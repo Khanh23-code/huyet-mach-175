@@ -6,6 +6,7 @@ using HuyetMach175.Modules.Clinical.DTOs.BloodCoordination;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -218,8 +219,17 @@ public class BloodCoordinationService : IBloodCoordinationService
         await BloodRequestProcessing.EnsureActiveUserAsync(_context, userId, "Thông tin người thực hiện giữ chỗ không hợp lệ.");
 
         var distinctBagIds = ValidateAllocationInput(requestId, requestItemId, request.BagIds);
+        var orderedBagIds = distinctBagIds.OrderBy(id => id).ToArray();
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        // Khóa hàng theo thứ tự cố định (request -> request_item -> blood_bags) để chống giữ chỗ vượt RequestedUnits và deadlock.
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_requests WHERE request_id = {requestId} FOR UPDATE");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_request_items WHERE request_item_id = {requestItemId} FOR UPDATE");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_bags WHERE bag_id = ANY({orderedBagIds}) ORDER BY bag_id FOR UPDATE");
 
         var bloodRequest = await _context.BloodRequests
             .Include(r => r.Items)
@@ -305,24 +315,46 @@ public class BloodCoordinationService : IBloodCoordinationService
         };
 
         _context.AuditLogs.Add(auditLog);
-        await _context.SaveChangesAsync();
 
-        foreach (var bag in bags)
+        try
         {
-            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
-            {
-                BagId = bag.BagId,
-                FromStatus = BagStatus.AVAILABLE,
-                ToStatus = BagStatus.RESERVED,
-                PerformedById = userId,
-                AuditLogId = auditLog.LogId,
-                Notes = $"Giữ chỗ cho phiếu yêu cầu {bloodRequest.RequestCode}",
-                CreatedAt = now
-            });
-        }
+            await _context.SaveChangesAsync();
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
+            foreach (var bag in bags)
+            {
+                _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+                {
+                    BagId = bag.BagId,
+                    FromStatus = BagStatus.AVAILABLE,
+                    ToStatus = BagStatus.RESERVED,
+                    PerformedById = userId,
+                    AuditLogId = auditLog.LogId,
+                    Notes = $"Giữ chỗ cho phiếu yêu cầu {bloodRequest.RequestCode}",
+                    CreatedAt = now
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Túi máu hoặc phiếu yêu cầu vừa được cập nhật đồng thời bởi người khác. Vui lòng tải lại dữ liệu và thử lại.");
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsUniqueViolation(ex, "uq_active_allocation_per_bag"))
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Một hoặc nhiều túi máu vừa được giữ chỗ cho phiếu yêu cầu khác. Vui lòng chọn lại túi máu.");
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsCheckViolation(ex, "ck_blood_request_items_allocated_lte_requested"))
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Số lượng túi giữ chỗ vượt quá số lượng còn thiếu của y lệnh do có thao tác giữ chỗ đồng thời.");
+        }
 
         return new AllocateBloodBagsResponse
         {
