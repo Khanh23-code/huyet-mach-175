@@ -792,18 +792,25 @@ public class BloodHandoversService : IBloodHandoversService
         _context.AuditLogs.Add(auditLog);
         await _context.SaveChangesAsync();
 
+        var issuerId = session.DispatchedBy ?? session.InitiatedBy;
+        var receiverName = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync();
+        var handoverNote = AuditLogHelper.TruncateSafe(
+            $"Xuất kho và bàn giao theo lô {session.SessionCode} (phiếu {session.Request.RequestCode}). Người nhận Lâm sàng: {receiverName ?? userId.ToString()}");
+
         foreach (var (bag, _) in bagChanges)
         {
-            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
-            {
-                BagId = bag.BagId,
-                FromStatus = BagStatus.RESERVED,
-                ToStatus = BagStatus.ISSUED,
-                PerformedById = userId,
-                AuditLogId = auditLog.LogId,
-                Notes = $"Xuất kho và bàn giao theo lô {session.SessionCode} (phiếu {session.Request.RequestCode})",
-                CreatedAt = now
-            });
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                bag.BagId,
+                BagStatus.RESERVED,
+                BagStatus.ISSUED,
+                issuerId,
+                auditLog.LogId,
+                handoverNote,
+                now));
         }
 
         await _context.SaveChangesAsync();

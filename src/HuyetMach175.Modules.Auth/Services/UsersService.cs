@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
+using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Auth.DTOs.Common;
 using HuyetMach175.Modules.Auth.DTOs.Users;
 using HuyetMach175.Modules.Auth.Mappings;
 using HuyetMach175.SharedKernel.Authorization;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using HuyetMach175.SharedKernel.Services;
 using Microsoft.AspNetCore.Http;
@@ -18,15 +20,18 @@ public class UsersService : IUsersService
     private readonly ApplicationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IMemoryCache _cache;
+    private readonly IAuditContextAccessor? _auditContext;
 
     public UsersService(
         ApplicationDbContext context,
         IPasswordHasher passwordHasher,
-        IMemoryCache cache)
+        IMemoryCache cache,
+        IAuditContextAccessor? auditContext = null)
     {
         _context = context;
         _passwordHasher = passwordHasher;
         _cache = cache;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<UserListItemDto>> GetUsersAsync(UserFilterDto filter)
@@ -212,6 +217,24 @@ public class UsersService : IUsersService
         }
 
         _context.Users.Add(user);
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                username = user.Username,
+                staffCode = user.StaffCode,
+                fullName = user.FullName,
+                departmentId = user.DepartmentId,
+                roles = targetRoles.Select(r => r.RoleCode).ToList(),
+                isActive = user.IsActive
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Tạo mới tài khoản '{user.Username}' ({user.StaffCode}) với vai trò: {string.Join(", ", targetRoles.Select(r => r.RoleCode))}.",
+            _auditContext?.GetClientIpAddress(),
+            user.CreatedAt));
         await _context.SaveChangesAsync();
 
         return await GetUserByIdAsync(user.UserId);
@@ -245,10 +268,34 @@ public class UsersService : IUsersService
 
         await EnsureUniqueAsync(user.Username, user.StaffCode, email, phone, excludeUserId: userId);
 
+        var oldUserState = new
+        {
+            fullName = user.FullName,
+            email = user.Email,
+            phoneNumber = user.PhoneNumber,
+            departmentId = user.DepartmentId
+        };
+
         user.FullName = request.FullName.Trim();
         user.Email = email;
         user.PhoneNumber = phone;
         user.DepartmentId = request.DepartmentId;
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.UPDATE,
+            oldUserState,
+            new
+            {
+                fullName = user.FullName,
+                email = user.Email,
+                phoneNumber = user.PhoneNumber,
+                departmentId = user.DepartmentId
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Cập nhật thông tin tài khoản '{user.Username}'.",
+            _auditContext?.GetClientIpAddress()));
         await _context.SaveChangesAsync();
 
         return await GetUserByIdAsync(userId);
@@ -296,6 +343,8 @@ public class UsersService : IUsersService
             }
         }
 
+        var oldIsActive = user.IsActive;
+        var revokedCount = 0;
         user.IsActive = request.IsActive;
 
         if (request.IsActive == false)
@@ -308,7 +357,20 @@ public class UsersService : IUsersService
             {
                 token.IsRevoked = true;
             }
+            revokedCount = activeTokens.Count;
         }
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.STATUS_CHANGE,
+            new { isActive = oldIsActive },
+            new { isActive = user.IsActive, revokedTokenCount = revokedCount },
+            currentUserId ?? _auditContext?.GetCurrentUserId(),
+            user.IsActive
+                ? $"Mở khóa tài khoản '{user.Username}'."
+                : $"Khóa tài khoản '{user.Username}' (thu hồi {revokedCount} phiên đăng nhập).",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
         _cache.Remove(PermissionAuthorizationHandler.CacheKey(userId)); // khoá/mở khoá có hiệu lực ngay
@@ -374,6 +436,16 @@ public class UsersService : IUsersService
             }
         }
 
+        var oldRoleCodes = user.UserRoles
+            .Where(ur => ur.Role != null)
+            .Select(ur => ur.Role!.RoleCode)
+            .OrderBy(c => c)
+            .ToList();
+        var newRoleCodes = targetRoles
+            .Select(r => r.RoleCode)
+            .OrderBy(c => c)
+            .ToList();
+
         var currentRoles = await _context.UserRoles.Where(ur => ur.UserId == userId).ToListAsync();
         _context.UserRoles.RemoveRange(currentRoles);
 
@@ -386,6 +458,16 @@ public class UsersService : IUsersService
                 CreatedAt = DateTime.UtcNow
             });
         }
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "user_roles",
+            user.UserId,
+            ActionType.UPDATE,
+            new { username = user.Username, roles = oldRoleCodes },
+            new { username = user.Username, roles = newRoleCodes },
+            _auditContext?.GetCurrentUserId(),
+            $"Cập nhật vai trò của '{user.Username}': [{string.Join(", ", oldRoleCodes)}] -> [{string.Join(", ", newRoleCodes)}].",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
         _cache.Remove(PermissionAuthorizationHandler.CacheKey(userId)); // đổi role có hiệu lực ngay
@@ -419,6 +501,16 @@ public class UsersService : IUsersService
 
         var temporaryPassword = GenerateTemporaryPassword(12);
         user.PasswordHash = _passwordHasher.HashPassword(temporaryPassword);
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.UPDATE,
+            null,
+            new { @event = "RESET_PASSWORD", username = user.Username, revokedTokenCount = activeToken.Count },
+            _auditContext?.GetCurrentUserId(),
+            $"Đặt lại mật khẩu cho tài khoản '{user.Username}' và thu hồi {activeToken.Count} phiên đăng nhập.",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
 

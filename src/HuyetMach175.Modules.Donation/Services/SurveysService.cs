@@ -15,10 +15,12 @@ namespace HuyetMach175.Modules.Donation.Services;
 public class SurveysService : ISurveysService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public SurveysService(ApplicationDbContext context)
+    public SurveysService(ApplicationDbContext context, IAuditContextAccessor? auditContext = null)
     {
         _context = context;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<SurveyQueueItemDto>> GetScreeningQueueAsync(SurveyQueueFilterDto filter)
@@ -332,6 +334,9 @@ public class SurveysService : ISurveysService
 
         var now = DateTime.UtcNow;
 
+        var isNewSurvey = appointment.PreScreeningSurvey == null;
+        var oldScreeningStatus = appointment.PreScreeningSurvey?.ScreeningStatus;
+
         if (appointment.PreScreeningSurvey == null)
         {
             appointment.PreScreeningSurvey = new PreScreeningSurvey
@@ -370,6 +375,36 @@ public class SurveysService : ISurveysService
         survey.ScreenedAt = now;
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var clientIp = _auditContext?.GetClientIpAddress();
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "pre_screening_surveys",
+            survey.SurveyId,
+            isNewSurvey ? ActionType.INSERT : ActionType.STATUS_CHANGE,
+            isNewSurvey
+                ? null
+                : new
+                {
+                    screeningStatus = oldScreeningStatus?.ToString()
+                },
+            new
+            {
+                appointmentId = appointment.AppointmentId,
+                donorId = donor?.DonorId,
+                screeningStatus = survey.ScreeningStatus.ToString(),
+                targetVolumeMl = survey.TargetVolumeMl?.ToString(),
+                deferralReason = survey.DeferralReason,
+                weightKg = survey.WeightKg,
+                hemoglobinLevel = survey.HemoglobinLevel,
+                rapidHbsAgNegative = survey.RapidHbsAgNegative,
+                doctorId
+            },
+            doctorId,
+            $"Bác sĩ ghi nhận kết luận khám sàng lọc: {survey.ScreeningStatus}" +
+                (string.IsNullOrWhiteSpace(survey.DeferralReason) ? string.Empty : $" — Lý do: {survey.DeferralReason}"),
+            clientIp,
+            now));
 
         if (donor != null && finalBloodType.HasValue && finalRh.HasValue &&
             (donor.BloodType != finalBloodType || donor.RhFactor != finalRh))

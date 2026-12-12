@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.BloodBags;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -201,7 +202,10 @@ public class BloodBagsService : IBloodBagsService
 
             var bloodGroup = InventoryProcessing.FormatBloodGroup(bloodType, rhFactor);
 
-            _context.AuditLogs.Add(new AuditLog
+            var externalChangeReason = AuditLogHelper.TruncateSafe(
+                $"Tiếp nhận túi máu ngoài từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {locationName}.");
+
+            var externalAuditLog = new AuditLog
             {
                 TableName = "blood_bags",
                 RecordId = bag.BagId,
@@ -220,9 +224,19 @@ public class BloodBagsService : IBloodBagsService
                 }),
                 PerformedBy = userId,
                 IpAddress = ipAddress,
-                ChangeReason = $"Tiếp nhận túi máu ngoài từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {locationName}.",
+                ChangeReason = externalChangeReason,
                 CreatedAt = now
-            });
+            };
+
+            _context.AuditLogs.Add(externalAuditLog);
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                bag.BagId,
+                BagStatus.READY_TESTING,
+                BagStatus.READY_TESTING,
+                userId,
+                externalAuditLog.LogId,
+                externalChangeReason,
+                now));
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();

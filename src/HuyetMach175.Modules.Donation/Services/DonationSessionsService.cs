@@ -14,10 +14,12 @@ namespace HuyetMach175.Modules.Donation.Services;
 public class DonationSessionsService : IDonationSessionsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public DonationSessionsService(ApplicationDbContext context)
+    public DonationSessionsService(ApplicationDbContext context, IAuditContextAccessor? auditContext = null)
     {
         _context = context;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<SessionQueueItemDto>> GetSessionsAsync(SessionQueueFilterDto filter)
@@ -178,6 +180,39 @@ public class DonationSessionsService : IDonationSessionsService
         session.PhlebotomistId = phlebotomistId;
         _context.BloodBags.Add(bag);
 
+        var startIp = _auditContext?.GetClientIpAddress();
+        var startReason = AuditLogHelper.TruncateSafe(
+            $"Bắt đầu phiên lấy máu và khởi tạo túi máu {bag.Barcode} (mục tiêu {bag.VolumeMl} ml).");
+        var startBagAudit = AuditLogHelper.CreateAuditLog(
+            "blood_bags",
+            bag.BagId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                barcode = bag.Barcode,
+                sessionId = session.SessionId,
+                status = bag.Status.ToString(),
+                bloodType = bag.BloodType.ToString(),
+                rhFactor = bag.RhFactor.ToString(),
+                volumeMl = bag.VolumeMl,
+                collectedAt = bag.CollectedAt,
+                expiredAt = bag.ExpiredAt
+            },
+            phlebotomistId,
+            startReason,
+            startIp,
+            now);
+        _context.AuditLogs.Add(startBagAudit);
+        _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+            bag.BagId,
+            BagStatus.NEWLY_COLLECTED,
+            BagStatus.NEWLY_COLLECTED,
+            phlebotomistId,
+            startBagAudit.LogId,
+            startReason,
+            now));
+
         try
         {
             await _context.SaveChangesAsync();
@@ -296,12 +331,14 @@ public class DonationSessionsService : IDonationSessionsService
             }
         }
 
+        var oldSessionStatus = session.Status;
         session.PhlebotomistId = phlebotomistId;
         session.ActualVolumeMl = request.Status == SessionStatus.COMPLETED ? request.ActualVolumeMl : null;
         session.CollectionIncident = request.CollectionIncident;
         session.Status = request.Status;
         session.CompletedAt = now;
 
+        var clientIp = _auditContext?.GetClientIpAddress();
         string? bloodBagBarcode = null;
 
         if (request.Status == SessionStatus.COMPLETED)
@@ -312,19 +349,100 @@ public class DonationSessionsService : IDonationSessionsService
                 donor.LastDonationDate = VietnamClock.CurrentVietnamToday();
             }
 
-            existingBag!.VolumeMl = request.ActualVolumeMl!.Value;
+            var oldVolumeMl = existingBag!.VolumeMl;
+            existingBag.VolumeMl = request.ActualVolumeMl!.Value;
             bloodBagBarcode = existingBag.Barcode;
+
+            var completeReason = AuditLogHelper.TruncateSafe(
+                $"Hoàn tất thu gom máu cho túi {existingBag.Barcode} — thể tích thực tế {existingBag.VolumeMl} ml (chỉ định {BloodBagLabel.VolumeMl(session.TargetVolumeMl)} ml).");
+
+            var bagAudit = AuditLogHelper.CreateAuditLog(
+                "blood_bags",
+                existingBag.BagId,
+                ActionType.UPDATE,
+                new { status = existingBag.Status.ToString(), volumeMl = oldVolumeMl },
+                new { status = existingBag.Status.ToString(), volumeMl = existingBag.VolumeMl, sessionId = session.SessionId },
+                phlebotomistId,
+                completeReason,
+                clientIp,
+                now);
+            _context.AuditLogs.Add(bagAudit);
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                existingBag.BagId,
+                existingBag.Status,
+                existingBag.Status,
+                phlebotomistId,
+                bagAudit.LogId,
+                completeReason,
+                now));
+
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "donation_sessions",
+                session.SessionId,
+                ActionType.STATUS_CHANGE,
+                new { status = oldSessionStatus.ToString() },
+                new
+                {
+                    status = session.Status.ToString(),
+                    actualVolumeMl = session.ActualVolumeMl,
+                    bloodBagBarcode,
+                    phlebotomistId
+                },
+                phlebotomistId,
+                completeReason,
+                clientIp,
+                now));
         }
         else
         {
             // ABORTED: túi đã sinh (nếu có) bị loại bỏ, không được kho tiếp nhận.
-            var reason = request.CollectionIncident!.Trim();
-            if (reason.Length > 255) reason = reason[..255];
+            var reason = AuditLogHelper.TruncateSafe(request.CollectionIncident!.Trim()) ?? request.CollectionIncident!.Trim();
+
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "donation_sessions",
+                session.SessionId,
+                ActionType.STATUS_CHANGE,
+                new { status = oldSessionStatus.ToString() },
+                new
+                {
+                    status = session.Status.ToString(),
+                    collectionIncident = reason,
+                    abortedBagCount = session.BloodBags.Count,
+                    phlebotomistId
+                },
+                phlebotomistId,
+                $"Hủy phiên lấy máu (ABORTED): {reason}",
+                clientIp,
+                now));
 
             foreach (var bag in session.BloodBags)
             {
+                var oldBagStatus = bag.Status;
                 bag.Status = BagStatus.DISCARDED;
                 bag.DiscardReason = reason;
+
+                var abortBagReason = AuditLogHelper.TruncateSafe(
+                    $"Hủy túi máu {bag.Barcode} do sự cố thu gom (ABORTED): {reason}");
+
+                var bagAudit = AuditLogHelper.CreateAuditLog(
+                    "blood_bags",
+                    bag.BagId,
+                    ActionType.STATUS_CHANGE,
+                    new { status = oldBagStatus.ToString(), barcode = bag.Barcode },
+                    new { status = BagStatus.DISCARDED.ToString(), barcode = bag.Barcode, discardReason = reason },
+                    phlebotomistId,
+                    abortBagReason,
+                    clientIp,
+                    now);
+                _context.AuditLogs.Add(bagAudit);
+                _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                    bag.BagId,
+                    oldBagStatus,
+                    BagStatus.DISCARDED,
+                    phlebotomistId,
+                    bagAudit.LogId,
+                    abortBagReason,
+                    now));
             }
         }
 

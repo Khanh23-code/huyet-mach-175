@@ -431,5 +431,5 @@ public class BloodBagExpirationWorker : BackgroundService
         List<string> ClosedSessionCodes);
 
     private static string Truncate255(string value) =>
-        value.Length <= 255 ? value : value[..255];
+        AuditLogHelper.TruncateSafe(value) ?? string.Empty;
 }

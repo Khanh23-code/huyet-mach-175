@@ -747,7 +747,7 @@ public class BloodDisposalsService : IBloodDisposalsService
         string note,
         DateTime nowUtc)
     {
-        var truncatedNote = note.Length <= 255 ? note : note[..255];
+        var truncatedNote = AuditLogHelper.TruncateSafe(note) ?? string.Empty;
         foreach (var (bag, fromStatus, toStatus) in transitions)
         {
             _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
