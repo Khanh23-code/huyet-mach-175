@@ -138,16 +138,26 @@ export const AUTO_STATUSES: BagStatus[] = ['TESTED_PASSED', 'PROCESSED']
 /** Thuộc luồng cấp phát và truyền máu lâm sàng, không chuyển thủ công tại quét kho. */
 export const COMING_SOON_STATUSES: BagStatus[] = ['RESERVED', 'ISSUED', 'TRANSFUSED']
 
+export interface ManualTargetOptions {
+    canUnlock?: boolean
+    canUnlockToAvailable?: boolean
+}
+
 /**
  * Phản chiếu BloodBagTransitionRules.cs (BE vẫn là nơi quyết định cuối cùng).
- * Túi đã hết hạn, đã xuất kho (ISSUED), đã truyền (TRANSFUSED), đã tiêu hủy (DISCARDED),
- * hoặc đã điều chế (PROCESSED) không còn đích chuyển thủ công tại màn quét kho.
+ * Túi đã hết hạn, đang đặt giữ (RESERVED), đã xuất kho (ISSUED), đã truyền (TRANSFUSED),
+ * đã tiêu hủy (DISCARDED) hoặc đã điều chế (PROCESSED) không còn đích chuyển thủ công tại màn quét kho.
  */
-export const allowedManualTargets = (current: string, expired: boolean): BagStatus[] => {
+export const allowedManualTargets = (
+    current: string,
+    expired: boolean,
+    options?: ManualTargetOptions,
+): BagStatus[] => {
     if (
         current === 'DISCARDED' ||
         current === 'TRANSFUSED' ||
         current === 'ISSUED' ||
+        current === 'RESERVED' ||
         current === 'PROCESSED'
     ) {
         return []
@@ -155,7 +165,11 @@ export const allowedManualTargets = (current: string, expired: boolean): BagStat
     if (expired) return []
     const out: BagStatus[] = []
     if (current === 'NEWLY_COLLECTED') out.push('READY_TESTING')
-    if (current === 'LOCKED') out.push('READY_TESTING', 'AVAILABLE')
+    if (current === 'LOCKED') {
+        if (options?.canUnlock === false) return []
+        out.push('READY_TESTING')
+        if (options?.canUnlockToAvailable !== false) out.push('AVAILABLE')
+    }
     if (current === 'TESTED_PASSED') out.push('AVAILABLE')
     if (current !== 'LOCKED') out.push('LOCKED')
     return out

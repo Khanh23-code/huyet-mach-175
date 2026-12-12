@@ -325,7 +325,7 @@ public static class BloodHandoverProcessing
             throw new HttpException(StatusCodes.Status409Conflict, $"Phiên bàn giao {session.SessionCode} đã được xác nhận hoàn tất trước đó.");
         }
 
-        if (session.Status == HandoverSessionStatus.EXPIRED)
+        if (session.Status == HandoverSessionStatus.EXPIRED || session.ExpiresAt <= nowUtc)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Phiên bàn giao {session.SessionCode} đã hết hạn chờ xác nhận. Toàn bộ túi máu vẫn đang giữ chỗ (RESERVED), vui lòng đề nghị Ngân hàng máu mở phiên bàn giao mới.");
         }

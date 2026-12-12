@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { Alert, App, Button, Descriptions, Input } from 'antd'
+import { Alert, App, Button, Descriptions, Input, InputNumber } from 'antd'
 import {
     CheckOutlined,
     ExclamationCircleOutlined,
     PlayCircleFilled,
     PrinterOutlined,
-    ReloadOutlined,
 } from '@ant-design/icons'
 import { initials } from '@/shared/utils/string'
 import { fmtBlood } from '@/shared/formatters/medical'
@@ -13,7 +12,7 @@ import { fmtDateTime } from '@/shared/formatters/date'
 import { parseApiError } from '@/services/apiError'
 import { useCompleteCollection, useStartCollection } from '../hooks'
 import { useElapsed } from '../useElapsed'
-import { SESSION_META, VOLUME_CHOICES, fmtElapsed, parseUtc, volumeMl } from '../format'
+import { SESSION_META, fmtElapsed, parseUtc, volumeMl } from '../format'
 import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import BarcodeSvg from '@/shared/components/BarcodeSvg'
 import LabelPreviewModal from './LabelPreviewModal'
@@ -40,17 +39,26 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
     const bagBaseMs = waiting && bag ? parseUtc(bag.collectedAt) : null
     const baseMs = manualBaseMs ?? bagBaseMs
 
-    const [volume, setVolume] = useState(() => volumeMl(detail.targetVolumeMl))
+    const targetVolume = volumeMl(detail.targetVolumeMl)
+    const minAllowedVolume = Math.ceil(targetVolume * 0.9)
+    const maxAllowedVolume = Math.floor(targetVolume * 1.1)
+
+    const [volume, setVolume] = useState<number | null>(() => targetVolume)
     const [note, setNote] = useState(detail.collectionIncident ?? '')
     const [noteError, setNoteError] = useState(false)
     const [previewOpen, setPreviewOpen] = useState(false)
+
+    const volumeOutOfRange =
+        volume === null ||
+        !Number.isFinite(volume) ||
+        volume < minAllowedVolume ||
+        volume > maxAllowedVolume
 
     const running = waiting && baseMs !== null
     const base = waiting ? baseMs : bag ? parseUtc(bag.collectedAt) : null
     const end = !waiting && detail.completedAt ? parseUtc(detail.completedAt) : null
     const elapsed = useElapsed(base, end, running)
 
-    const shownVolume = waiting ? volume : (detail.actualVolumeMl ?? 0)
     const meta = SESSION_META[detail.status]
     const screening = detail.screeningSummary
 
@@ -72,7 +80,7 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                 sessionId: detail.sessionId,
                 body:
                     status === 'COMPLETED'
-                        ? { status, actualVolumeMl: volume, collectionIncident: note.trim() || undefined }
+                        ? { status, actualVolumeMl: volume ?? targetVolume, collectionIncident: note.trim() || undefined }
                         : { status, collectionIncident: note.trim() },
             })
             message.success(res.message)
@@ -85,10 +93,16 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
     const handleComplete = () => {
         if (isMutating || !bag) return
+        if (volumeOutOfRange) {
+            message.error(
+                `Thể tích thực tế phải nằm trong ngưỡng ±10% của chỉ định ${targetVolume} ml (${minAllowedVolume}–${maxAllowedVolume} ml). Nếu không đạt, vui lòng ghi nhận phản ứng bất lợi để hủy phiên.`,
+            )
+            return
+        }
         modal.confirm({
             title: 'Xác nhận hoàn tất phiên hiến máu?',
             icon: <CheckOutlined style={{ color: 'var(--c-primary)' }} />,
-            content: `Thể tích thu thập ghi nhận: ${volume} ml. Sau khi hoàn tất, phiên lấy máu sẽ được chốt và chuyển túi máu vào quy trình xử lý.`,
+            content: `Thể tích thu thập ghi nhận: ${volume} ml (chỉ định ${targetVolume} ml ±10%). Sau khi hoàn tất, phiên lấy máu sẽ được chốt và chuyển túi máu vào quy trình xử lý.`,
             okText: 'Hoàn tất',
             cancelText: 'Kiểm tra lại',
             onOk: () => closeAsync('COMPLETED'),
@@ -167,28 +181,33 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
             <SectionCard>
                 <div className="ss-panel">
-                    <h3 className="ss-h">Thể tích thu thập</h3>
-                    <div className="ss-chips" role="radiogroup" aria-label="Thể tích thu thập">
-                        {VOLUME_CHOICES.map((v) => (
-                            <button
-                                type="button"
-                                key={v}
-                                role="radio"
-                                aria-checked={shownVolume === v}
+                    <h3 className="ss-h">Thể tích thu thập thực tế</h3>
+                    {waiting ? (
+                        <div className="ss-field">
+                            <InputNumber
+                                min={1}
+                                max={600}
+                                precision={0}
+                                addonAfter="ml"
+                                value={volume}
                                 disabled={!editable || isMutating}
-                                className={`ss-chip${shownVolume === v ? ' is-active' : ''}`}
-                                onClick={() => setVolume(v)}
-                            >
-                                {v} ml
-                            </button>
-                        ))}
-                        {!waiting && shownVolume > 0 && !VOLUME_CHOICES.includes(shownVolume) && (
-                            <span className="ss-chip is-active">{shownVolume} ml</span>
-                        )}
-                    </div>
-                    {waiting && (
-                        <div className="ss-muted ss-hint">
-                            Chỉ định của bác sĩ: {volumeMl(detail.targetVolumeMl)} ml. Chọn thể tích thực tế thu được trước khi hoàn tất.
+                                status={volumeOutOfRange ? 'error' : undefined}
+                                onChange={(val) => setVolume(typeof val === 'number' ? val : null)}
+                                style={{ width: 220 }}
+                                placeholder={`Nhập thể tích (${minAllowedVolume}–${maxAllowedVolume})`}
+                            />
+                            <div className="ss-muted ss-hint">
+                                Chỉ định của bác sĩ: <b>{targetVolume} ml</b> — Ngưỡng hợp lệ ±10%: <b>{minAllowedVolume}–{maxAllowedVolume} ml</b>.
+                            </div>
+                            {volumeOutOfRange && (
+                                <span className="ss-err">
+                                    Thể tích nằm ngoài sai số ±10% ({minAllowedVolume}–{maxAllowedVolume} ml), không đủ điều kiện hoàn tất — vui lòng ghi nhận sự cố nếu lấy thiếu/quá thể tích.
+                                </span>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="ss-chips">
+                            <span className="ss-chip is-active">{detail.actualVolumeMl ?? 0} ml</span>
                         </div>
                     )}
 
@@ -214,13 +233,6 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                     onClick={handleStart}
                                 >
                                     {baseMs !== null || bag ? 'Đang lấy máu' : 'Bắt đầu'}
-                                </Button>
-                                <Button
-                                    icon={<ReloadOutlined />}
-                                    disabled={!running || isMutating}
-                                    onClick={() => setManualBaseMs(Date.now())}
-                                >
-                                    Đặt lại
                                 </Button>
                             </div>
                         )}
@@ -300,8 +312,14 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                 type="primary"
                                 icon={<CheckOutlined />}
                                 loading={completeM.isPending}
-                                disabled={!bag || isMutating}
-                                title={!bag ? 'Bấm "Bắt đầu" và in tem trước khi hoàn tất' : undefined}
+                                disabled={!bag || volumeOutOfRange || isMutating}
+                                title={
+                                    !bag
+                                        ? 'Bấm "Bắt đầu" và in tem trước khi hoàn tất'
+                                        : volumeOutOfRange
+                                            ? `Thể tích thực tế phải trong khoảng ${minAllowedVolume}–${maxAllowedVolume} ml (±10%)`
+                                            : undefined
+                                }
                                 onClick={handleComplete}
                             >
                                 Hoàn tất phiên hiến

@@ -84,6 +84,22 @@ public static class BloodCompatibilityRules
         return IsCompatible(ResolveRuleType(componentCode), recipientBloodType, recipientRh, donorBloodType, donorRh);
     }
 
+    public static List<(BloodType BloodType, RhFactor RhFactor)> GetCompatibleDonorGroups(
+        BloodComponentType? componentType,
+        BloodType recipientBloodType,
+        RhFactor recipientRh,
+        bool includeCompatible)
+    {
+        if (!includeCompatible)
+        {
+            return new List<(BloodType, RhFactor)> { (recipientBloodType, recipientRh) };
+        }
+
+        return StandardBloodGroups
+            .Where(g => IsCompatible(componentType, recipientBloodType, recipientRh, g.BloodType, g.RhFactor))
+            .ToList();
+    }
+
     public static int GetUrgencyRank(UrgencyLevel urgencyLevel) => urgencyLevel switch
     {
         UrgencyLevel.EMERGENCY => 0,

@@ -77,7 +77,9 @@ public class HandoverSessionExpirationWorker : BackgroundService
         var overdueSessions = await context.BloodHandoverSessions
             .Include(s => s.Items)
                 .ThenInclude(i => i.Bag)
-            .Where(s => s.Status == HandoverSessionStatus.DISPATCHED && s.ExpiresAt <= nowUtc)
+            .Where(s =>
+                (s.Status == HandoverSessionStatus.PREPARING || s.Status == HandoverSessionStatus.DISPATCHED) &&
+                s.ExpiresAt <= nowUtc)
             .ToListAsync(cancellationToken);
 
         if (overdueSessions.Count == 0)
@@ -87,6 +89,7 @@ public class HandoverSessionExpirationWorker : BackgroundService
 
         foreach (var session in overdueSessions)
         {
+            var oldStatus = session.Status;
             session.Status = HandoverSessionStatus.EXPIRED;
 
             context.AuditLogs.Add(new AuditLog
@@ -96,7 +99,7 @@ public class HandoverSessionExpirationWorker : BackgroundService
                 ActionType = ActionType.STATUS_CHANGE,
                 OldState = JsonSerializer.Serialize(new
                 {
-                    status = HandoverSessionStatus.DISPATCHED.ToString()
+                    status = oldStatus.ToString()
                 }),
                 NewState = JsonSerializer.Serialize(new
                 {
@@ -106,12 +109,21 @@ public class HandoverSessionExpirationWorker : BackgroundService
                     barcodes = session.Items.Where(i => i.Bag != null).Select(i => i.Bag!.Barcode).ToList()
                 }),
                 PerformedBy = null,
-                ChangeReason = $"Phiên bàn giao {session.SessionCode} tự động hết hạn (timeout); giữ nguyên trạng thái RESERVED và vị trí tủ cho các túi máu.",
+                ChangeReason = $"Phiên bàn giao {session.SessionCode} ({oldStatus}) tự động hết hạn (timeout); giữ nguyên trạng thái RESERVED và vị trí tủ cho các túi máu.",
                 CreatedAt = nowUtc
             });
         }
 
-        await context.SaveChangesAsync(cancellationToken);
-        return overdueSessions.Count;
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return overdueSessions.Count;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Phiên vừa được xác nhận hoặc hủy đồng thời bởi request khác (xmin conflict) — bỏ qua an toàn.
+            context.ChangeTracker.Clear();
+            return 0;
+        }
     }
 }

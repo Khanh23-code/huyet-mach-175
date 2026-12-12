@@ -1,4 +1,5 @@
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
+using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Services;
 using HuyetMach175.SharedKernel.Authorization;
 using HuyetMach175.SharedKernel.Extensions;
@@ -34,6 +35,16 @@ public class BloodHandoversController : ControllerBase
     public async Task<IActionResult> GetReservedRequests([FromQuery] string? search, [FromQuery] string? urgencyLevel)
     {
         var result = await _bloodHandoversService.GetReservedRequestsForHandoverAsync(search, urgencyLevel);
+        return Ok(result);
+    }
+
+    [HttpGet("issued-bags")]
+    [HasPermission("BLOOD_REQUEST_APPROVE")]
+    [EndpointSummary("Lấy danh sách túi máu đã bàn giao (ISSUED / TRANSFUSED) kèm thông tin phiếu yêu cầu")]
+    [ProducesResponseType(typeof(PagedResult<IssuedHandoverBagDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetIssuedHandoverBags([FromQuery] IssuedHandoverBagFilterDto filter)
+    {
+        var result = await _bloodHandoversService.GetIssuedHandoverBagsAsync(filter);
         return Ok(result);
     }
 

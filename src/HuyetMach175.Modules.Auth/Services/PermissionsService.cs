@@ -3,6 +3,7 @@ using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Auth.DTOs.Permissions;
 using HuyetMach175.Modules.Auth.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -12,10 +13,12 @@ namespace HuyetMach175.Modules.Auth.Services;
 public class PermissionsService : IPermissionsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public PermissionsService(ApplicationDbContext context)
+    public PermissionsService(ApplicationDbContext context, IAuditContextAccessor? auditContext = null)
     {
         _context = context;
+        _auditContext = auditContext;
     }
 
     public async Task<List<PermissionDto>> GetAllPermissionsAsync()
@@ -83,6 +86,21 @@ public class PermissionsService : IPermissionsService
         };
 
         _context.Permissions.Add(permission);
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "permissions",
+            permission.PermissionId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                permissionCode = permission.PermissionCode,
+                moduleCode = permission.ModuleCode,
+                actionType = permission.ActionType.ToString(),
+                permissionName = permission.PermissionName
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Tạo mới quyền '{permission.PermissionCode}' ({permission.PermissionName}).",
+            _auditContext?.GetClientIpAddress()));
         await _context.SaveChangesAsync();
 
         return PermissionMappings.ToDto(permission);
@@ -178,6 +196,26 @@ public class PermissionsService : IPermissionsService
 
         // 4) Một SaveChanges duy nhất = một transaction: hoặc tạo hết, hoặc không tạo gì
         _context.Permissions.AddRange(entities);
+        var currentUserId = _auditContext?.GetCurrentUserId();
+        var clientIp = _auditContext?.GetClientIpAddress();
+        foreach (var entity in entities)
+        {
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "permissions",
+                entity.PermissionId,
+                ActionType.INSERT,
+                null,
+                new
+                {
+                    permissionCode = entity.PermissionCode,
+                    moduleCode = entity.ModuleCode,
+                    actionType = entity.ActionType.ToString(),
+                    permissionName = entity.PermissionName
+                },
+                currentUserId,
+                $"Tạo quyền hàng loạt '{entity.PermissionCode}' ({entity.PermissionName}).",
+                clientIp));
+        }
         try
         {
             await _context.SaveChangesAsync();

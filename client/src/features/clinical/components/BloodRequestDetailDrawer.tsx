@@ -34,6 +34,7 @@ const ALLOCATION_STATUS_MAP: Record<string, { label: string; tone: StatusPillTon
     ISSUED: { label: 'Đã xuất kho', tone: 'info' },
     COMPLETED: { label: 'Đã bàn giao về khoa', tone: 'success' },
     RETURNED: { label: 'Đã hoàn trả', tone: 'purple' },
+    CANCELLED: { label: 'Đã hủy giữ chỗ', tone: 'neutral' },
 }
 
 const BAG_STATUS_MAP: Record<string, { label: string; tone: StatusPillTone }> = {

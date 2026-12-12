@@ -44,6 +44,13 @@ function ConfirmTransfusionForm({ bag, onClose, onConfirmed }: ConfirmTransfusio
             return
         }
 
+        if (bag.isExpired) {
+            setErrorMsg(
+                `Túi máu ${bag.barcode} đã quá hạn sử dụng (${formatDateTime(bag.expiredAt)}). Tuyệt đối cấm truyền máu hết hạn; vui lòng lập phiếu hoàn trả về Ngân hàng máu để tiêu hủy.`,
+            )
+            return
+        }
+
         try {
             const res = await confirmMutation.mutateAsync({
                 barcode: bag.barcode,
@@ -99,8 +106,8 @@ function ConfirmTransfusionForm({ bag, onClose, onConfirmed }: ConfirmTransfusio
                 <Alert
                     type="error"
                     showIcon
-                    message="Túi máu đã quá hạn sử dụng"
-                    description={`Hạn sử dụng ghi nhận: ${formatDateTime(bag.expiredAt)}. Vui lòng kiểm tra lại trước khi truyền.`}
+                    message="Túi máu đã quá hạn sử dụng — Cấm truyền máu"
+                    description={`Hạn sử dụng ghi nhận: ${formatDateTime(bag.expiredAt)}. Tuyệt đối không được truyền túi máu hết hạn; vui lòng lập phiếu hoàn trả về Ngân hàng máu để tiêu hủy.`}
                 />
             )}
 
@@ -194,7 +201,7 @@ function ConfirmTransfusionForm({ bag, onClose, onConfirmed }: ConfirmTransfusio
                     }}
                     onPressEnter={() => void handleSubmit()}
                     placeholder="Nhập hoặc quét mã vòng tay người bệnh (VD: BN-250602-0041)"
-                    disabled={confirmMutation.isPending}
+                    disabled={!isIssued || bag.isExpired || confirmMutation.isPending}
                 />
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)' }}>
                     Hệ thống yêu cầu đối chiếu trực tiếp mã người bệnh trên vòng tay để phòng ngừa nhầm lẫn trước khi truyền.
@@ -220,7 +227,7 @@ function ConfirmTransfusionForm({ bag, onClose, onConfirmed }: ConfirmTransfusio
                     type="primary"
                     icon={<CheckCircleOutlined />}
                     loading={confirmMutation.isPending}
-                    disabled={!isIssued || !expectedPatientCode.trim() || confirmMutation.isPending}
+                    disabled={!isIssued || bag.isExpired || !expectedPatientCode.trim() || confirmMutation.isPending}
                     onClick={() => void handleSubmit()}
                 >
                     Xác nhận truyền máu

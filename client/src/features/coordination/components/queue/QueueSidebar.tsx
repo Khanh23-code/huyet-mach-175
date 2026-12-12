@@ -1,0 +1,146 @@
+import { Alert, Empty, Input, Pagination, Skeleton } from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
+import { BloodGroupTag, UrgencyTag } from '@/shared/components'
+import { formatBloodGroup } from '@/shared/formatters/medical'
+import type { PagedResult } from '@/shared/types/api'
+import type { BloodCoordinationQueueFilter, CoordinationQueueItemDto } from '../../types'
+
+const URGENCY_PILLS: Array<{ value: string | undefined; label: string }> = [
+    { value: undefined, label: 'Tất cả' },
+    { value: 'EMERGENCY', label: 'Cấp cứu' },
+    { value: 'URGENT', label: 'Khẩn' },
+    { value: 'ROUTINE', label: 'Kế hoạch' },
+]
+
+interface QueueSidebarProps {
+    data: PagedResult<CoordinationQueueItemDto> | null | undefined
+    loading: boolean
+    error: string | null
+    filter: BloodCoordinationQueueFilter
+    selectedRequestId: string | null
+    onFilterChange: (updater: (prev: BloodCoordinationQueueFilter) => BloodCoordinationQueueFilter) => void
+    onSelectRequest: (requestId: string) => void
+}
+
+export default function QueueSidebar({
+    data,
+    loading,
+    error,
+    filter,
+    selectedRequestId,
+    onFilterChange,
+    onSelectRequest,
+}: QueueSidebarProps) {
+    return (
+        <div className="queue-list-card">
+            <div className="queue-list-header">
+                <h2 className="queue-list-title">
+                    Hàng đợi ({data?.totalCount ?? 0})
+                </h2>
+            </div>
+
+            <Input
+                placeholder="Tìm mã phiếu, bệnh nhân, khoa..."
+                prefix={<SearchOutlined style={{ color: 'var(--c-text-subtle)' }} />}
+                allowClear
+                value={filter.search}
+                onChange={(e) => onFilterChange((prev) => ({ ...prev, search: e.target.value, pageNumber: 1 }))}
+                className="queue-search-input"
+            />
+
+            <div className="queue-filter-pills">
+                {URGENCY_PILLS.map((pill) => (
+                    <button
+                        key={pill.label}
+                        type="button"
+                        className={`filter-pill-btn ${filter.urgencyLevel === pill.value ? 'is-active' : ''}`}
+                        onClick={() => onFilterChange((prev) => ({ ...prev, urgencyLevel: pill.value, pageNumber: 1 }))}
+                    >
+                        {pill.label}
+                    </button>
+                ))}
+            </div>
+
+            {error && (
+                <Alert
+                    message="Lỗi tải hàng đợi"
+                    description={error}
+                    type="error"
+                    showIcon
+                />
+            )}
+
+            {loading && !data && <Skeleton active paragraph={{ rows: 5 }} />}
+
+            {!loading && data && data.items.length === 0 && (
+                <Empty
+                    description="Không có phiếu yêu cầu nào trong hàng đợi."
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                />
+            )}
+
+            {data && data.items.length > 0 && (
+                <div className="queue-items-container">
+                    {data.items.map((item) => {
+                        const isSelected = selectedRequestId === item.requestId
+                        const isEmergency = item.urgencyLevel === 'EMERGENCY'
+                        const isUrgent = item.urgencyLevel === 'URGENT'
+
+                        return (
+                            <div
+                                key={item.requestId}
+                                className={`queue-item-card ${isSelected ? 'is-selected' : ''} ${
+                                    isEmergency ? 'is-emergency' : isUrgent ? 'is-urgent' : ''
+                                }`}
+                                onClick={() => onSelectRequest(item.requestId)}
+                            >
+                                <div className="queue-item-top">
+                                    <div>
+                                        <div className="queue-item-code">{item.requestCode}</div>
+                                        <div className="queue-item-dept">
+                                            {item.departmentName || 'Khoa lâm sàng'}
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                        <BloodGroupTag
+                                            value={formatBloodGroup(item.patientBloodType, item.patientRh)}
+                                            size="sm"
+                                        />
+                                        <UrgencyTag level={item.urgencyLevel} />
+                                    </div>
+                                </div>
+
+                                <div className="queue-item-patient">
+                                    {item.patientName} ({item.patientCode})
+                                </div>
+
+                                <div className="queue-item-bottom">
+                                    <span>
+                                        Yêu cầu: <strong>{item.totalRequestedUnits}</strong> túi - Đã giữ:{' '}
+                                        <strong>{item.totalAllocatedUnits}</strong>
+                                    </span>
+                                    <span>
+                                        {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
+
+            {data && data.totalCount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
+                    <Pagination
+                        size="small"
+                        current={filter.pageNumber}
+                        pageSize={filter.pageSize}
+                        total={data.totalCount}
+                        showSizeChanger={false}
+                        onChange={(page) => onFilterChange((prev) => ({ ...prev, pageNumber: page }))}
+                    />
+                </div>
+            )}
+        </div>
+    )
+}

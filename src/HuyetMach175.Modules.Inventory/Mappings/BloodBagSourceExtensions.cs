@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
+using HuyetMach175.SharedKernel.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace HuyetMach175.Modules.Inventory.Mappings;
@@ -88,7 +89,7 @@ public static class BloodBagSourceExtensions
 
         if (donor != null)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            var today = VietnamClock.CurrentVietnamToday();
             var age = today.Year - donor.DateOfBirth.Year;
             if (donor.DateOfBirth > today.AddYears(-age)) age--;
 

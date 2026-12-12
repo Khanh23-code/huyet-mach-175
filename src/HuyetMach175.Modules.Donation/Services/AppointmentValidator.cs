@@ -119,11 +119,11 @@ public class AppointmentValidator : IAppointmentValidator
         var hasActive = await _context.DonationAppointments
             .AnyAsync(a => a.DonorId == donorId &&
                            a.AppointmentDate == appointmentDate &&
-                           a.Status == AppointmentStatus.BOOKED);
+                           (a.Status == AppointmentStatus.BOOKED || a.Status == AppointmentStatus.CHECKED_IN));
         if (hasActive)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Người hiến đã có lịch hẹn đang chờ tiếp nhận (BOOKED) vào ngày {appointmentDate:dd/MM/yyyy}.");
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Người hiến đã có lịch hẹn đang hoạt động (BOOKED/CHECKED_IN) vào ngày {appointmentDate:dd/MM/yyyy}.");
         }
     }
 }

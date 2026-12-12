@@ -133,7 +133,8 @@ public enum AllocationStatus
     RESERVED,
     ISSUED,
     COMPLETED,
-    RETURNED
+    RETURNED,
+    CANCELLED
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

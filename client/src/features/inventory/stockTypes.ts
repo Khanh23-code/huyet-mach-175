@@ -177,6 +177,9 @@ export interface BagScan {
     isLocked: boolean
     isDiscarded: boolean
     isExpired: boolean
+    canUnlock?: boolean
+    canUnlockToAvailable?: boolean
+    unlockBlockReason?: string | null
     expiredAt: string
     collectedAt: string
     locationZone?: StorageZone | null

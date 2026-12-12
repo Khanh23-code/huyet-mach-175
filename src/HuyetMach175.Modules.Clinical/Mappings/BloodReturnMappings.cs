@@ -24,6 +24,7 @@ public static class BloodReturnMappings
             ReturnCode = bloodReturn.ReturnCode,
             BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
             BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
+            BatchStatus = bloodReturn.BloodReturnBatch?.Status,
             AllocationId = allocation.AllocationId,
             RequestId = request.RequestId,
             RequestCode = request.RequestCode,
@@ -77,7 +78,13 @@ public static class BloodReturnMappings
         var bag = allocation.Bag!;
         var request = allocation.Request!;
         var componentType = bag.ComponentType;
-        var mandatoryReasons = BloodReturnProcessing.EvaluateRestockEligibility(bag, previousRestockCount, nowUtc);
+        var receivedAt = BloodReturnProcessing.ResolveBbnkReceivedAt(bloodReturn, nowUtc);
+        var mandatoryReasons = BloodReturnProcessing.EvaluateRestockEligibility(
+            bag,
+            previousRestockCount,
+            nowUtc,
+            allocation.IssuedAt,
+            receivedAt);
 
         return new PendingBloodReturnDto
         {
@@ -85,6 +92,7 @@ public static class BloodReturnMappings
             ReturnCode = bloodReturn.ReturnCode,
             BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
             BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
+            BatchStatus = bloodReturn.BloodReturnBatch?.Status,
             AllocationId = bloodReturn.AllocationId,
             BagId = bag.BagId,
             Barcode = bag.Barcode,
@@ -130,10 +138,14 @@ public static class BloodReturnMappings
         var bag = allocation.Bag!;
         var request = allocation.Request!;
         var componentType = bag.ComponentType;
-        var mandatoryReasons = BloodReturnProcessing.EvaluateRestockEligibility(bag, previousRestockCount, nowUtc);
-        double? minutesSinceIssued = allocation.IssuedAt.HasValue
-            ? Math.Round(Math.Max(0, (bloodReturn.ProcessedAt - allocation.IssuedAt.Value).TotalMinutes), 1)
-            : null;
+        var receivedAt = BloodReturnProcessing.ResolveBbnkReceivedAt(bloodReturn, nowUtc);
+        var mandatoryReasons = BloodReturnProcessing.EvaluateRestockEligibility(
+            bag,
+            previousRestockCount,
+            nowUtc,
+            allocation.IssuedAt,
+            receivedAt);
+        var minutesSinceIssued = BloodReturnProcessing.CalculateOutsideMinutes(allocation.IssuedAt, receivedAt);
 
         return new ReturnInspectionDto
         {
@@ -141,6 +153,7 @@ public static class BloodReturnMappings
             ReturnCode = bloodReturn.ReturnCode,
             BloodReturnBatchId = bloodReturn.BloodReturnBatchId,
             BatchCode = bloodReturn.BloodReturnBatch?.BatchCode,
+            BatchStatus = bloodReturn.BloodReturnBatch?.Status,
             AllocationId = bloodReturn.AllocationId,
             BagId = bag.BagId,
             Barcode = bag.Barcode,
