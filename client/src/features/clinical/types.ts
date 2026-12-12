@@ -347,3 +347,8 @@ export interface IneligibleReturnBag {
     ineligibleReason: string
 }
 
+export interface EligibleReturnBagsResponse {
+    eligibleBags: EligibleReturnBag[]
+    ineligibleBags: IneligibleReturnBag[]
+}
+

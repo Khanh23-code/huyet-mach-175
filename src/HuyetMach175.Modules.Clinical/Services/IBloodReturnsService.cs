@@ -12,6 +12,7 @@ public interface IBloodReturnsService
     Task<ReturnBatchDto> ReceiveReturnBatchAsync(string batchCode, ReceiveReturnBatchRequest? request, Guid userId, string? ipAddress);
     Task<CancelBloodReturnResponse> CancelBloodReturnAsync(Guid returnId, CancelBloodReturnRequest? request, Guid userId, string? ipAddress);
     Task<PagedResult<PendingBloodReturnDto>> GetPendingBloodReturnsAsync(PendingBloodReturnFilterDto filter, Guid userId);
+    Task<EligibleReturnBagsResponse> GetEligibleReturnBagsAsync(Guid userId);
     Task<ReturnInspectionDto> ScanBloodReturnByBarcodeAsync(string barcode, Guid userId);
     Task<ProcessBloodReturnResponse> ProcessBloodReturnAsync(Guid returnId, ProcessBloodReturnRequest request, Guid userId, string? ipAddress);
 }

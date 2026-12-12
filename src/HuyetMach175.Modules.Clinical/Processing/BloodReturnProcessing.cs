@@ -89,14 +89,29 @@ public static class BloodReturnProcessing
         return (returnReason, GetFailedCreateChecklistCriteria(request.Checklist));
     }
 
-    public static List<string> EvaluateRestockEligibility(BloodBag bag, int previousRestockCount, DateTime nowUtc)
+    public const int DefaultMaxOutsideMinutesForRestock = 30;
+
+    public static DateTime ResolveBbnkReceivedAt(BloodReturn bloodReturn, DateTime nowUtc) =>
+        bloodReturn.BloodReturnBatch?.ReceivedAt ?? nowUtc;
+
+    public static double? CalculateOutsideMinutes(DateTime? issuedAtUtc, DateTime receivedAtUtc) =>
+        issuedAtUtc.HasValue
+            ? Math.Round(Math.Max(0, (receivedAtUtc - issuedAtUtc.Value).TotalMinutes), 1)
+            : null;
+
+    public static List<string> EvaluateRestockEligibility(
+        BloodBag bag,
+        int previousRestockCount,
+        DateTime nowUtc,
+        DateTime? issuedAtUtc = null,
+        DateTime? receivedAtUtc = null)
     {
         var reasons = new List<string>();
         var componentType = bag.ComponentType;
 
         if (bag.ExpiredAt <= nowUtc)
         {
-            reasons.Add($"Túi máu đã hết hạn sử dụng vào {bag.ExpiredAt:dd/MM/yyyy HH:mm}.");
+            reasons.Add($"Túi máu đã hết hạn sử dụng vào {VietnamClock.ConvertUtcToVietnam(bag.ExpiredAt):dd/MM/yyyy HH:mm} VN.");
         }
 
         if (componentType != null && !componentType.AllowRestock)
@@ -108,6 +123,17 @@ public static class BloodReturnProcessing
         if (previousRestockCount >= maxRestockCount)
         {
             reasons.Add($"Túi máu đã tái nhập kho {previousRestockCount}/{maxRestockCount} lần, vượt giới hạn cho phép.");
+        }
+
+        if (issuedAtUtc.HasValue && (componentType == null || componentType.AllowRestock))
+        {
+            var effectiveReceivedAt = receivedAtUtc ?? nowUtc;
+            var maxOutsideMinutes = componentType?.MaxOutsideMinutesForRestock ?? DefaultMaxOutsideMinutesForRestock;
+            var outsideMinutes = (effectiveReceivedAt - issuedAtUtc.Value).TotalMinutes;
+            if (outsideMinutes > maxOutsideMinutes)
+            {
+                reasons.Add($"Túi máu đã ở ngoài kho {Math.Round(outsideMinutes, 1):0.#} phút (vượt giới hạn tối đa {maxOutsideMinutes} phút).");
+            }
         }
 
         return reasons;
@@ -246,13 +272,15 @@ public static class BloodReturnProcessing
         int previousRestockCount,
         BloodReturnInspectionChecklistDto? checklist,
         Guid? storageLocationId,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        DateTime? issuedAtUtc,
+        DateTime receivedAtUtc)
     {
         var componentType = bag.ComponentType;
 
         if (bag.ExpiredAt <= nowUtc)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu {bag.Barcode} đã hết hạn sử dụng vào {bag.ExpiredAt:dd/MM/yyyy HH:mm}, không thể tái nhập kho. Vui lòng chọn 'DISCARD'.");
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu {bag.Barcode} đã hết hạn sử dụng vào {VietnamClock.ConvertUtcToVietnam(bag.ExpiredAt):dd/MM/yyyy HH:mm} VN, không thể tái nhập kho. Vui lòng chọn 'DISCARD'.");
         }
 
         if (componentType != null && !componentType.AllowRestock)
@@ -266,6 +294,20 @@ public static class BloodReturnProcessing
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Túi máu {bag.Barcode} đã tái nhập kho {previousRestockCount}/{maxRestockCount} lần, vượt giới hạn cho phép tái nhập kho. Vui lòng chọn 'DISCARD'.");
+        }
+
+        if (!issuedAtUtc.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Túi máu {bag.Barcode} không có mốc thời gian xuất kho (IssuedAt) hợp lệ để xác minh quy tắc dây chuyền lạnh. Vui lòng chọn 'DISCARD'.");
+        }
+
+        var maxOutsideMinutes = componentType?.MaxOutsideMinutesForRestock ?? DefaultMaxOutsideMinutesForRestock;
+        var outsideMinutes = (receivedAtUtc - issuedAtUtc.Value).TotalMinutes;
+        if (outsideMinutes > maxOutsideMinutes)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Túi máu {bag.Barcode} đã ở ngoài kho {Math.Round(outsideMinutes, 1):0.#} phút (vượt giới hạn tối đa {maxOutsideMinutes} phút theo quy tắc dây chuyền lạnh), không thể tái nhập kho. Vui lòng chọn 'DISCARD'.");
         }
 
         if (checklist == null)

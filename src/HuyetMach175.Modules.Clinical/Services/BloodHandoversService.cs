@@ -2,6 +2,7 @@ using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
+using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
@@ -127,9 +128,9 @@ public class BloodHandoversService : IBloodHandoversService
             throw new HttpException(StatusCodes.Status400BadRequest, "Mã phiếu yêu cầu (requestId) không hợp lệ.");
         }
 
-        if (request.TimeoutMinutes < 3 || request.TimeoutMinutes > 60)
+        if (request.TimeoutMinutes < 3 || request.TimeoutMinutes > 15)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao phải từ 3 đến 60 phút.");
+            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chuẩn bị lô bàn giao (PREPARING) phải từ 3 đến 15 phút.");
         }
 
         var notes = request.Notes?.Trim();
@@ -321,9 +322,9 @@ public class BloodHandoversService : IBloodHandoversService
         }
 
         var timeoutMinutes = request?.TimeoutMinutes ?? 5;
-        if (timeoutMinutes < 3 || timeoutMinutes > 60)
+        if (timeoutMinutes < 3 || timeoutMinutes > 5)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao phải từ 3 đến 60 phút.");
+            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao tại quầy (DISPATCHED) phải từ 3 đến 5 phút.");
         }
 
         var allowPartial = request?.AllowPartialDispatch ?? false;
@@ -1074,5 +1075,137 @@ public class BloodHandoversService : IBloodHandoversService
             .ThenBy(dto => dto.CreatedAt)
             .ThenBy(dto => dto.RequestId)
             .ToList();
+    }
+
+    public async Task<PagedResult<IssuedHandoverBagDto>> GetIssuedHandoverBagsAsync(IssuedHandoverBagFilterDto filter)
+    {
+        BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
+
+        var targetStatus = BagStatus.ISSUED;
+        if (!string.IsNullOrWhiteSpace(filter.Status))
+        {
+            if (!Enum.TryParse<BagStatus>(filter.Status.Trim(), true, out var parsedStatus) ||
+                (parsedStatus != BagStatus.ISSUED && parsedStatus != BagStatus.TRANSFUSED))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Trạng thái túi bàn giao '{filter.Status}' không hợp lệ (chỉ hỗ trợ ISSUED hoặc TRANSFUSED).");
+            }
+            targetStatus = parsedStatus;
+        }
+
+        ComponentCode? componentFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.ComponentType))
+        {
+            if (!Enum.TryParse<ComponentCode>(filter.ComponentType.Trim(), true, out var parsedComp))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Mã chế phẩm '{filter.ComponentType}' không hợp lệ.");
+            }
+            componentFilter = parsedComp;
+        }
+
+        BloodType? bloodTypeFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.BloodType))
+        {
+            if (!Enum.TryParse<BloodType>(filter.BloodType.Trim(), true, out var parsedBt))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Nhóm máu ABO '{filter.BloodType}' không hợp lệ.");
+            }
+            bloodTypeFilter = parsedBt;
+        }
+
+        RhFactor? rhFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.RhFactor))
+        {
+            if (!Enum.TryParse<RhFactor>(filter.RhFactor.Trim(), true, out var parsedRh))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Yếu tố Rh '{filter.RhFactor}' không hợp lệ.");
+            }
+            rhFilter = parsedRh;
+        }
+
+        var query = _context.BloodAllocations
+            .AsNoTracking()
+            .Include(a => a.Bag)
+                .ThenInclude(b => b!.ComponentType)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Doctor)
+                    .ThenInclude(d => d!.Department)
+            .Include(a => a.IssuedByUser)
+            .Include(a => a.ReceivedByUser)
+            .Where(a =>
+                (a.Status == AllocationStatus.COMPLETED || a.Status == AllocationStatus.ISSUED) &&
+                a.Bag != null &&
+                a.Bag.Status == targetStatus &&
+                a.Request != null);
+
+        if (componentFilter.HasValue)
+        {
+            var comp = componentFilter.Value;
+            query = query.Where(a => a.Bag!.ComponentType != null && a.Bag.ComponentType.TypeCode == comp);
+        }
+
+        if (bloodTypeFilter.HasValue)
+        {
+            var bt = bloodTypeFilter.Value;
+            query = query.Where(a => a.Bag!.BloodType == bt);
+        }
+
+        if (rhFilter.HasValue)
+        {
+            var rh = rhFilter.Value;
+            query = query.Where(a => a.Bag!.RhFactor == rh);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var kw = filter.Search.Trim();
+            query = query.Where(a =>
+                EF.Functions.ILike(a.Bag!.Barcode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request!.RequestCode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request.PatientCode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request.PatientName, $"%{kw}%"));
+        }
+
+        var totalCount = await query.CountAsync();
+        var records = await query
+            .OrderByDescending(a => a.IssuedAt ?? a.ReservedAt)
+            .ThenByDescending(a => a.AllocationId)
+            .Skip((filter.PageNumber - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync();
+
+        var items = records.Select(a =>
+        {
+            var bag = a.Bag!;
+            var req = a.Request!;
+            return new IssuedHandoverBagDto
+            {
+                BagId = bag.BagId,
+                Barcode = bag.Barcode,
+                BloodGroup = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor),
+                ComponentTypeCode = bag.ComponentType?.TypeCode.ToString() ?? string.Empty,
+                ComponentTypeName = bag.ComponentType?.TypeName ?? string.Empty,
+                VolumeMl = bag.VolumeMl,
+                CollectedAt = bag.CollectedAt,
+                ExpiredAt = bag.ExpiredAt,
+                Status = bag.Status.ToString(),
+                RequestId = req.RequestId,
+                RequestCode = req.RequestCode,
+                PatientCode = req.PatientCode,
+                PatientName = req.PatientName,
+                DepartmentName = req.Doctor?.Department?.DepartmentName,
+                IssuedByName = a.IssuedByUser?.FullName,
+                IssuedAt = a.IssuedAt,
+                ReceivedByName = a.ReceivedByUser?.FullName
+            };
+        }).ToList();
+
+        return new PagedResult<IssuedHandoverBagDto>
+        {
+            Items = items,
+            TotalCount = totalCount,
+            PageNumber = filter.PageNumber,
+            PageSize = filter.PageSize
+        };
     }
 }

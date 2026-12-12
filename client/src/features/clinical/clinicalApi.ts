@@ -16,6 +16,7 @@ import type {
     CreateBloodRequestResponse,
     CreateBloodReturnRequest,
     CreateBloodReturnResponse,
+    EligibleReturnBagsResponse,
     HandoverSessionDto,
     PendingBloodReturnDto,
     PendingBloodReturnFilter,
@@ -139,6 +140,12 @@ export const clinicalApi = {
     getPendingReturns: (params?: PendingBloodReturnFilter) =>
         axiosClient
             .get<PagedResult<PendingBloodReturnDto>>('/api/blood-returns/pending', { params })
+            .then((r) => r.data),
+
+    /** Lấy danh sách túi máu đủ / không đủ điều kiện hoàn trả (1 API tổng hợp phía BE) */
+    getEligibleReturnBags: () =>
+        axiosClient
+            .get<EligibleReturnBagsResponse>('/api/blood-returns/eligible-bags')
             .then((r) => r.data),
 
     /** Lấy danh sách loại chế phẩm máu từ danh mục dùng chung */

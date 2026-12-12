@@ -111,6 +111,17 @@ public class BloodReturnsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("eligible-bags")]
+    [HasPermission("BLOOD_RETURN_VIEW")]
+    [EndpointSummary("Lấy danh sách túi máu đủ / không đủ điều kiện hoàn trả trong khoa")]
+    [ProducesResponseType(typeof(EligibleReturnBagsResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetEligibleReturnBags()
+    {
+        var userId = User.GetUserId();
+        var result = await _bloodReturnsService.GetEligibleReturnBagsAsync(userId);
+        return Ok(result);
+    }
+
     [HttpGet("scan/{barcode}")]
     [HasPermission("BLOOD_RETURN_APPROVE")]
     [EndpointSummary("Quét barcode tra cứu túi máu hoàn trả tại Ngân hàng máu")]

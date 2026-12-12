@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
@@ -190,6 +191,18 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         var now = DateTime.UtcNow;
+        var compatibleGroups = BloodCompatibilityRules.GetCompatibleDonorGroups(
+            requestItem.ComponentType,
+            bloodRequest.PatientBloodType,
+            bloodRequest.PatientRh,
+            includeCompatible);
+
+        if (compatibleGroups.Count == 0)
+        {
+            return new List<AvailableBloodBagDto>();
+        }
+
+        var bloodGroupPredicate = BuildBloodGroupFilterExpression(compatibleGroups);
 
         var candidateBags = await _context.BloodBags
             .AsNoTracking()
@@ -199,19 +212,36 @@ public class BloodCoordinationService : IBloodCoordinationService
                      && b.ExpiredAt > now
                      && !_context.BloodAllocations.Any(a => a.BagId == b.BagId &&
                          (a.Status == AllocationStatus.RESERVED || a.Status == AllocationStatus.ISSUED)))
+            .Where(bloodGroupPredicate)
             .OrderBy(b => b.ExpiredAt)
             .ThenBy(b => b.BagId)
             .ToListAsync();
 
         return candidateBags
-            .Where(b => includeCompatible
-                ? BloodCompatibilityRules.IsCompatible(requestItem.ComponentType, bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor)
-                : BloodCompatibilityRules.IsExactMatch(bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor))
             .OrderByDescending(b => BloodCompatibilityRules.IsExactMatch(bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor))
             .ThenBy(b => b.ExpiredAt)
             .ThenBy(b => b.BagId)
             .Select(b => b.ToAvailableBagDto(bloodRequest.PatientBloodType, bloodRequest.PatientRh, requestItem.ComponentType))
             .ToList();
+    }
+
+    private static Expression<Func<BloodBag, bool>> BuildBloodGroupFilterExpression(
+        List<(BloodType BloodType, RhFactor RhFactor)> groups)
+    {
+        var param = Expression.Parameter(typeof(BloodBag), "b");
+        var bloodTypeProp = Expression.Property(param, nameof(BloodBag.BloodType));
+        var rhProp = Expression.Property(param, nameof(BloodBag.RhFactor));
+
+        Expression? body = null;
+        foreach (var (bloodType, rhFactor) in groups)
+        {
+            var match = Expression.AndAlso(
+                Expression.Equal(bloodTypeProp, Expression.Constant(bloodType)),
+                Expression.Equal(rhProp, Expression.Constant(rhFactor)));
+            body = body == null ? match : Expression.OrElse(body, match);
+        }
+
+        return Expression.Lambda<Func<BloodBag, bool>>(body!, param);
     }
 
     public async Task<AllocateBloodBagsResponse> AllocateBagsAsync(Guid requestId, Guid requestItemId, AllocateBloodBagsRequest request, Guid userId, string? ipAddress)

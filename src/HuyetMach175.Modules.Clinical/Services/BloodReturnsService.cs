@@ -1001,15 +1001,12 @@ public class BloodReturnsService : IBloodReturnsService
 
         var bag = bloodReturn.Allocation!.Bag!;
         var now = DateTime.UtcNow;
+        var receivedAtBbnk = BloodReturnProcessing.ResolveBbnkReceivedAt(bloodReturn, now);
         var oldFinalAction = bloodReturn.FinalAction;
         var oldQualified = bloodReturn.Qualified;
         var oldBagStatus = bag.Status;
         var oldLocationId = bag.LocationId;
         var oldAllocationStatus = bloodReturn.Allocation.Status;
-
-        bloodReturn.ReceivedBy = userId;
-        bloodReturn.ProcessedAt = now;
-        bloodReturn.Allocation.Status = AllocationStatus.RETURNED;
 
         StorageLocation targetLocation;
         string? appliedDiscardReason = null;
@@ -1024,8 +1021,13 @@ public class BloodReturnsService : IBloodReturnsService
                 previousRestockCount,
                 request.Checklist,
                 request.NewStorageLocationId,
-                now);
+                now,
+                bloodReturn.Allocation.IssuedAt,
+                receivedAtBbnk);
 
+            bloodReturn.ReceivedBy = userId;
+            bloodReturn.ProcessedAt = now;
+            bloodReturn.Allocation.Status = AllocationStatus.RETURNED;
             bloodReturn.Qualified = true;
             bloodReturn.FinalAction = ReturnFinalAction.RESTOCK;
             bag.Status = BagStatus.AVAILABLE;
@@ -1035,6 +1037,9 @@ public class BloodReturnsService : IBloodReturnsService
         }
         else
         {
+            bloodReturn.ReceivedBy = userId;
+            bloodReturn.ProcessedAt = now;
+            bloodReturn.Allocation.Status = AllocationStatus.RETURNED;
             appliedDiscardReason = BloodReturnProcessing.ResolveDiscardReason(request, bloodReturn.ReturnReason);
             targetLocation = await BloodReturnProcessing.ResolveDiscardHoldLocationAsync(_context, request.NewStorageLocationId);
 
@@ -1153,5 +1158,118 @@ public class BloodReturnsService : IBloodReturnsService
         var clinicalWarningsMap = await BloodReturnProcessing.GetClinicalChecklistWarningsAsync(_context, returnIds);
 
         return batch.ToReturnBatchDto(restockCounts, clinicalWarningsMap, nowUtc);
+    }
+
+    public async Task<EligibleReturnBagsResponse> GetEligibleReturnBagsAsync(Guid userId)
+    {
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, userId, "Thông tin người dùng không hợp lệ.");
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            userId,
+            "BLOOD_RETURN_ALL_VIEW",
+            "BLOOD_RETURN_APPROVE");
+
+        var query = _context.BloodAllocations
+            .AsNoTracking()
+            .Include(a => a.Bag)
+                .ThenInclude(b => b!.ComponentType)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Doctor)
+            .Include(a => a.ReceivedByUser)
+            .Include(a => a.BloodReturns)
+            .Where(a =>
+                a.Status != AllocationStatus.CANCELLED &&
+                a.Bag != null &&
+                a.Request != null &&
+                a.Request.Status != RequestStatus.DRAFT &&
+                a.Request.Status != RequestStatus.REJECTED);
+
+        if (!canViewAll)
+        {
+            var departmentId = currentUser.DepartmentId;
+            query = query.Where(a => a.Request!.Doctor != null && a.Request.Doctor.DepartmentId == departmentId);
+        }
+
+        var allocations = await query
+            .OrderByDescending(a => a.IssuedAt ?? a.ReservedAt)
+            .ThenByDescending(a => a.AllocationId)
+            .ToListAsync();
+
+        var now = DateTime.UtcNow;
+        var eligibleBags = new List<EligibleReturnBagDto>();
+        var ineligibleBags = new List<IneligibleReturnBagDto>();
+
+        foreach (var alloc in allocations)
+        {
+            var bag = alloc.Bag!;
+            var req = alloc.Request!;
+            var hasPendingReturn = alloc.BloodReturns.Any(r => r.FinalAction == ReturnFinalAction.PENDING_INSPECTION);
+            var isEligible =
+                !hasPendingReturn &&
+                bag.Status == BagStatus.ISSUED &&
+                (alloc.Status == AllocationStatus.ISSUED || alloc.Status == AllocationStatus.COMPLETED);
+
+            var bloodGroup = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor);
+
+            if (isEligible)
+            {
+                eligibleBags.Add(new EligibleReturnBagDto
+                {
+                    AllocationId = alloc.AllocationId,
+                    BagId = bag.BagId,
+                    Barcode = bag.Barcode,
+                    ComponentCode = bag.ComponentType?.TypeCode ?? ComponentCode.WB,
+                    ComponentName = bag.ComponentType?.TypeName ?? string.Empty,
+                    BloodType = bloodGroup,
+                    VolumeMl = bag.VolumeMl,
+                    ExpiredAt = bag.ExpiredAt,
+                    IsExpired = bag.ExpiredAt <= now,
+                    RequestId = req.RequestId,
+                    RequestCode = req.RequestCode,
+                    PatientCode = req.PatientCode,
+                    PatientName = req.PatientName,
+                    AllocationStatus = alloc.Status,
+                    BagStatus = bag.Status,
+                    IssuedAt = alloc.IssuedAt,
+                    ReceivedByName = alloc.ReceivedByUser?.FullName,
+                    IsReceivedAtClinical = alloc.Status == AllocationStatus.COMPLETED
+                });
+            }
+            else
+            {
+                ineligibleBags.Add(new IneligibleReturnBagDto
+                {
+                    AllocationId = alloc.AllocationId,
+                    BagId = bag.BagId,
+                    Barcode = bag.Barcode,
+                    ComponentName = bag.ComponentType?.TypeName ?? string.Empty,
+                    BloodType = bloodGroup,
+                    VolumeMl = bag.VolumeMl,
+                    RequestCode = req.RequestCode,
+                    PatientCode = req.PatientCode,
+                    PatientName = req.PatientName,
+                    AllocationStatus = alloc.Status,
+                    BagStatus = bag.Status,
+                    IneligibleReason = ResolveIneligibleReason(bag.Status, alloc.Status, hasPendingReturn)
+                });
+            }
+        }
+
+        return new EligibleReturnBagsResponse
+        {
+            EligibleBags = eligibleBags,
+            IneligibleBags = ineligibleBags
+        };
+    }
+
+    private static string ResolveIneligibleReason(BagStatus bagStatus, AllocationStatus allocStatus, bool hasPendingReturn)
+    {
+        if (hasPendingReturn) return "Đang có phiếu hoàn trả chờ kiểm định";
+        if (bagStatus == BagStatus.TRANSFUSED) return "Đã truyền cho người bệnh (không thể hoàn trả)";
+        if (bagStatus == BagStatus.RESERVED || allocStatus == AllocationStatus.RESERVED) return "Đang giữ chỗ tại kho (chưa xuất kho)";
+        if (allocStatus == AllocationStatus.RETURNED) return "Đã xử lý hoàn trả trước đó";
+        if (bagStatus == BagStatus.LOCKED) return "Túi máu đang bị khóa / biệt trữ";
+        if (bagStatus == BagStatus.DISCARDED) return "Túi máu đã bị tiêu hủy";
+        return $"Trạng thái không hợp lệ ({bagStatus})";
     }
 }

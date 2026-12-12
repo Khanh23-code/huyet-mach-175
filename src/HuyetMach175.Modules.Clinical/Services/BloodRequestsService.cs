@@ -324,21 +324,36 @@ public class BloodRequestsService : IBloodRequestsService
         };
     }
 
-    public async Task<PagedResult<ClinicalBloodRequestDto>> GetClinicalBloodRequestsAsync(ClinicalBloodRequestFilterDto filter, Guid doctorId)
+    public async Task<PagedResult<ClinicalBloodRequestDto>> GetClinicalBloodRequestsAsync(ClinicalBloodRequestFilterDto filter, Guid currentUserId)
     {
-        if (doctorId == Guid.Empty)
-        {
-            throw new HttpException(StatusCodes.Status401Unauthorized, "Thông tin bác sĩ đăng nhập không hợp lệ.");
-        }
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, currentUserId, "Thông tin người dùng đăng nhập không hợp lệ.");
 
         BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
+
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            currentUserId,
+            "BLOOD_REQUEST_ALL_VIEW",
+            "BLOOD_REQUEST_APPROVE");
 
         var query = _context.BloodRequests
             .AsNoTracking()
             .Include(r => r.Doctor)
                 .ThenInclude(d => d!.Department)
             .Include(r => r.Items)
-            .Where(r => r.DoctorId == doctorId);
+            .AsQueryable();
+
+        if (canViewAll)
+        {
+            query = query.Where(r => r.Status != RequestStatus.DRAFT || r.DoctorId == currentUserId);
+        }
+        else
+        {
+            var departmentId = currentUser.DepartmentId;
+            query = query.Where(r =>
+                r.DoctorId == currentUserId ||
+                (r.Status != RequestStatus.DRAFT && r.Doctor != null && r.Doctor.DepartmentId == departmentId));
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -424,7 +439,16 @@ public class BloodRequestsService : IBloodRequestsService
 
             if (!canViewAll)
             {
-                throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền xem chi tiết phiếu yêu cầu máu do chính mình tạo.");
+                if (bloodRequest.Status == RequestStatus.DRAFT)
+                {
+                    throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền xem phiếu nháp do chính mình tạo.");
+                }
+
+                var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, currentUserId, "Thông tin người dùng đăng nhập không hợp lệ.");
+                BloodRequestProcessing.EnsureSameDepartmentAccess(
+                    currentUser,
+                    bloodRequest,
+                    "Bạn chỉ có quyền xem chi tiết phiếu yêu cầu máu thuộc khoa của mình.");
             }
         }
 

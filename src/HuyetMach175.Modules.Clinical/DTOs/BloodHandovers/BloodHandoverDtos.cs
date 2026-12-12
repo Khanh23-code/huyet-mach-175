@@ -234,3 +234,35 @@ public class ReservedHandoverRequestDto
     public int InPendingSessionCount { get; set; }
     public List<ReservedHandoverBagDto> Bags { get; set; } = new List<ReservedHandoverBagDto>();
 }
+
+public class IssuedHandoverBagFilterDto
+{
+    public string? Status { get; set; }
+    public string? Search { get; set; }
+    public string? ComponentType { get; set; }
+    public string? BloodType { get; set; }
+    public string? RhFactor { get; set; }
+    public int PageNumber { get; set; } = 1;
+    public int PageSize { get; set; } = 10;
+}
+
+public class IssuedHandoverBagDto
+{
+    public Guid BagId { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+    public string BloodGroup { get; set; } = string.Empty;
+    public string ComponentTypeCode { get; set; } = string.Empty;
+    public string ComponentTypeName { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
+    public DateTime CollectedAt { get; set; }
+    public DateTime ExpiredAt { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid RequestId { get; set; }
+    public string RequestCode { get; set; } = string.Empty;
+    public string PatientCode { get; set; } = string.Empty;
+    public string PatientName { get; set; } = string.Empty;
+    public string? DepartmentName { get; set; }
+    public string? IssuedByName { get; set; }
+    public DateTime? IssuedAt { get; set; }
+    public string? ReceivedByName { get; set; }
+}

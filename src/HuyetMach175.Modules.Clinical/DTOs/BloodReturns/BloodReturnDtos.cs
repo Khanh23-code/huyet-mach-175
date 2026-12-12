@@ -321,3 +321,47 @@ public class ReturnBatchDto
     public int CancelledCount { get; set; }
     public List<ReturnBatchItemDto> Items { get; set; } = new List<ReturnBatchItemDto>();
 }
+
+public class EligibleReturnBagDto
+{
+    public Guid AllocationId { get; set; }
+    public Guid BagId { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+    public ComponentCode ComponentCode { get; set; }
+    public string ComponentName { get; set; } = string.Empty;
+    public string BloodType { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
+    public DateTime? ExpiredAt { get; set; }
+    public bool IsExpired { get; set; }
+    public Guid RequestId { get; set; }
+    public string RequestCode { get; set; } = string.Empty;
+    public string PatientCode { get; set; } = string.Empty;
+    public string PatientName { get; set; } = string.Empty;
+    public AllocationStatus AllocationStatus { get; set; }
+    public BagStatus BagStatus { get; set; }
+    public DateTime? IssuedAt { get; set; }
+    public string? ReceivedByName { get; set; }
+    public bool IsReceivedAtClinical { get; set; }
+}
+
+public class IneligibleReturnBagDto
+{
+    public Guid AllocationId { get; set; }
+    public Guid BagId { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+    public string ComponentName { get; set; } = string.Empty;
+    public string BloodType { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
+    public string RequestCode { get; set; } = string.Empty;
+    public string PatientCode { get; set; } = string.Empty;
+    public string PatientName { get; set; } = string.Empty;
+    public AllocationStatus AllocationStatus { get; set; }
+    public BagStatus BagStatus { get; set; }
+    public string IneligibleReason { get; set; } = string.Empty;
+}
+
+public class EligibleReturnBagsResponse
+{
+    public List<EligibleReturnBagDto> EligibleBags { get; set; } = new List<EligibleReturnBagDto>();
+    public List<IneligibleReturnBagDto> IneligibleBags { get; set; } = new List<IneligibleReturnBagDto>();
+}
