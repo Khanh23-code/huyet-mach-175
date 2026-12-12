@@ -1,4 +1,5 @@
 import type { AboGroup, RhValue } from '@/shared/types/medical'
+import type { ReturnBatchStatus } from '@/shared/types/handover'
 export type {
     ConfirmHandoverSessionRequest,
     ConfirmReceiveHandoverBatchRequest,

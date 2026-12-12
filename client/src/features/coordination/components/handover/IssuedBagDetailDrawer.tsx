@@ -137,11 +137,9 @@ export default function IssuedBagDetailDrawer({ bag, onClose }: IssuedBagDetailD
                                         key={step.step}
                                         className={`handover-timeline-item ${step.completed ? 'is-done' : ''}`}
                                     >
-                                        <div className="handover-timeline-title">{step.label}</div>
+                                        <div className="handover-timeline-title">{step.name}</div>
                                         <div className="handover-timeline-meta">
                                             {step.timestamp ? formatDateTime(step.timestamp) : 'Chưa thực hiện'}
-                                            {step.performedBy ? ` · ${step.performedBy}` : ''}
-                                            {step.notes ? ` · ${step.notes}` : ''}
                                         </div>
                                     </li>
                                 ))}
