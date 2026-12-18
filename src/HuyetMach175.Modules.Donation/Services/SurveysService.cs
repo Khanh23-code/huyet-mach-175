@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Donation.DTOs.Common;
 using HuyetMach175.Modules.Donation.DTOs.Surveys;
 using HuyetMach175.Modules.Donation.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -14,10 +15,12 @@ namespace HuyetMach175.Modules.Donation.Services;
 public class SurveysService : ISurveysService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public SurveysService(ApplicationDbContext context)
+    public SurveysService(ApplicationDbContext context, IAuditContextAccessor? auditContext = null)
     {
         _context = context;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<SurveyQueueItemDto>> GetScreeningQueueAsync(SurveyQueueFilterDto filter)
@@ -32,7 +35,7 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến 100.");
         }
 
-        var targetDate = filter.Date ?? DateOnly.FromDateTime(DateTime.Today);
+        var targetDate = filter.Date ?? VietnamClock.CurrentVietnamToday();
 
         var query = _context.DonationAppointments
             .AsNoTracking()
@@ -154,7 +157,7 @@ public class SurveysService : ISurveysService
             throw new HttpException(StatusCodes.Status400BadRequest, "Lịch hẹn này đã bị hủy, không thể nộp bảng khảo sát.");
         }
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = VietnamClock.CurrentVietnamToday();
         if (appointment.AppointmentDate < today)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Lịch hẹn đã quá hạn khám, không thể nộp bảng khảo sát.");
@@ -331,6 +334,9 @@ public class SurveysService : ISurveysService
 
         var now = DateTime.UtcNow;
 
+        var isNewSurvey = appointment.PreScreeningSurvey == null;
+        var oldScreeningStatus = appointment.PreScreeningSurvey?.ScreeningStatus;
+
         if (appointment.PreScreeningSurvey == null)
         {
             appointment.PreScreeningSurvey = new PreScreeningSurvey
@@ -369,6 +375,36 @@ public class SurveysService : ISurveysService
         survey.ScreenedAt = now;
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var clientIp = _auditContext?.GetClientIpAddress();
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "pre_screening_surveys",
+            survey.SurveyId,
+            isNewSurvey ? ActionType.INSERT : ActionType.STATUS_CHANGE,
+            isNewSurvey
+                ? null
+                : new
+                {
+                    screeningStatus = oldScreeningStatus?.ToString()
+                },
+            new
+            {
+                appointmentId = appointment.AppointmentId,
+                donorId = donor?.DonorId,
+                screeningStatus = survey.ScreeningStatus.ToString(),
+                targetVolumeMl = survey.TargetVolumeMl?.ToString(),
+                deferralReason = survey.DeferralReason,
+                weightKg = survey.WeightKg,
+                hemoglobinLevel = survey.HemoglobinLevel,
+                rapidHbsAgNegative = survey.RapidHbsAgNegative,
+                doctorId
+            },
+            doctorId,
+            $"Bác sĩ ghi nhận kết luận khám sàng lọc: {survey.ScreeningStatus}" +
+                (string.IsNullOrWhiteSpace(survey.DeferralReason) ? string.Empty : $" — Lý do: {survey.DeferralReason}"),
+            clientIp,
+            now));
 
         if (donor != null && finalBloodType.HasValue && finalRh.HasValue &&
             (donor.BloodType != finalBloodType || donor.RhFactor != finalRh))

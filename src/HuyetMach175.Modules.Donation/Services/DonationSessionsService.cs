@@ -4,6 +4,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Donation.DTOs.Common;
 using HuyetMach175.Modules.Donation.DTOs.Sessions;
 using HuyetMach175.Modules.Donation.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -13,10 +14,12 @@ namespace HuyetMach175.Modules.Donation.Services;
 public class DonationSessionsService : IDonationSessionsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public DonationSessionsService(ApplicationDbContext context)
+    public DonationSessionsService(ApplicationDbContext context, IAuditContextAccessor? auditContext = null)
     {
         _context = context;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<SessionQueueItemDto>> GetSessionsAsync(SessionQueueFilterDto filter)
@@ -31,7 +34,7 @@ public class DonationSessionsService : IDonationSessionsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến 100.");
         }
 
-        var targetDate = filter.Date ?? DateOnly.FromDateTime(DateTime.Today);
+        var targetDate = filter.Date ?? VietnamClock.CurrentVietnamToday();
 
         var query = _context.DonationSessions
             .AsNoTracking()
@@ -135,6 +138,12 @@ public class DonationSessionsService : IDonationSessionsService
             throw new HttpException(StatusCodes.Status401Unauthorized, "Không tìm thấy thông tin Kỹ thuật viên thực hiện lấy máu.");
         }
 
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        // Khóa hàng phiên lấy máu trước khi đọc để chống sinh 2 túi gốc khi 2 request chạy đồng thời (kể cả qua mốc 00:00 UTC).
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+
         var session = await _context.DonationSessions
             .Include(s => s.Appointment)
                 .ThenInclude(a => a!.Donor)
@@ -151,10 +160,14 @@ public class DonationSessionsService : IDonationSessionsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Chỉ có thể bắt đầu lấy máu khi phiên đang ở trạng thái chờ lấy máu.");
         }
 
-        // Idempotent: túi đã tạo từ lần bấm trước thì trả lại, không kiểm tra nhóm máu nữa.
-        var existing = session.BloodBags.OrderBy(b => b.BagId).FirstOrDefault();
+        // Idempotent: túi gốc đã tạo từ lần bấm trước thì trả lại, không kiểm tra nhóm máu nữa.
+        var existing = session.BloodBags
+            .Where(b => b.ParentBagId == null)
+            .OrderBy(b => b.BagId)
+            .FirstOrDefault();
         if (existing != null)
         {
+            await transaction.CommitAsync();
             return ToStartResponse(existing, false);
         }
 
@@ -167,19 +180,65 @@ public class DonationSessionsService : IDonationSessionsService
         session.PhlebotomistId = phlebotomistId;
         _context.BloodBags.Add(bag);
 
+        var startIp = _auditContext?.GetClientIpAddress();
+        var startReason = AuditLogHelper.TruncateSafe(
+            $"Bắt đầu phiên lấy máu và khởi tạo túi máu {bag.Barcode} (mục tiêu {bag.VolumeMl} ml).");
+        var startBagAudit = AuditLogHelper.CreateAuditLog(
+            "blood_bags",
+            bag.BagId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                barcode = bag.Barcode,
+                sessionId = session.SessionId,
+                status = bag.Status.ToString(),
+                bloodType = bag.BloodType.ToString(),
+                rhFactor = bag.RhFactor.ToString(),
+                volumeMl = bag.VolumeMl,
+                collectedAt = bag.CollectedAt,
+                expiredAt = bag.ExpiredAt
+            },
+            phlebotomistId,
+            startReason,
+            startIp,
+            now);
+        _context.AuditLogs.Add(startBagAudit);
+        _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+            bag.BagId,
+            BagStatus.NEWLY_COLLECTED,
+            BagStatus.NEWLY_COLLECTED,
+            phlebotomistId,
+            startBagAudit.LogId,
+            startReason,
+            now));
+
         try
         {
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
-        catch (DbUpdateException)
+        catch (DbUpdateConcurrencyException)
         {
-            // Hai request bắt đầu cùng lúc: request sau đụng unique barcode -> trả túi đã được tạo.
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Phiên lấy máu vừa được cập nhật đồng thời bởi thao tác khác. Vui lòng thử lại.");
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsUniqueViolation(ex))
+        {
+            await transaction.RollbackAsync();
+            // Hai request bắt đầu cùng lúc: đụng unique session_id hoặc barcode -> trả túi gốc đã được tạo.
             _context.ChangeTracker.Clear();
             var created = await _context.BloodBags
                 .AsNoTracking()
-                .FirstOrDefaultAsync(b => b.SessionId == sessionId);
-            if (created == null) throw;
-            return ToStartResponse(created, false);
+                .FirstOrDefaultAsync(b => b.SessionId == sessionId && b.ParentBagId == null);
+            if (created != null)
+            {
+                return ToStartResponse(created, false);
+            }
+
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Không thể khởi tạo túi máu do xung đột dữ liệu đồng thời. Vui lòng thử lại.");
         }
 
         return ToStartResponse(bag, true);
@@ -217,6 +276,14 @@ public class DonationSessionsService : IDonationSessionsService
             }
         }
 
+        var now = DateTime.UtcNow;
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        // Khóa hàng phiên lấy máu trong transaction để chống cộng đúp TotalDonations khi 2 request hoàn tất cùng lúc.
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+
         var session = await _context.DonationSessions
             .Include(s => s.Appointment)
                 .ThenInclude(a => a!.Donor)
@@ -239,7 +306,10 @@ public class DonationSessionsService : IDonationSessionsService
         }
 
         var donor = session.Appointment?.Donor;
-        var existingBag = session.BloodBags.OrderBy(b => b.BagId).FirstOrDefault();
+        var existingBag = session.BloodBags
+            .Where(b => b.ParentBagId == null)
+            .OrderBy(b => b.BagId)
+            .FirstOrDefault();
 
         if (request.Status == SessionStatus.COMPLETED && existingBag == null)
         {
@@ -248,16 +318,27 @@ public class DonationSessionsService : IDonationSessionsService
                 "Phiên lấy máu chưa được bắt đầu (chưa sinh túi máu và in tem). Vui lòng bấm 'Bắt đầu' trước khi hoàn tất.");
         }
 
-        var now = DateTime.UtcNow;
+        if (request.Status == SessionStatus.COMPLETED)
+        {
+            var targetVolumeMl = BloodBagLabel.VolumeMl(session.TargetVolumeMl);
+            var minAllowed = (int)Math.Ceiling(targetVolumeMl * 0.90m);
+            var maxAllowed = (int)Math.Floor(targetVolumeMl * 1.10m);
+            if (Math.Abs(request.ActualVolumeMl!.Value - targetVolumeMl) > targetVolumeMl * 0.10m)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Thể tích thực tế ({request.ActualVolumeMl.Value} ml) vượt quá sai số ±10% so với chỉ định {targetVolumeMl} ml (ngưỡng hợp lệ: {minAllowed}–{maxAllowed} ml). Vui lòng ghi nhận sự cố và hủy phiên (ABORTED) nếu thu gom không đạt tỷ lệ máu – chất chống đông.");
+            }
+        }
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
+        var oldSessionStatus = session.Status;
         session.PhlebotomistId = phlebotomistId;
         session.ActualVolumeMl = request.Status == SessionStatus.COMPLETED ? request.ActualVolumeMl : null;
         session.CollectionIncident = request.CollectionIncident;
         session.Status = request.Status;
         session.CompletedAt = now;
 
+        var clientIp = _auditContext?.GetClientIpAddress();
         string? bloodBagBarcode = null;
 
         if (request.Status == SessionStatus.COMPLETED)
@@ -265,27 +346,117 @@ public class DonationSessionsService : IDonationSessionsService
             if (donor != null)
             {
                 donor.TotalDonations += 1;
-                donor.LastDonationDate = DateOnly.FromDateTime(DateTime.Today);
+                donor.LastDonationDate = VietnamClock.CurrentVietnamToday();
             }
 
-            existingBag!.VolumeMl = request.ActualVolumeMl!.Value;
+            var oldVolumeMl = existingBag!.VolumeMl;
+            existingBag.VolumeMl = request.ActualVolumeMl!.Value;
             bloodBagBarcode = existingBag.Barcode;
+
+            var completeReason = AuditLogHelper.TruncateSafe(
+                $"Hoàn tất thu gom máu cho túi {existingBag.Barcode} — thể tích thực tế {existingBag.VolumeMl} ml (chỉ định {BloodBagLabel.VolumeMl(session.TargetVolumeMl)} ml).");
+
+            var bagAudit = AuditLogHelper.CreateAuditLog(
+                "blood_bags",
+                existingBag.BagId,
+                ActionType.UPDATE,
+                new { status = existingBag.Status.ToString(), volumeMl = oldVolumeMl },
+                new { status = existingBag.Status.ToString(), volumeMl = existingBag.VolumeMl, sessionId = session.SessionId },
+                phlebotomistId,
+                completeReason,
+                clientIp,
+                now);
+            _context.AuditLogs.Add(bagAudit);
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                existingBag.BagId,
+                existingBag.Status,
+                existingBag.Status,
+                phlebotomistId,
+                bagAudit.LogId,
+                completeReason,
+                now));
+
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "donation_sessions",
+                session.SessionId,
+                ActionType.STATUS_CHANGE,
+                new { status = oldSessionStatus.ToString() },
+                new
+                {
+                    status = session.Status.ToString(),
+                    actualVolumeMl = session.ActualVolumeMl,
+                    bloodBagBarcode,
+                    phlebotomistId
+                },
+                phlebotomistId,
+                completeReason,
+                clientIp,
+                now));
         }
         else
         {
             // ABORTED: túi đã sinh (nếu có) bị loại bỏ, không được kho tiếp nhận.
-            var reason = request.CollectionIncident!.Trim();
-            if (reason.Length > 255) reason = reason[..255];
+            var reason = AuditLogHelper.TruncateSafe(request.CollectionIncident!.Trim()) ?? request.CollectionIncident!.Trim();
+
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "donation_sessions",
+                session.SessionId,
+                ActionType.STATUS_CHANGE,
+                new { status = oldSessionStatus.ToString() },
+                new
+                {
+                    status = session.Status.ToString(),
+                    collectionIncident = reason,
+                    abortedBagCount = session.BloodBags.Count,
+                    phlebotomistId
+                },
+                phlebotomistId,
+                $"Hủy phiên lấy máu (ABORTED): {reason}",
+                clientIp,
+                now));
 
             foreach (var bag in session.BloodBags)
             {
+                var oldBagStatus = bag.Status;
                 bag.Status = BagStatus.DISCARDED;
                 bag.DiscardReason = reason;
+
+                var abortBagReason = AuditLogHelper.TruncateSafe(
+                    $"Hủy túi máu {bag.Barcode} do sự cố thu gom (ABORTED): {reason}");
+
+                var bagAudit = AuditLogHelper.CreateAuditLog(
+                    "blood_bags",
+                    bag.BagId,
+                    ActionType.STATUS_CHANGE,
+                    new { status = oldBagStatus.ToString(), barcode = bag.Barcode },
+                    new { status = BagStatus.DISCARDED.ToString(), barcode = bag.Barcode, discardReason = reason },
+                    phlebotomistId,
+                    abortBagReason,
+                    clientIp,
+                    now);
+                _context.AuditLogs.Add(bagAudit);
+                _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                    bag.BagId,
+                    oldBagStatus,
+                    BagStatus.DISCARDED,
+                    phlebotomistId,
+                    bagAudit.LogId,
+                    abortBagReason,
+                    now));
             }
         }
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Phiên lấy máu hoặc túi máu vừa được cập nhật đồng thời bởi thao tác khác. Vui lòng tải lại dữ liệu.");
+        }
 
         string message = request.Status == SessionStatus.COMPLETED
             ? "Thu gom máu thành công. Túi máu đã sẵn sàng để chờ xét nghiệm và nhập kho."

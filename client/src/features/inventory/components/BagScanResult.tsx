@@ -4,7 +4,7 @@ import { CheckCircleFilled, ClockCircleOutlined, SwapOutlined, WarningOutlined }
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
-import { useStorageLocations } from '../hooks'
+import { useComponentTypes, useStorageLocations } from '../hooks'
 import { useTransitionBag } from '../stockHooks'
 import { addOffline } from '../offlineQueue'
 import { locationOptions, storageHint } from '../format'
@@ -34,8 +34,16 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
     const { message } = App.useApp()
     const transition = useTransitionBag()
     const { data: locs } = useStorageLocations()
+    const { data: componentTypes } = useComponentTypes()
 
-    const targets = useMemo(() => allowedManualTargets(bag.currentStatus, bag.isExpired), [bag])
+    const targets = useMemo(
+        () =>
+            allowedManualTargets(bag.currentStatus, bag.isExpired, {
+                canUnlock: bag.canUnlock,
+                canUnlockToAvailable: bag.canUnlockToAvailable,
+            }),
+        [bag],
+    )
     const next = bag.nextStatus as BagStatus | null | undefined
     const [target, setTarget] = useState<BagStatus | undefined>(next && targets.includes(next) ? next : targets[0])
     const [locationId, setLocationId] = useState<string>()
@@ -56,8 +64,8 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
 
     const locOptions = useMemo(() => {
         if (!targetRequiredZone) return []
-        return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone)
-    }, [locs, componentCode, targetRequiredZone])
+        return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone, componentTypes)
+    }, [locs, componentCode, targetRequiredZone, componentTypes])
 
     const needsLocation = target === 'READY_TESTING' || target === 'AVAILABLE' || target === 'LOCKED'
     const locationRequired = Boolean(
@@ -66,9 +74,11 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             currentZone !== targetRequiredZone,
     )
     const isIssued = bag.currentStatus === 'ISSUED'
-    // Túi đã tiêu hủy, đã truyền, đã xuất kho (ISSUED) hoặc hết hạn không cập nhật thủ công tại màn quét kho.
-    const terminal = bag.isDiscarded || bag.currentStatus === 'TRANSFUSED' || bag.isExpired || isIssued
-    const canRelocateCurrent = !bag.isDiscarded && !isIssued && bag.currentStatus !== 'TRANSFUSED' && bag.currentStatus !== 'PROCESSED'
+    const isProcessed = bag.currentStatus === 'PROCESSED'
+    const notesRequired = bag.currentStatus === 'LOCKED'
+    // Túi đã tiêu hủy, đã truyền, đã điều chế (PROCESSED), đã xuất kho (ISSUED) hoặc hết hạn không cập nhật thủ công tại màn quét kho.
+    const terminal = bag.isDiscarded || bag.currentStatus === 'TRANSFUSED' || isProcessed || bag.isExpired || isIssued
+    const canRelocateCurrent = !bag.isDiscarded && !isIssued && bag.currentStatus !== 'TRANSFUSED' && !isProcessed
 
     const openRelocate = () => {
         setRelocating({
@@ -85,12 +95,14 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
     }
 
     const submit = async () => {
-        if (!target || (locationRequired && !locationId)) return
+        if (!target || (locationRequired && !locationId) || (notesRequired && !notes.trim())) return
         const body = {
             barcode: bag.barcode,
             targetStatus: target,
             storageLocationId: needsLocation ? locationId : undefined,
             notes: notes.trim() || undefined,
+            expectedCurrentStatus: bag.currentStatus as BagStatus,
+            expectedRowVersion: bag.rowVersion,
         }
         try {
             const r = await transition.mutateAsync(body)
@@ -98,8 +110,16 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             onChanged(bag.barcode)
         } catch (e) {
             if (isNetworkError(e)) {
-                addOffline(body)
-                message.warning('Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến, sẽ gửi lại khi có mạng.')
+                const queued = addOffline(body)
+                if (queued === 'blocked') {
+                    message.error('Không thể đưa lệnh này vào hàng đợi ngoại tuyến.')
+                    return
+                }
+                message.warning(
+                    queued === 'replaced'
+                        ? 'Mất kết nối: đã cập nhật lệnh ngoại tuyến cho túi máu này (cần xác nhận gửi lại khi có mạng).'
+                        : 'Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến (cần xác nhận gửi lại khi có mạng).',
+                )
                 onQueued()
             } else {
                 message.error(parseApiError(e).message)
@@ -171,7 +191,20 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             )}
 
             {bag.isDiscarded && <Alert type="error" showIcon title="Túi máu đã bị tiêu hủy, không thể cập nhật trạng thái." />}
-            {bag.isLocked && !bag.isDiscarded && !misplaced && <Alert type="warning" showIcon title="Túi máu đang bị tạm khóa." />}
+            {isProcessed && !bag.isDiscarded && (
+                <Alert
+                    type="info"
+                    showIcon
+                    title="Túi máu gốc đã được điều chế tách thành phần (PROCESSED)"
+                    description="Đây là trạng thái kết thúc của túi mẹ và không thể chuyển trạng thái thủ công."
+                />
+            )}
+            {bag.isLocked && !bag.isDiscarded && bag.canUnlock === false && bag.unlockBlockReason && (
+                <Alert type="error" showIcon title="Không được phép mở khóa túi máu" description={bag.unlockBlockReason} />
+            )}
+            {bag.isLocked && !bag.isDiscarded && !misplaced && bag.canUnlock !== false && (
+                <Alert type="warning" showIcon title="Túi máu đang bị tạm khóa." />
+            )}
             {isIssued && !bag.isDiscarded && !bag.isExpired && (
                 <Alert
                     type="info"
@@ -233,7 +266,7 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                                         optionFilterProp="label"
                                         placeholder={
                                             locationRequired
-                                                ? `Bắt buộc chọn tủ ${storageZoneMeta(targetRequiredZone).shortLabel} (${storageHint(componentCode)})`
+                                                ? `Bắt buộc chọn tủ ${storageZoneMeta(targetRequiredZone).shortLabel} (${storageHint(componentCode, componentTypes)})`
                                                 : 'Giữ nguyên vị trí hiện tại'
                                         }
                                         options={locOptions}
@@ -245,14 +278,21 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                                 </div>
                             )}
                             <div className="stk-field scan-form__notes">
-                                <label>Ghi chú</label>
-                                <Input maxLength={255} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Không bắt buộc" />
+                                <label>
+                                    Ghi chú {notesRequired ? <span className="stk-req">*</span> : ''}
+                                </label>
+                                <Input
+                                    maxLength={255}
+                                    value={notes}
+                                    onChange={(e) => setNotes(e.target.value)}
+                                    placeholder={notesRequired ? 'Bắt buộc nhập lý do mở khóa túi máu' : 'Không bắt buộc'}
+                                />
                             </div>
                             <Button
                                 type="primary"
                                 size="large"
                                 loading={transition.isPending}
-                                disabled={!target || (locationRequired && !locationId)}
+                                disabled={!target || (locationRequired && !locationId) || (notesRequired && !notes.trim())}
                                 onClick={submit}
                             >
                                 Cập nhật trạng thái

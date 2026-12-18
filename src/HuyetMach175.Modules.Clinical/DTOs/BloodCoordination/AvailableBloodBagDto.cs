@@ -14,4 +14,7 @@ public class AvailableBloodBagDto
     public RhFactor RhFactor { get; set; }
     public bool IsExactMatch { get; set; }
     public bool IsCompatible { get; set; }
+    public string CompatibilityTier { get; set; } = "EXACT_MATCH";
+    public bool RequiresAntiDProphylaxis { get; set; }
+    public string? CompatibilityWarning { get; set; }
 }

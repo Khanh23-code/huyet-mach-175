@@ -16,9 +16,15 @@ interface Props {
 }
 
 const EMPTY: StorageLocationFormValues = {
-    refrigeratorName: '', shelfNumber: '', targetTemperature: 4, zone: 'RELEASED', isFull: false, isActive: true,
+    refrigeratorName: '',
+    shelfNumber: '',
+    targetTemperature: 4,
+    zone: 'RELEASED',
+    maxCapacity: 50,
+    isFull: false,
+    isActive: true,
 }
-const FIELDS = ['refrigeratorName', 'shelfNumber', 'targetTemperature', 'zone']
+const FIELDS = ['refrigeratorName', 'shelfNumber', 'targetTemperature', 'zone', 'maxCapacity']
 
 export default function StorageLocationFormModal({ open, location, onClose }: Props) {
     const { message } = App.useApp()
@@ -40,6 +46,7 @@ export default function StorageLocationFormModal({ open, location, onClose }: Pr
                     shelfNumber: location.shelfNumber,
                     targetTemperature: location.targetTemperature,
                     zone: location.zone ?? 'RELEASED',
+                    maxCapacity: location.maxCapacity ?? null,
                     isFull: location.isFull,
                     isActive: location.isActive,
                 }
@@ -108,13 +115,40 @@ export default function StorageLocationFormModal({ open, location, onClose }: Pr
                             min={-100}
                             max={50}
                             step={0.5}
+                            disabled={hasBags || pending}
                             value={field.value}
                             onChange={(v) => field.onChange(v ?? undefined)}
                             status={errors.targetTemperature ? 'error' : ''}
                         />
                     )} />
-                    <div className="stk-hint">Gợi ý: máu toàn phần / hồng cầu 1–10°C - huyết tương ≤ -18°C - tiểu cầu 20–24°C</div>
+                    <div className="stk-hint">
+                        {hasBags
+                            ? `Ngăn tủ đang chứa ${location?.currentBagsCount} túi máu. Phải điều chuyển hết túi máu ra trước khi đổi nhiệt độ mục tiêu.`
+                            : 'Chuẩn TT 26: máu toàn phần / hồng cầu 2–6°C - huyết tương ≤ -25°C - tiểu cầu 20–24°C'}
+                    </div>
                     {errors.targetTemperature && <div className="stk-err">{errors.targetTemperature.message}</div>}
+                </div>
+
+                <div className="stk-field">
+                    <label>Sức chứa tối đa (số túi)</label>
+                    <Controller name="maxCapacity" control={control} render={({ field }) => (
+                        <InputNumber
+                            style={{ width: '100%' }}
+                            min={1}
+                            max={10000}
+                            precision={0}
+                            placeholder="Để trống nếu không giới hạn sức chứa"
+                            value={field.value ?? null}
+                            onChange={(v) => field.onChange(v === null ? null : Number(v))}
+                            status={errors.maxCapacity ? 'error' : ''}
+                        />
+                    )} />
+                    <div className="stk-hint">
+                        {hasBags
+                            ? `Hiện có ${location?.currentBagsCount} túi máu trong ngăn. Sức chứa tối đa không được nhỏ hơn số túi hiện tại.`
+                            : 'Hệ thống sẽ tự chặn cất thêm túi khi ngăn tủ đạt giới hạn sức chứa.'}
+                    </div>
+                    {errors.maxCapacity && <div className="stk-err">{errors.maxCapacity.message}</div>}
                 </div>
 
                 <div className="stk-field">

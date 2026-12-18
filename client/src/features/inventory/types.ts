@@ -11,6 +11,7 @@ export interface StorageLocation {
     shelfNumber: string
     targetTemperature: number
     zone: StorageZone
+    maxCapacity?: number | null
     isFull: boolean
     isActive: boolean
     currentBagsCount: number
@@ -24,6 +25,25 @@ export interface BloodBagLite {
     bloodGroup: string
     componentTypeCode: string
     status: string
+}
+
+export interface ReceiveBloodBagRequest {
+    barcode: string
+    receivedTemperature: number
+    storageLocationId: string
+    intendedForPlatelets?: boolean
+}
+
+export interface ReceiveBloodBagResponse {
+    bagId: string
+    barcode: string
+    status: string
+    storageLocationId: string
+    storageLocationName: string
+    receivedTemperature: number
+    receivedAt: string
+    receivedBy: string
+    message: string
 }
 
 export interface RegisterExternalRequest {
@@ -91,6 +111,8 @@ export interface ComponentTypeOption {
     typeName: string
     lifeDays: number
     storageTemperature: string
+    minTemp?: number
+    maxTemp?: number
 }
 
 export interface SeparateRequest {

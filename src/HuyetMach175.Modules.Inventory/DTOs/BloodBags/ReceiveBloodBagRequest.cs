@@ -17,4 +17,10 @@ public class ReceiveBloodBagRequest
     [Required(ErrorMessage = "Vị trí lưu trữ là bắt buộc.")]
     [JsonPropertyName("storageLocationId")]
     public Guid StorageLocationId { get; set; }
+
+    /// <summary>
+    /// Đánh dấu túi máu toàn phần vận chuyển 20–24°C (trong ≤ 8 giờ) để tách tiểu cầu theo TT 26/2013/TT-BYT.
+    /// </summary>
+    [JsonPropertyName("intendedForPlatelets")]
+    public bool IntendedForPlatelets { get; set; } = false;
 }

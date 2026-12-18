@@ -583,8 +583,12 @@ export function ClinicalReturnCreatePanel() {
                           title: 'THAO TÁC',
                           key: 'actions',
                           align: 'right' as const,
-                          render: (_: unknown, r: PendingBloodReturnDto) =>
-                              r.finalAction === 'PENDING_INSPECTION' ? (
+                          render: (_: unknown, r: PendingBloodReturnDto) => {
+                              const isBatchLocked =
+                                  r.batchStatus === 'DISPATCHED' ||
+                                  r.batchStatus === 'RECEIVED_AT_BBNK' ||
+                                  r.batchStatus === 'COMPLETED'
+                              return r.finalAction === 'PENDING_INSPECTION' && !isBatchLocked ? (
                                   <Button
                                       danger
                                       size="small"
@@ -598,7 +602,8 @@ export function ClinicalReturnCreatePanel() {
                                   </Button>
                               ) : (
                                   <span style={{ color: 'var(--c-text-muted)' }}>—</span>
-                              ),
+                              )
+                          },
                       },
                   ]
                 : []),

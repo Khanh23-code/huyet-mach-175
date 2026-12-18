@@ -24,9 +24,14 @@ public class StorageLocationsService : IStorageLocationsService
     {
         var query = _context.StorageLocations.AsNoTracking();
 
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+
         if (filter.AvailableOnly == true)
         {
-            query = query.Where(l => l.IsActive && !l.IsFull);
+            query = query.Where(l =>
+                l.IsActive &&
+                !l.IsFull &&
+                (!l.MaxCapacity.HasValue || l.BloodBags.Count(b => activeStatuses.Contains(b.Status)) < l.MaxCapacity.Value));
         }
         else
         {
@@ -74,20 +79,12 @@ public class StorageLocationsService : IStorageLocationsService
                 ShelfNumber = l.ShelfNumber,
                 TargetTemperature = l.TargetTemperature,
                 Zone = l.Zone,
+                MaxCapacity = l.MaxCapacity,
                 IsFull = l.IsFull,
                 IsActive = l.IsActive,
-                CurrentBagsCount = l.BloodBags.Count(b =>
-                    b.Status == BagStatus.AVAILABLE ||
-                    b.Status == BagStatus.READY_TESTING ||
-                    b.Status == BagStatus.TESTED_PASSED ||
-                    b.Status == BagStatus.LOCKED ||
-                    b.Status == BagStatus.RESERVED),
+                CurrentBagsCount = l.BloodBags.Count(b => activeStatuses.Contains(b.Status)),
                 ExpiringSoonBagsCount = l.BloodBags.Count(b =>
-                    (b.Status == BagStatus.AVAILABLE ||
-                     b.Status == BagStatus.READY_TESTING ||
-                     b.Status == BagStatus.TESTED_PASSED ||
-                     b.Status == BagStatus.LOCKED ||
-                     b.Status == BagStatus.RESERVED) &&
+                    activeStatuses.Contains(b.Status) &&
                     b.ExpiredAt >= now &&
                     b.ExpiredAt <= expiringThreshold)
             })
@@ -106,6 +103,7 @@ public class StorageLocationsService : IStorageLocationsService
     {
         var now = DateTime.UtcNow;
         var expiringThreshold = now.AddDays(3);
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
 
         var location = await _context.StorageLocations
             .AsNoTracking()
@@ -117,20 +115,12 @@ public class StorageLocationsService : IStorageLocationsService
                 ShelfNumber = l.ShelfNumber,
                 TargetTemperature = l.TargetTemperature,
                 Zone = l.Zone,
+                MaxCapacity = l.MaxCapacity,
                 IsFull = l.IsFull,
                 IsActive = l.IsActive,
-                CurrentBagsCount = l.BloodBags.Count(b =>
-                    b.Status == BagStatus.AVAILABLE ||
-                    b.Status == BagStatus.READY_TESTING ||
-                    b.Status == BagStatus.TESTED_PASSED ||
-                    b.Status == BagStatus.LOCKED ||
-                    b.Status == BagStatus.RESERVED),
+                CurrentBagsCount = l.BloodBags.Count(b => activeStatuses.Contains(b.Status)),
                 ExpiringSoonBagsCount = l.BloodBags.Count(b =>
-                    (b.Status == BagStatus.AVAILABLE ||
-                     b.Status == BagStatus.READY_TESTING ||
-                     b.Status == BagStatus.TESTED_PASSED ||
-                     b.Status == BagStatus.LOCKED ||
-                     b.Status == BagStatus.RESERVED) &&
+                    activeStatuses.Contains(b.Status) &&
                     b.ExpiredAt >= now &&
                     b.ExpiredAt <= expiringThreshold)
             })
@@ -164,6 +154,7 @@ public class StorageLocationsService : IStorageLocationsService
             ShelfNumber = trimmedShelf,
             TargetTemperature = request.TargetTemperature,
             Zone = request.Zone,
+            MaxCapacity = request.MaxCapacity,
             IsFull = request.IsFull,
             IsActive = request.IsActive
         };
@@ -183,6 +174,7 @@ public class StorageLocationsService : IStorageLocationsService
                 location.ShelfNumber,
                 location.TargetTemperature,
                 Zone = location.Zone.ToString(),
+                location.MaxCapacity,
                 location.IsFull,
                 location.IsActive
             }),
@@ -200,6 +192,7 @@ public class StorageLocationsService : IStorageLocationsService
             ShelfNumber = location.ShelfNumber,
             TargetTemperature = location.TargetTemperature,
             Zone = location.Zone,
+            MaxCapacity = location.MaxCapacity,
             IsFull = location.IsFull,
             IsActive = location.IsActive,
             CurrentBagsCount = 0,
@@ -228,23 +221,45 @@ public class StorageLocationsService : IStorageLocationsService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí ngăn '{trimmedShelf}' thuộc tủ '{trimmedRefName}' đã được sử dụng bởi vị trí khác.");
         }
 
-        if (location.Zone != request.Zone)
-        {
-            var activeBagsCount = await _context.BloodBags.CountAsync(b =>
-                b.LocationId == id &&
-                (b.Status == BagStatus.NEWLY_COLLECTED ||
-                 b.Status == BagStatus.READY_TESTING ||
-                 b.Status == BagStatus.TESTED_PASSED ||
-                 b.Status == BagStatus.AVAILABLE ||
-                 b.Status == BagStatus.RESERVED ||
-                 b.Status == BagStatus.LOCKED));
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+        var activeBagsCount = await _context.BloodBags.CountAsync(b =>
+            b.LocationId == id && activeStatuses.Contains(b.Status));
 
-            if (activeBagsCount > 0)
+        if (location.Zone != request.Zone && activeBagsCount > 0)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Không thể đổi phân khu lưu trữ từ '{BloodComponentStorageRules.StorageZoneHint(location.Zone)}' ({location.Zone}) sang '{BloodComponentStorageRules.StorageZoneHint(request.Zone)}' ({request.Zone}) vì ngăn tủ đang chứa {activeBagsCount} túi máu. Vui lòng điều chuyển hết túi máu ra trước khi đổi mục đích sử dụng tủ.");
+        }
+
+        if (location.TargetTemperature != request.TargetTemperature && activeBagsCount > 0 && request.Zone != StorageZone.DISPOSAL_HOLD)
+        {
+            var activeComponentTypes = await _context.BloodBags
+                .AsNoTracking()
+                .Where(b => b.LocationId == id && activeStatuses.Contains(b.Status))
+                .Select(b => b.ComponentType)
+                .Where(ct => ct != null)
+                .Distinct()
+                .ToListAsync();
+
+            var incompatibleComponents = activeComponentTypes
+                .Where(ct => !BloodComponentStorageRules.IsStorageSuitable(ct, request.TargetTemperature))
+                .Select(ct => $"{ct!.TypeName} ({ct.TypeCode}: cần {BloodComponentStorageRules.StorageHint(ct)})")
+                .ToList();
+
+            if (incompatibleComponents.Count > 0)
             {
                 throw new HttpException(
                     StatusCodes.Status400BadRequest,
-                    $"Không thể đổi phân khu lưu trữ từ '{BloodComponentStorageRules.StorageZoneHint(location.Zone)}' ({location.Zone}) sang '{BloodComponentStorageRules.StorageZoneHint(request.Zone)}' ({request.Zone}) vì ngăn tủ đang chứa {activeBagsCount} túi máu. Vui lòng điều chuyển hết túi máu ra trước khi đổi mục đích sử dụng tủ.");
+                    $"Không thể đổi nhiệt độ mục tiêu sang {request.TargetTemperature:0.#}°C vì ngăn tủ đang chứa {activeBagsCount} túi máu thuộc chế phẩm không tương thích: {string.Join("; ", incompatibleComponents)}. Vui lòng điều chuyển túi máu ra trước.");
             }
+        }
+
+        if (request.MaxCapacity.HasValue && activeBagsCount > request.MaxCapacity.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Không thể đặt sức chứa tối đa ({request.MaxCapacity.Value} túi) nhỏ hơn số túi máu đang lưu trữ trong ngăn ({activeBagsCount} túi).");
         }
 
         var oldState = JsonSerializer.Serialize(new
@@ -254,6 +269,7 @@ public class StorageLocationsService : IStorageLocationsService
             location.ShelfNumber,
             location.TargetTemperature,
             Zone = location.Zone.ToString(),
+            location.MaxCapacity,
             location.IsFull,
             location.IsActive
         });
@@ -262,6 +278,7 @@ public class StorageLocationsService : IStorageLocationsService
         location.ShelfNumber = trimmedShelf;
         location.TargetTemperature = request.TargetTemperature;
         location.Zone = request.Zone;
+        location.MaxCapacity = request.MaxCapacity;
         location.IsFull = request.IsFull;
         location.IsActive = request.IsActive;
 
@@ -278,6 +295,7 @@ public class StorageLocationsService : IStorageLocationsService
                 location.ShelfNumber,
                 location.TargetTemperature,
                 Zone = location.Zone.ToString(),
+                location.MaxCapacity,
                 location.IsFull,
                 location.IsActive
             }),
@@ -291,21 +309,11 @@ public class StorageLocationsService : IStorageLocationsService
         var now = DateTime.UtcNow;
         var expiringThreshold = now.AddDays(3);
 
-        var currentBags = await _context.BloodBags.CountAsync(b =>
-            b.LocationId == id &&
-            (b.Status == BagStatus.AVAILABLE ||
-             b.Status == BagStatus.READY_TESTING ||
-             b.Status == BagStatus.TESTED_PASSED ||
-             b.Status == BagStatus.LOCKED ||
-             b.Status == BagStatus.RESERVED));
+        var currentBags = activeBagsCount;
 
         var expiringSoonBags = await _context.BloodBags.CountAsync(b =>
             b.LocationId == id &&
-            (b.Status == BagStatus.AVAILABLE ||
-             b.Status == BagStatus.READY_TESTING ||
-             b.Status == BagStatus.TESTED_PASSED ||
-             b.Status == BagStatus.LOCKED ||
-             b.Status == BagStatus.RESERVED) &&
+            activeStatuses.Contains(b.Status) &&
             b.ExpiredAt >= now &&
             b.ExpiredAt <= expiringThreshold);
 
@@ -316,6 +324,7 @@ public class StorageLocationsService : IStorageLocationsService
             ShelfNumber = location.ShelfNumber,
             TargetTemperature = location.TargetTemperature,
             Zone = location.Zone,
+            MaxCapacity = location.MaxCapacity,
             IsFull = location.IsFull,
             IsActive = location.IsActive,
             CurrentBagsCount = currentBags,
@@ -331,13 +340,9 @@ public class StorageLocationsService : IStorageLocationsService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy vị trí lưu trữ với mã #{id}.");
         }
 
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
         var activeBagsCount = await _context.BloodBags.CountAsync(b =>
-            b.LocationId == id &&
-            (b.Status == BagStatus.AVAILABLE ||
-             b.Status == BagStatus.READY_TESTING ||
-             b.Status == BagStatus.TESTED_PASSED ||
-             b.Status == BagStatus.LOCKED ||
-             b.Status == BagStatus.RESERVED));
+            b.LocationId == id && activeStatuses.Contains(b.Status));
 
         if (activeBagsCount > 0)
         {
@@ -352,6 +357,7 @@ public class StorageLocationsService : IStorageLocationsService
             location.RefrigeratorName,
             location.ShelfNumber,
             location.TargetTemperature,
+            Zone = location.Zone.ToString(),
             location.IsFull,
             location.IsActive
         });
@@ -366,6 +372,11 @@ public class StorageLocationsService : IStorageLocationsService
             _context.StorageLocations.Remove(location);
         }
 
+        var deleteReason = AuditLogHelper.TruncateSafe(
+            hasAnyReference
+                ? $"Ngừng kích hoạt vị trí lưu trữ '{location.RefrigeratorName} - {location.ShelfNumber}' (Zone: {location.Zone}) do còn dữ liệu lịch sử túi máu tham chiếu."
+                : $"Xóa vĩnh viễn vị trí lưu trữ '{location.RefrigeratorName} - {location.ShelfNumber}' (Zone: {location.Zone}).");
+
         var auditLog = new AuditLog
         {
             TableName = "storage_locations",
@@ -375,6 +386,7 @@ public class StorageLocationsService : IStorageLocationsService
             NewState = hasAnyReference ? "{\"status\":\"deactivated\"}" : "{\"status\":\"physically_deleted\"}",
             PerformedBy = userId,
             IpAddress = ipAddress,
+            ChangeReason = deleteReason,
             CreatedAt = DateTime.UtcNow
         };
         _context.AuditLogs.Add(auditLog);

@@ -8,6 +8,9 @@ public class BloodBagScanResponse
     [JsonPropertyName("bagId")]
     public Guid BagId { get; set; }
 
+    [JsonPropertyName("rowVersion")]
+    public uint RowVersion { get; set; }
+
     [JsonPropertyName("barcode")]
     public string Barcode { get; set; } = string.Empty;
 
@@ -55,6 +58,15 @@ public class BloodBagScanResponse
 
     [JsonPropertyName("isExpired")]
     public bool IsExpired { get; set; }
+
+    [JsonPropertyName("canUnlock")]
+    public bool CanUnlock { get; set; } = true;
+
+    [JsonPropertyName("canUnlockToAvailable")]
+    public bool CanUnlockToAvailable { get; set; } = true;
+
+    [JsonPropertyName("unlockBlockReason")]
+    public string? UnlockBlockReason { get; set; }
 
     [JsonPropertyName("expiredAt")]
     public DateTime ExpiredAt { get; set; }

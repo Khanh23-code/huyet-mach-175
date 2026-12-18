@@ -5,6 +5,8 @@ import type {
     ComponentTypeOption,
     ProcessingQueueItem,
     ProcessingQueueQuery,
+    ReceiveBloodBagRequest,
+    ReceiveBloodBagResponse,
     RegisterExternalRequest,
     RegisterExternalResponse,
     SeparateRequest,
@@ -47,6 +49,9 @@ export const inventoryApi = {
     searchBags: (params: { search: string; pageNumber?: number; pageSize?: number }) =>
         axiosClient.get<PagedResult<BloodBagLite>>('/api/blood-bags', { params }).then((r) => r.data),
 
+    receiveBag: (body: ReceiveBloodBagRequest) =>
+        axiosClient.post<ReceiveBloodBagResponse>('/api/blood-bags/receive', body).then((r) => r.data),
+
     registerExternal: (body: RegisterExternalRequest) =>
         axiosClient.post<RegisterExternalResponse>('/api/blood-bags/external', body).then((r) => r.data),
 
@@ -56,7 +61,7 @@ export const inventoryApi = {
             .then((r) => r.data),
 
     componentTypes: () =>
-        axiosClient.get<ComponentTypeOption[]>('/api/blood-processing/component-types').then((r) => r.data),
+        axiosClient.get<ComponentTypeOption[]>('/api/inventory/blood-component-types').then((r) => r.data),
 
     separate: (body: SeparateRequest) =>
         axiosClient.post<SeparateResponse>('/api/blood-processing/separate', body).then((r) => r.data),

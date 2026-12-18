@@ -25,6 +25,10 @@ public class UpdateStorageLocationRequest
     [JsonPropertyName("zone")]
     public StorageZone Zone { get; set; } = StorageZone.RELEASED;
 
+    [Range(1, 10000, ErrorMessage = "Sức chứa tối đa phải nằm trong khoảng từ 1 đến 10.000 túi.")]
+    [JsonPropertyName("maxCapacity")]
+    public int? MaxCapacity { get; set; }
+
     [JsonPropertyName("isFull")]
     public bool IsFull { get; set; }
 

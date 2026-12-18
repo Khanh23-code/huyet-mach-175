@@ -6,6 +6,7 @@ using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -42,78 +43,84 @@ public class BloodRequestsService : IBloodRequestsService
 
         var now = DateTime.UtcNow;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var requestCode = await BloodRequestProcessing.GenerateRequestCodeAsync(_context, now);
-        var status = request.IsDraft ? RequestStatus.DRAFT : RequestStatus.PENDING;
-
-        var entity = new BloodRequest
-        {
-            RequestCode = requestCode,
-            DoctorId = doctorId,
-            PatientCode = patientCode,
-            PatientName = patientName,
-            PatientBloodType = request.PatientBloodType,
-            PatientRh = request.PatientRh,
-            UrgencyLevel = request.UrgencyLevel,
-            Diagnosis = request.Diagnosis?.Trim(),
-            Status = status,
-            CreatedAt = now
-        };
-
-        _context.BloodRequests.Add(entity);
-        await _context.SaveChangesAsync();
-
-        foreach (var item in request.Items)
-        {
-            _context.BloodRequestItems.Add(new BloodRequestItem
+        return await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
+            _context,
+            async () =>
             {
-                RequestId = entity.RequestId,
-                ComponentTypeId = item.ComponentTypeId,
-                RequestedUnits = item.RequestedUnits,
-                AllocatedUnits = 0
-            });
-        }
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        var auditLog = new AuditLog
-        {
-            TableName = "blood_requests",
-            RecordId = entity.RequestId,
-            ActionType = ActionType.INSERT,
-            OldState = null,
-            NewState = JsonSerializer.Serialize(new
-            {
-                requestId = entity.RequestId,
-                requestCode = entity.RequestCode,
-                doctorId = entity.DoctorId,
-                patientCode = entity.PatientCode,
-                patientName = entity.PatientName,
-                patientBloodType = entity.PatientBloodType.ToString(),
-                patientRh = entity.PatientRh.ToString(),
-                urgencyLevel = entity.UrgencyLevel.ToString(),
-                status = entity.Status.ToString(),
-                totalRequestedUnits = request.Items.Sum(i => i.RequestedUnits)
-            }),
-            PerformedBy = doctorId,
-            IpAddress = ipAddress,
-            ChangeReason = request.IsDraft
-                ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode})."
-                : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
-            CreatedAt = now
-        };
+                var requestCode = await BloodRequestProcessing.GenerateRequestCodeAsync(_context, now);
+                var status = request.IsDraft ? RequestStatus.DRAFT : RequestStatus.PENDING;
 
-        _context.AuditLogs.Add(auditLog);
-        await _context.SaveChangesAsync();
+                var entity = new BloodRequest
+                {
+                    RequestCode = requestCode,
+                    DoctorId = doctorId,
+                    PatientCode = patientCode,
+                    PatientName = patientName,
+                    PatientBloodType = request.PatientBloodType,
+                    PatientRh = request.PatientRh,
+                    UrgencyLevel = request.UrgencyLevel,
+                    Diagnosis = request.Diagnosis?.Trim(),
+                    Status = status,
+                    CreatedAt = now
+                };
 
-        await transaction.CommitAsync();
+                _context.BloodRequests.Add(entity);
+                await _context.SaveChangesAsync();
 
-        return new CreateBloodRequestResponse
-        {
-            RequestId = entity.RequestId,
-            RequestCode = entity.RequestCode,
-            Status = entity.Status,
-            CreatedAt = entity.CreatedAt
-        };
+                foreach (var item in request.Items)
+                {
+                    _context.BloodRequestItems.Add(new BloodRequestItem
+                    {
+                        RequestId = entity.RequestId,
+                        ComponentTypeId = item.ComponentTypeId,
+                        RequestedUnits = item.RequestedUnits,
+                        AllocatedUnits = 0
+                    });
+                }
+
+                var auditLog = new AuditLog
+                {
+                    TableName = "blood_requests",
+                    RecordId = entity.RequestId,
+                    ActionType = ActionType.INSERT,
+                    OldState = null,
+                    NewState = JsonSerializer.Serialize(new
+                    {
+                        requestId = entity.RequestId,
+                        requestCode = entity.RequestCode,
+                        doctorId = entity.DoctorId,
+                        patientCode = entity.PatientCode,
+                        patientName = entity.PatientName,
+                        patientBloodType = entity.PatientBloodType.ToString(),
+                        patientRh = entity.PatientRh.ToString(),
+                        urgencyLevel = entity.UrgencyLevel.ToString(),
+                        status = entity.Status.ToString(),
+                        totalRequestedUnits = request.Items.Sum(i => i.RequestedUnits)
+                    }),
+                    PerformedBy = doctorId,
+                    IpAddress = ipAddress,
+                    ChangeReason = request.IsDraft
+                        ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode})."
+                        : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
+                    CreatedAt = now
+                };
+
+                _context.AuditLogs.Add(auditLog);
+                await _context.SaveChangesAsync();
+
+                await transaction.CommitAsync();
+
+                return new CreateBloodRequestResponse
+                {
+                    RequestId = entity.RequestId,
+                    RequestCode = entity.RequestCode,
+                    Status = entity.Status,
+                    CreatedAt = entity.CreatedAt
+                };
+            },
+            "Không thể sinh mã phiếu yêu cầu máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
 
     public async Task<BloodRequestDetailDto> UpdateDraftBloodRequestAsync(Guid id, UpdateBloodRequestDto request, Guid doctorId, string? ipAddress)
@@ -317,21 +324,36 @@ public class BloodRequestsService : IBloodRequestsService
         };
     }
 
-    public async Task<PagedResult<ClinicalBloodRequestDto>> GetClinicalBloodRequestsAsync(ClinicalBloodRequestFilterDto filter, Guid doctorId)
+    public async Task<PagedResult<ClinicalBloodRequestDto>> GetClinicalBloodRequestsAsync(ClinicalBloodRequestFilterDto filter, Guid currentUserId)
     {
-        if (doctorId == Guid.Empty)
-        {
-            throw new HttpException(StatusCodes.Status401Unauthorized, "Thông tin bác sĩ đăng nhập không hợp lệ.");
-        }
+        var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, currentUserId, "Thông tin người dùng đăng nhập không hợp lệ.");
 
         BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
+
+        var canViewAll = await BloodRequestProcessing.HasHospitalWideClinicalAccessAsync(
+            _context,
+            currentUserId,
+            "BLOOD_REQUEST_ALL_VIEW",
+            "BLOOD_REQUEST_APPROVE");
 
         var query = _context.BloodRequests
             .AsNoTracking()
             .Include(r => r.Doctor)
                 .ThenInclude(d => d!.Department)
             .Include(r => r.Items)
-            .Where(r => r.DoctorId == doctorId);
+            .AsQueryable();
+
+        if (canViewAll)
+        {
+            query = query.Where(r => r.Status != RequestStatus.DRAFT || r.DoctorId == currentUserId);
+        }
+        else
+        {
+            var departmentId = currentUser.DepartmentId;
+            query = query.Where(r =>
+                r.DoctorId == currentUserId ||
+                (r.Status != RequestStatus.DRAFT && r.Doctor != null && r.Doctor.DepartmentId == departmentId));
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -417,7 +439,16 @@ public class BloodRequestsService : IBloodRequestsService
 
             if (!canViewAll)
             {
-                throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền xem chi tiết phiếu yêu cầu máu do chính mình tạo.");
+                if (bloodRequest.Status == RequestStatus.DRAFT)
+                {
+                    throw new HttpException(StatusCodes.Status403Forbidden, "Bạn chỉ có quyền xem phiếu nháp do chính mình tạo.");
+                }
+
+                var currentUser = await BloodRequestProcessing.LoadActiveUserAsync(_context, currentUserId, "Thông tin người dùng đăng nhập không hợp lệ.");
+                BloodRequestProcessing.EnsureSameDepartmentAccess(
+                    currentUser,
+                    bloodRequest,
+                    "Bạn chỉ có quyền xem chi tiết phiếu yêu cầu máu thuộc khoa của mình.");
             }
         }
 
@@ -460,23 +491,46 @@ public class BloodRequestsService : IBloodRequestsService
         var oldStatus = bloodRequest.Status;
         var now = DateTime.UtcNow;
 
+        var hasOpenHandoverSession = await _context.BloodHandoverSessions
+            .AsNoTracking()
+            .AnyAsync(s =>
+                s.RequestId == bloodRequest.RequestId &&
+                (s.Status == HandoverSessionStatus.PREPARING || s.Status == HandoverSessionStatus.DISPATCHED));
+
+        if (hasOpenHandoverSession)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Phiếu yêu cầu {bloodRequest.RequestCode} đang có phiên bàn giao chưa hoàn tất (PREPARING/DISPATCHED). Vui lòng hủy phiên bàn giao trước khi từ chối phiếu.");
+        }
+
         var reservedAllocations = bloodRequest.Allocations
             .Where(a => a.Status == AllocationStatus.RESERVED)
             .ToList();
 
         var releasedBags = new List<BloodBag>();
+        var lockedExpiredBags = new List<BloodBag>();
         foreach (var allocation in reservedAllocations)
         {
+            allocation.Status = AllocationStatus.CANCELLED;
+
             if (allocation.Bag != null && allocation.Bag.Status == BagStatus.RESERVED)
             {
-                allocation.Bag.Status = BagStatus.AVAILABLE;
-                releasedBags.Add(allocation.Bag);
+                if (allocation.Bag.ExpiredAt > now)
+                {
+                    allocation.Bag.Status = BagStatus.AVAILABLE;
+                    releasedBags.Add(allocation.Bag);
+                }
+                else
+                {
+                    allocation.Bag.Status = BagStatus.LOCKED;
+                    if (string.IsNullOrWhiteSpace(allocation.Bag.DiscardReason))
+                    {
+                        allocation.Bag.DiscardReason = "EXPIRED";
+                    }
+                    lockedExpiredBags.Add(allocation.Bag);
+                }
             }
-        }
-
-        if (reservedAllocations.Count > 0)
-        {
-            _context.BloodAllocations.RemoveRange(reservedAllocations);
         }
 
         foreach (var item in bloodRequest.Items)
@@ -501,11 +555,14 @@ public class BloodRequestsService : IBloodRequestsService
             {
                 status = bloodRequest.Status.ToString(),
                 rejectionReason = bloodRequest.RejectionReason,
-                releasedBagIds = releasedBags.Select(b => b.BagId).ToList()
+                cancelledAllocationIds = reservedAllocations.Select(a => a.AllocationId).ToList(),
+                releasedBagIds = releasedBags.Select(b => b.BagId).ToList(),
+                lockedExpiredBagIds = lockedExpiredBags.Select(b => b.BagId).ToList()
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Từ chối phiếu yêu cầu máu {bloodRequest.RequestCode}. Lý do: {reason}. Hoàn trả {releasedBags.Count} túi máu đã giữ chỗ.",
+            ChangeReason = $"Từ chối phiếu yêu cầu máu {bloodRequest.RequestCode}. Lý do: {reason}. Hoàn trả kho {releasedBags.Count} túi máu" +
+                           (lockedExpiredBags.Count > 0 ? $" và khóa {lockedExpiredBags.Count} túi đã hết hạn" : "") + ".",
             CreatedAt = now
         };
 
@@ -522,6 +579,20 @@ public class BloodRequestsService : IBloodRequestsService
                 PerformedById = userId,
                 AuditLogId = auditLog.LogId,
                 Notes = $"Hoàn trả giữ chỗ do từ chối phiếu {bloodRequest.RequestCode}",
+                CreatedAt = now
+            });
+        }
+
+        foreach (var bag in lockedExpiredBags)
+        {
+            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+            {
+                BagId = bag.BagId,
+                FromStatus = BagStatus.RESERVED,
+                ToStatus = BagStatus.LOCKED,
+                PerformedById = userId,
+                AuditLogId = auditLog.LogId,
+                Notes = $"Khóa túi đã hết hạn khi từ chối phiếu {bloodRequest.RequestCode}",
                 CreatedAt = now
             });
         }

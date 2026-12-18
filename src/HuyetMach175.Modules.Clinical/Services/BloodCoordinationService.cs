@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
@@ -6,6 +7,7 @@ using HuyetMach175.Modules.Clinical.DTOs.BloodCoordination;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -159,7 +161,11 @@ public class BloodCoordinationService : IBloodCoordinationService
         };
     }
 
-    public async Task<List<AvailableBloodBagDto>> GetAvailableBagsForItemAsync(Guid requestId, Guid requestItemId, bool includeCompatible)
+    public async Task<List<AvailableBloodBagDto>> GetAvailableBagsForItemAsync(
+        Guid requestId,
+        Guid requestItemId,
+        bool includeCompatible,
+        bool allowEmergencyRhOverride = false)
     {
         if (requestId == Guid.Empty || requestItemId == Guid.Empty)
         {
@@ -189,6 +195,23 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         var now = DateTime.UtcNow;
+        var effectiveRhOverride = allowEmergencyRhOverride
+            && bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY
+            && bloodRequest.PatientRh == RhFactor.NEGATIVE;
+
+        var compatibleGroups = BloodCompatibilityRules.GetCompatibleDonorGroups(
+            requestItem.ComponentType,
+            bloodRequest.PatientBloodType,
+            bloodRequest.PatientRh,
+            includeCompatible,
+            effectiveRhOverride);
+
+        if (compatibleGroups.Count == 0)
+        {
+            return new List<AvailableBloodBagDto>();
+        }
+
+        var bloodGroupPredicate = BuildBloodGroupFilterExpression(compatibleGroups);
 
         var candidateBags = await _context.BloodBags
             .AsNoTracking()
@@ -198,19 +221,52 @@ public class BloodCoordinationService : IBloodCoordinationService
                      && b.ExpiredAt > now
                      && !_context.BloodAllocations.Any(a => a.BagId == b.BagId &&
                          (a.Status == AllocationStatus.RESERVED || a.Status == AllocationStatus.ISSUED)))
+            .Where(bloodGroupPredicate)
             .OrderBy(b => b.ExpiredAt)
             .ThenBy(b => b.BagId)
             .ToListAsync();
 
         return candidateBags
-            .Where(b => includeCompatible
-                ? BloodCompatibilityRules.IsCompatible(requestItem.ComponentType, bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor)
-                : BloodCompatibilityRules.IsExactMatch(bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor))
-            .OrderByDescending(b => BloodCompatibilityRules.IsExactMatch(bloodRequest.PatientBloodType, bloodRequest.PatientRh, b.BloodType, b.RhFactor))
-            .ThenBy(b => b.ExpiredAt)
-            .ThenBy(b => b.BagId)
-            .Select(b => b.ToAvailableBagDto(bloodRequest.PatientBloodType, bloodRequest.PatientRh, requestItem.ComponentType))
+            .Select(b => new
+            {
+                Bag = b,
+                Eval = BloodCompatibilityRules.EvaluateCompatibility(
+                    requestItem.ComponentType,
+                    bloodRequest.PatientBloodType,
+                    bloodRequest.PatientRh,
+                    b.BloodType,
+                    b.RhFactor,
+                    effectiveRhOverride)
+            })
+            .Where(x => x.Eval.IsCompatible)
+            .OrderBy(x => x.Eval.PriorityRank)
+            .ThenBy(x => x.Bag.ExpiredAt)
+            .ThenBy(x => x.Bag.BagId)
+            .Select(x => x.Bag.ToAvailableBagDto(
+                bloodRequest.PatientBloodType,
+                bloodRequest.PatientRh,
+                requestItem.ComponentType,
+                effectiveRhOverride))
             .ToList();
+    }
+
+    private static Expression<Func<BloodBag, bool>> BuildBloodGroupFilterExpression(
+        List<(BloodType BloodType, RhFactor RhFactor)> groups)
+    {
+        var param = Expression.Parameter(typeof(BloodBag), "b");
+        var bloodTypeProp = Expression.Property(param, nameof(BloodBag.BloodType));
+        var rhProp = Expression.Property(param, nameof(BloodBag.RhFactor));
+
+        Expression? body = null;
+        foreach (var (bloodType, rhFactor) in groups)
+        {
+            var match = Expression.AndAlso(
+                Expression.Equal(bloodTypeProp, Expression.Constant(bloodType)),
+                Expression.Equal(rhProp, Expression.Constant(rhFactor)));
+            body = body == null ? match : Expression.OrElse(body, match);
+        }
+
+        return Expression.Lambda<Func<BloodBag, bool>>(body!, param);
     }
 
     public async Task<AllocateBloodBagsResponse> AllocateBagsAsync(Guid requestId, Guid requestItemId, AllocateBloodBagsRequest request, Guid userId, string? ipAddress)
@@ -218,8 +274,17 @@ public class BloodCoordinationService : IBloodCoordinationService
         await BloodRequestProcessing.EnsureActiveUserAsync(_context, userId, "Thông tin người thực hiện giữ chỗ không hợp lệ.");
 
         var distinctBagIds = ValidateAllocationInput(requestId, requestItemId, request.BagIds);
+        var orderedBagIds = distinctBagIds.OrderBy(id => id).ToArray();
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        // Khóa hàng theo thứ tự cố định (request -> request_item -> blood_bags) để chống giữ chỗ vượt RequestedUnits và deadlock.
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_requests WHERE request_id = {requestId} FOR UPDATE");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_request_items WHERE request_item_id = {requestItemId} FOR UPDATE");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_bags WHERE bag_id = ANY({orderedBagIds}) ORDER BY bag_id FOR UPDATE");
 
         var bloodRequest = await _context.BloodRequests
             .Include(r => r.Items)
@@ -253,8 +318,29 @@ public class BloodCoordinationService : IBloodCoordinationService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Số lượng túi chọn ({distinctBagIds.Count}) vượt quá số lượng còn thiếu ({remainingUnits}) của y lệnh.");
         }
 
+        if (request.AllowEmergencyRhOverride)
+        {
+            if (bloodRequest.UrgencyLevel != UrgencyLevel.EMERGENCY)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    "Chỉ cho phép ngoại lệ truyền hồng cầu Rh(+) cho bệnh nhân Rh(-) đối với phiếu yêu cầu mức Cấp cứu (EMERGENCY).");
+            }
+
+            var overrideReason = request.EmergencyOverrideReason?.Trim();
+            if (string.IsNullOrWhiteSpace(overrideReason) || overrideReason.Length < 5)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    "Bắt buộc nhập lý do & xác nhận bác sĩ (tối thiểu 5 ký tự) khi sử dụng ngoại lệ Rh(D) cấp cứu.");
+            }
+        }
+
         var now = DateTime.UtcNow;
-        var bags = await LoadAndValidateSelectedBagsAsync(distinctBagIds, bloodRequest, requestItem, now);
+        var (bags, bagWarnings) = await LoadAndValidateSelectedBagsAsync(
+            distinctBagIds,
+            bloodRequest,
+            requestItem,
+            now,
+            request.AllowEmergencyRhOverride);
 
         var oldRequestStatus = bloodRequest.Status;
         var oldItemAllocated = requestItem.AllocatedUnits;
@@ -296,33 +382,64 @@ public class BloodCoordinationService : IBloodCoordinationService
                 requestItemId = requestItem.RequestItemId,
                 allocatedUnits = requestItem.AllocatedUnits,
                 bagIds = bags.Select(b => b.BagId).ToList(),
-                barcodes = bags.Select(b => b.Barcode).ToList()
+                barcodes = bags.Select(b => b.Barcode).ToList(),
+                allowEmergencyRhOverride = request.AllowEmergencyRhOverride,
+                emergencyOverrideReason = request.EmergencyOverrideReason?.Trim(),
+                compatibilityWarnings = bagWarnings.Values.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct().ToList()
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Giữ chỗ {bags.Count} túi máu cho phiếu {bloodRequest.RequestCode}. Trạng thái phiếu: {bloodRequest.Status}.",
+            ChangeReason = AuditLogHelper.TruncateSafe(
+                $"Giữ chỗ {bags.Count} túi máu cho phiếu {bloodRequest.RequestCode}. Trạng thái phiếu: {bloodRequest.Status}." +
+                (request.AllowEmergencyRhOverride ? $" [Ngoại lệ Rh cấp cứu: {request.EmergencyOverrideReason?.Trim()}]" : string.Empty)),
             CreatedAt = now
         };
 
         _context.AuditLogs.Add(auditLog);
-        await _context.SaveChangesAsync();
 
-        foreach (var bag in bags)
+        try
         {
-            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
-            {
-                BagId = bag.BagId,
-                FromStatus = BagStatus.AVAILABLE,
-                ToStatus = BagStatus.RESERVED,
-                PerformedById = userId,
-                AuditLogId = auditLog.LogId,
-                Notes = $"Giữ chỗ cho phiếu yêu cầu {bloodRequest.RequestCode}",
-                CreatedAt = now
-            });
-        }
+            await _context.SaveChangesAsync();
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
+            foreach (var bag in bags)
+            {
+                bagWarnings.TryGetValue(bag.BagId, out var bagWarn);
+                var statusNote = string.IsNullOrWhiteSpace(bagWarn)
+                    ? $"Giữ chỗ cho phiếu yêu cầu {bloodRequest.RequestCode}"
+                    : $"Giữ chỗ cho phiếu {bloodRequest.RequestCode} - {bagWarn}";
+                _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
+                {
+                    BagId = bag.BagId,
+                    FromStatus = BagStatus.AVAILABLE,
+                    ToStatus = BagStatus.RESERVED,
+                    PerformedById = userId,
+                    AuditLogId = auditLog.LogId,
+                    Notes = AuditLogHelper.TruncateSafe(statusNote),
+                    CreatedAt = now
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Túi máu hoặc phiếu yêu cầu vừa được cập nhật đồng thời bởi người khác. Vui lòng tải lại dữ liệu và thử lại.");
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsUniqueViolation(ex, "uq_active_allocation_per_bag"))
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Một hoặc nhiều túi máu vừa được giữ chỗ cho phiếu yêu cầu khác. Vui lòng chọn lại túi máu.");
+        }
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsCheckViolation(ex, "ck_blood_request_items_allocated_lte_requested"))
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                "Số lượng túi giữ chỗ vượt quá số lượng còn thiếu của y lệnh do có thao tác giữ chỗ đồng thời.");
+        }
 
         return new AllocateBloodBagsResponse
         {
@@ -367,11 +484,12 @@ public class BloodCoordinationService : IBloodCoordinationService
         return distinctBagIds;
     }
 
-    private async Task<List<BloodBag>> LoadAndValidateSelectedBagsAsync(
+    private async Task<(List<BloodBag> Bags, Dictionary<Guid, string?> Warnings)> LoadAndValidateSelectedBagsAsync(
         List<Guid> distinctBagIds,
         BloodRequest bloodRequest,
         BloodRequestItem requestItem,
-        DateTime now)
+        DateTime now,
+        bool allowEmergencyRhOverride)
     {
         var bags = await _context.BloodBags
             .Where(b => distinctBagIds.Contains(b.BagId))
@@ -384,6 +502,8 @@ public class BloodCoordinationService : IBloodCoordinationService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy các túi máu với ID: {string.Join(", ", missingIds)}.");
         }
 
+        var warnings = new Dictionary<Guid, string?>();
+
         foreach (var bag in bags)
         {
             if (bag.ComponentTypeId != requestItem.ComponentTypeId)
@@ -391,11 +511,24 @@ public class BloodCoordinationService : IBloodCoordinationService
                 throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu {bag.Barcode} không khớp loại chế phẩm của y lệnh.");
             }
 
-            if (!BloodCompatibilityRules.IsCompatible(requestItem.ComponentType, bloodRequest.PatientBloodType, bloodRequest.PatientRh, bag.BloodType, bag.RhFactor))
+            var eval = BloodCompatibilityRules.EvaluateCompatibility(
+                requestItem.ComponentType,
+                bloodRequest.PatientBloodType,
+                bloodRequest.PatientRh,
+                bag.BloodType,
+                bag.RhFactor,
+                allowEmergencyRhOverride);
+
+            if (!eval.IsCompatible)
             {
                 var bagGroup = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor);
                 var patientGroup = BloodCompatibilityRules.FormatBloodGroup(bloodRequest.PatientBloodType, bloodRequest.PatientRh);
                 throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu {bag.Barcode} (nhóm {bagGroup}) không tương thích miễn dịch với người bệnh (nhóm {patientGroup}).");
+            }
+
+            if (!string.IsNullOrWhiteSpace(eval.Warning))
+            {
+                warnings[bag.BagId] = eval.Warning;
             }
         }
 
@@ -441,6 +574,6 @@ public class BloodCoordinationService : IBloodCoordinationService
             }
         }
 
-        return bags;
+        return (bags, warnings);
     }
 }

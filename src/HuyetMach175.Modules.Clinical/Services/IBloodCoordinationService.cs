@@ -7,6 +7,6 @@ public interface IBloodCoordinationService
 {
     Task<SupplyDemandResponse> GetSupplyDemandAsync(Guid componentTypeId);
     Task<PagedResult<CoordinationQueueItemDto>> GetCoordinationQueueAsync(BloodCoordinationQueueFilterDto filter);
-    Task<List<AvailableBloodBagDto>> GetAvailableBagsForItemAsync(Guid requestId, Guid requestItemId, bool includeCompatible);
+    Task<List<AvailableBloodBagDto>> GetAvailableBagsForItemAsync(Guid requestId, Guid requestItemId, bool includeCompatible, bool allowEmergencyRhOverride = false);
     Task<AllocateBloodBagsResponse> AllocateBagsAsync(Guid requestId, Guid requestItemId, AllocateBloodBagsRequest request, Guid userId, string? ipAddress);
 }

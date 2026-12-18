@@ -438,6 +438,7 @@ export default function ComponentTypeFormModal({ open, item, onClose }: Props) {
             onCancel={onClose}
             title={item ? `Cấu hình chế phẩm ${item.typeCode} - ${item.typeName}` : 'Cấu hình chế phẩm máu'}
             width={660}
+            style={{ top: 24, paddingBottom: 24 }}
             destroyOnHidden
             footer={null}
         >

@@ -1,6 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { inventoryApi } from './inventoryApi'
-import type { ProcessingQueueQuery, RegisterExternalRequest, SeparateRequest } from './types'
+import type {
+    ProcessingQueueQuery,
+    ReceiveBloodBagRequest,
+    RegisterExternalRequest,
+    SeparateRequest,
+} from './types'
 
 export const useStorageLocations = () =>
     useQuery({
@@ -26,6 +31,14 @@ export const useProcessingQueue = (
         placeholderData: keepPreviousData,
         refetchInterval: options?.refetchInterval ?? false,
     })
+
+export const useReceiveBloodBag = () => {
+    const qc = useQueryClient()
+    return useMutation({
+        mutationFn: (body: ReceiveBloodBagRequest) => inventoryApi.receiveBag(body),
+        onSuccess: () => qc.invalidateQueries({ queryKey: ['inventory'] }),
+    })
+}
 
 export const useRegisterExternal = () => {
     const qc = useQueryClient()

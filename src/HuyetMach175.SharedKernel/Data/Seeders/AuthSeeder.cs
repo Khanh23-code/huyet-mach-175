@@ -152,6 +152,8 @@ public static class AuthSeeder
             new() { PermissionCode = "BLOOD_RETURN_ALL_VIEW", PermissionName = "Xem Phiếu & Lô hoàn trả máu toàn viện", ModuleCode = "BLOOD_RETURN_ALL", ModuleName = "Hoàn trả máu (Toàn viện)", ActionType = PermissionAction.VIEW, Description = "Xem danh sách và chi tiết phiếu, lô hoàn trả máu của tất cả các khoa" },
             new() { PermissionCode = "BLOOD_RETURN_EDIT", PermissionName = "Lập phiếu hoàn trả túi máu", ModuleCode = "BLOOD_RETURN", ModuleName = "Hoàn trả máu", ActionType = PermissionAction.EDIT, Description = "Lâm sàng lập phiếu hoàn trả túi máu chưa sử dụng" },
             new() { PermissionCode = "BLOOD_RETURN_APPROVE", PermissionName = "Kiểm định và xử lý túi máu hoàn trả", ModuleCode = "BLOOD_RETURN", ModuleName = "Hoàn trả máu", ActionType = PermissionAction.APPROVE, Description = "Ngân hàng máu kiểm định túi máu hoàn trả để tái nhập kho hoặc tiêu hủy" },
+
+            new() { PermissionCode = "AUDIT_VIEW", PermissionName = "Tra cứu và xuất Nhật ký kiểm toán hệ thống", ModuleCode = "AUDIT", ModuleName = "Nhật ký kiểm toán", ActionType = PermissionAction.VIEW, Description = "Xem, lọc và xuất CSV nhật ký kiểm toán hệ thống và vòng đời túi máu" },
         };
 
         foreach (var p in defaultPermissions)
@@ -229,7 +231,7 @@ public static class AuthSeeder
         {
             ["SYS"] = new[]
             {
-                "USERS_VIEW", "USERS_EDIT", "ROLES_VIEW", "ROLES_EDIT"
+                "USERS_VIEW", "USERS_EDIT", "ROLES_VIEW", "ROLES_EDIT", "AUDIT_VIEW"
             },
             ["MGT"] = new[]
             {
@@ -237,7 +239,8 @@ public static class AuthSeeder
                 "DONORS_VIEW", "APPOINTMENTS_VIEW", "SURVEY_VIEW", "SCREENING_VIEW", "SESSION_VIEW", "INVENTORY_VIEW", "LAB_VIEW", "PROCESSING_VIEW",
                 "DISPOSAL_VIEW", "DISPOSAL_APPROVE",
                 "BLOOD_REQUEST_VIEW", "BLOOD_REQUEST_ALL_VIEW",
-                "BLOOD_RETURN_VIEW", "BLOOD_RETURN_ALL_VIEW"
+                "BLOOD_RETURN_VIEW", "BLOOD_RETURN_ALL_VIEW",
+                "AUDIT_VIEW"
             },
             ["CLIN"] = new[]
             {

@@ -114,6 +114,7 @@ export interface StorageLocationInput {
     shelfNumber: string
     targetTemperature: number
     zone: StorageZone
+    maxCapacity?: number | null
     isFull: boolean
     isActive: boolean
 }
@@ -161,6 +162,7 @@ export interface TimelineStep {
 
 export interface BagScan {
     bagId: string
+    rowVersion?: number
     barcode: string
     bloodType: string
     rhFactor: string
@@ -177,6 +179,9 @@ export interface BagScan {
     isLocked: boolean
     isDiscarded: boolean
     isExpired: boolean
+    canUnlock?: boolean
+    canUnlockToAvailable?: boolean
+    unlockBlockReason?: string | null
     expiredAt: string
     collectedAt: string
     locationZone?: StorageZone | null
@@ -190,6 +195,9 @@ export interface TransitionRequest {
     targetStatus: BagStatus
     storageLocationId?: string
     notes?: string
+    expectedCurrentStatus?: BagStatus
+    expectedRowVersion?: number
+    idempotencyKey?: string
 }
 
 export interface TransitionResponse {
@@ -223,10 +231,12 @@ export interface StatusLogsResponse {
     items: StatusLog[]
 }
 
-/** Lệnh chuyển trạng thái bị mất mạng, lưu ở localStorage chờ gửi lại. */
+/** Lệnh chuyển trạng thái bị mất mạng, lưu ở localStorage theo từng userId (TTL 2 giờ). */
 export interface OfflineTransition extends TransitionRequest {
     id: string
+    idempotencyKey: string
     createdAt: string
+    expiresAt: string
     error?: string
 }
 

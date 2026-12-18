@@ -4,9 +4,14 @@
 * **Đặc điểm:** Không thay đổi EF Core Schema/Migration, không đổi tên 10 `BagStatus` hiện hành, không tách Role RBAC, không làm gãy luồng giữa các module. Sửa xong nhóm này sẽ dọn ngay các lỗi hiển thị chết, sai nhãn nguy hiểm, lệch hợp đồng FE–BE và lỗ hổng bảo mật đơn lẻ.
 * **Điều kiện đầu vào:** Không có (bắt đầu từ trạng thái hiện tại của repo).
 
+* **Trạng thái:** Hoàn tất (Đã rà soát & đóng Phase 1)
+  - [x] **NHÓM 1A** — Sửa lỗi an toàn hiển thị & Dead UI (Mục 1–8)
+  - [x] **NHÓM 1B** — Sửa hợp đồng FE–BE & Guard độc lập trong từng module (Mục 9–18)
+  - [x] **NHÓM 1C** — Bảo mật RBAC cục bộ, lọc dữ liệu & dọn nợ kỹ thuật FE/BE (Mục 19–26)
+
 ---
 
-## NHÓM 1A — SỬA LỖI AN TOÀN HIỂN THỊ & DEAD UI (KHÔNG ĐỤNG LOGIC BE)
+## [x] NHÓM 1A — SỬA LỖI AN TOÀN HIỂN THỊ & DEAD UI (KHÔNG ĐỤNG LOGIC BE)
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lý do an toàn |
 | :---: | :--- | :--- | :--- | :--- |
@@ -21,7 +26,7 @@
 
 ---
 
-## NHÓM 1B — SỬA HỢP ĐỒNG FE–BE & GUARD ĐỘC LẬP TRONG TỪNG MODULE
+## [x] NHÓM 1B — SỬA HỢP ĐỒNG FE–BE & GUARD ĐỘC LẬP TRONG TỪNG MODULE
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lưu ý không làm vỡ |
 | :---: | :--- | :--- | :--- | :--- |
@@ -38,7 +43,7 @@
 
 ---
 
-## NHÓM 1C — BẢO MẬT RBAC CỤC BỘ, LỌC DỮ LIỆU & DỌN NỢ KỸ THUẬT FE/BE
+## [x] NHÓM 1C — BẢO MẬT RBAC CỤC BỘ, LỌC DỮ LIỆU & DỌN NỢ KỸ THUẬT FE/BE
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lưu ý không làm vỡ |
 | :---: | :--- | :--- | :--- | :--- |

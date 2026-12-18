@@ -10,6 +10,7 @@ import type {
     CreateHandoverSessionRequest,
     DispatchHandoverBatchRequest,
     HandoverSessionDto,
+    IssuedHandoverBagFilterDto,
     OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     RejectBloodRequestDto,
@@ -39,7 +40,8 @@ export const COORDINATION_QUERY_KEYS = {
         requestId: string,
         requestItemId: string,
         includeCompatible: boolean,
-    ) => ['coordination', 'availableBags', requestId, requestItemId, includeCompatible] as const,
+        allowEmergencyRhOverride = false,
+    ) => ['coordination', 'availableBags', requestId, requestItemId, includeCompatible, allowEmergencyRhOverride] as const,
     pendingSessions: (filter?: PendingHandoverSessionFilter) =>
         ['coordination', 'handoverSessions', 'pending', filter] as const,
     reservedRequests: (filter?: ReservedHandoverFilter) =>
@@ -48,6 +50,8 @@ export const COORDINATION_QUERY_KEYS = {
         ['coordination', 'handoverSessions', sessionId] as const,
     batchDetail: (batchCode: string) =>
         ['coordination', 'handoverBatches', batchCode] as const,
+    issuedHandoverBags: (filter?: IssuedHandoverBagFilterDto) =>
+        ['coordination', 'issuedHandoverBags', filter] as const,
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string | null {
@@ -179,6 +183,7 @@ export function useAvailableBags(
     requestItemId: string | null,
     includeCompatible: boolean,
     enabled = true,
+    allowEmergencyRhOverride = false,
 ) {
     const { can } = usePermission()
     const canApprove = can(PERMISSIONS.BLOOD_REQUEST_APPROVE)
@@ -186,8 +191,19 @@ export function useAvailableBags(
     const validItemId = requestItemId?.trim() || ''
 
     const query = useQuery({
-        queryKey: COORDINATION_QUERY_KEYS.availableBags(validRequestId, validItemId, includeCompatible),
-        queryFn: () => coordinationApi.getAvailableBags(validRequestId, validItemId, includeCompatible),
+        queryKey: COORDINATION_QUERY_KEYS.availableBags(
+            validRequestId,
+            validItemId,
+            includeCompatible,
+            allowEmergencyRhOverride,
+        ),
+        queryFn: () =>
+            coordinationApi.getAvailableBags(
+                validRequestId,
+                validItemId,
+                includeCompatible,
+                allowEmergencyRhOverride,
+            ),
         enabled: enabled && canApprove && validRequestId.length > 0 && validItemId.length > 0,
         ...SESSION_CACHE_OPTIONS,
     })
@@ -406,5 +422,21 @@ export function useDispatchHandoverBatch() {
             queryClient.invalidateQueries({ queryKey: ['clinical'] })
             queryClient.invalidateQueries({ queryKey: ['inventory'] })
         },
+    })
+}
+
+export function useIssuedHandoverBags(
+    filter?: IssuedHandoverBagFilterDto,
+    options?: { enabled?: boolean },
+) {
+    const { can } = usePermission()
+    const canApprove = can(PERMISSIONS.BLOOD_REQUEST_APPROVE)
+
+    return useQuery({
+        queryKey: COORDINATION_QUERY_KEYS.issuedHandoverBags(filter),
+        queryFn: () => coordinationApi.getIssuedHandoverBags(filter),
+        enabled: canApprove && (options?.enabled ?? true),
+        placeholderData: keepPreviousData,
+        ...SESSION_CACHE_OPTIONS,
     })
 }

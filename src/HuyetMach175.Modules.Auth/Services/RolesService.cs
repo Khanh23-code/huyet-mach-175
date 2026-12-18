@@ -1,9 +1,11 @@
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
+using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Auth.DTOs;
 using HuyetMach175.Modules.Auth.DTOs.Roles;
 using HuyetMach175.Modules.Auth.Mappings;
 using HuyetMach175.SharedKernel.Authorization;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +17,16 @@ public class RolesService : IRolesService
 {
     private readonly ApplicationDbContext _context;
     private readonly IMemoryCache _cache;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public RolesService(ApplicationDbContext context, IMemoryCache cache)
+    public RolesService(
+        ApplicationDbContext context,
+        IMemoryCache cache,
+        IAuditContextAccessor? auditContext = null)
     {
         _context = context;
         _cache = cache;
+        _auditContext = auditContext;
     }
 
     /// <summary>Xoá cache quyền của mọi user thuộc role (gọi SAU khi SaveChanges).</summary>
@@ -90,6 +97,21 @@ public class RolesService : IRolesService
         };
 
         _context.Roles.Add(newRole);
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "roles",
+            newRole.RoleId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                roleCode = newRole.RoleCode,
+                roleName = newRole.RoleName,
+                description = newRole.Description,
+                isActive = newRole.IsActive
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Tạo mới vai trò '{newRole.RoleCode}' ({newRole.RoleName}).",
+            _auditContext?.GetClientIpAddress()));
         await _context.SaveChangesAsync();
 
         return new RoleDto
@@ -132,8 +154,24 @@ public class RolesService : IRolesService
                 new Dictionary<string, string> { ["roleName"] = "Tên vai trò đã tồn tại" });
         }
 
+        var oldRoleState = new
+        {
+            roleName = role.RoleName,
+            description = role.Description
+        };
+
         role.RoleName = newName;
         role.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "roles",
+            role.RoleId,
+            ActionType.UPDATE,
+            oldRoleState,
+            new { roleName = role.RoleName, description = role.Description },
+            _auditContext?.GetCurrentUserId(),
+            $"Cập nhật thông tin vai trò '{role.RoleCode}'.",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
 
@@ -187,7 +225,19 @@ public class RolesService : IRolesService
             }
         }
 
+        var oldIsActive = role.IsActive;
         role.IsActive = targetStatus;
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "roles",
+            role.RoleId,
+            ActionType.STATUS_CHANGE,
+            new { roleCode = role.RoleCode, isActive = oldIsActive },
+            new { roleCode = role.RoleCode, isActive = role.IsActive, force },
+            _auditContext?.GetCurrentUserId(),
+            targetStatus
+                ? $"Kích hoạt vai trò '{role.RoleCode}'."
+                : $"Vô hiệu hóa vai trò '{role.RoleCode}'.",
+            _auditContext?.GetClientIpAddress()));
         await _context.SaveChangesAsync();
         await EvictPermissionCacheForRoleAsync(roleId);
 
@@ -265,6 +315,11 @@ public class RolesService : IRolesService
             }
         }
 
+        var oldPermissionIds = role.RolePermissions
+            .Select(rp => rp.PermissionId)
+            .OrderBy(id => id)
+            .ToList();
+
         var toRemove = role.RolePermissions
             .Where(rp => !distinctPermissionIds.Contains(rp.PermissionId))
             .ToList();
@@ -278,6 +333,7 @@ public class RolesService : IRolesService
             .Select(rp => rp.PermissionId)
             .ToHashSet();
 
+        var addedCount = 0;
         foreach (var permId in distinctPermissionIds)
         {
             if (!currentPermissionIds.Contains(permId))
@@ -288,8 +344,26 @@ public class RolesService : IRolesService
                     PermissionId = permId,
                     CreatedAt = DateTime.UtcNow
                 });
+                addedCount++;
             }
         }
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "role_permissions",
+            role.RoleId,
+            ActionType.UPDATE,
+            new { roleCode = role.RoleCode, permissionCount = oldPermissionIds.Count, permissionIds = oldPermissionIds },
+            new
+            {
+                roleCode = role.RoleCode,
+                permissionCount = distinctPermissionIds.Count,
+                addedCount,
+                removedCount = toRemove.Count,
+                permissionIds = distinctPermissionIds.OrderBy(id => id).ToList()
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Cập nhật ma trận quyền cho vai trò '{role.RoleCode}' (+{addedCount} / -{toRemove.Count}, tổng {distinctPermissionIds.Count} quyền).",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
         await EvictPermissionCacheForRoleAsync(roleId);

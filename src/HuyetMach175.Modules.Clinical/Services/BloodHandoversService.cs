@@ -2,8 +2,10 @@ using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
+using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -38,75 +40,83 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAndValidateReservedBatchAsync(
+        var sessionId = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
             _context,
-            normalizedBarcodes,
-            request.RequestId,
-            now);
-
-        var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
-        var expiresAt = now.AddMinutes(request.TimeoutMinutes);
-
-        var session = new BloodHandoverSession
-        {
-            SessionCode = sessionCode,
-            RequestId = bloodRequest.RequestId,
-            InitiatedBy = userId,
-            DispatchedBy = userId,
-            Status = HandoverSessionStatus.DISPATCHED,
-            CreatedAt = now,
-            DispatchedAt = now,
-            ExpiresAt = expiresAt,
-            Items = allocations.Select(a => new BloodHandoverSessionItem
+            async () =>
             {
-                AllocationId = a.AllocationId,
-                BagId = a.BagId,
-                IsScannedAtDispatch = true,
-                ScannedAt = now
-            }).ToList()
-        };
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        _context.BloodHandoverSessions.Add(session);
-        await _context.SaveChangesAsync();
+                var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAndValidateReservedBatchAsync(
+                    _context,
+                    normalizedBarcodes,
+                    request.RequestId,
+                    now);
 
-        var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
-            session,
-            bloodRequest,
-            bags.Count,
-            request.TimeoutMinutes,
-            now);
-        if (handoverNotification != null)
-        {
-            _context.Notifications.Add(handoverNotification);
-        }
+                var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
+                var expiresAt = now.AddMinutes(request.TimeoutMinutes);
 
-        _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
-            "blood_handover_sessions",
-            session.HandoverSessionId,
-            ActionType.INSERT,
-            null,
-            new
-            {
-                sessionCode = session.SessionCode,
-                status = session.Status.ToString(),
-                requestId = bloodRequest.RequestId,
-                requestCode = bloodRequest.RequestCode,
-                timeoutMinutes = request.TimeoutMinutes,
-                expiresAt,
-                bagIds = bags.Select(b => b.BagId).ToList(),
-                barcodes = bags.Select(b => b.Barcode).ToList()
+                var session = new BloodHandoverSession
+                {
+                    SessionCode = sessionCode,
+                    RequestId = bloodRequest.RequestId,
+                    InitiatedBy = userId,
+                    DispatchedBy = userId,
+                    Status = HandoverSessionStatus.DISPATCHED,
+                    CreatedAt = now,
+                    DispatchedAt = now,
+                    ExpiresAt = expiresAt,
+                    Items = allocations.Select(a => new BloodHandoverSessionItem
+                    {
+                        AllocationId = a.AllocationId,
+                        BagId = a.BagId,
+                        IsScannedAtDispatch = true,
+                        ScannedAt = now
+                    }).ToList()
+                };
+
+                _context.BloodHandoverSessions.Add(session);
+                await _context.SaveChangesAsync();
+
+                var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
+                    session,
+                    bloodRequest,
+                    bags.Count,
+                    request.TimeoutMinutes,
+                    now);
+                if (handoverNotification != null)
+                {
+                    _context.Notifications.Add(handoverNotification);
+                }
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_handover_sessions",
+                    session.HandoverSessionId,
+                    ActionType.INSERT,
+                    null,
+                    new
+                    {
+                        sessionCode = session.SessionCode,
+                        status = session.Status.ToString(),
+                        requestId = bloodRequest.RequestId,
+                        requestCode = bloodRequest.RequestCode,
+                        timeoutMinutes = request.TimeoutMinutes,
+                        expiresAt,
+                        bagIds = bags.Select(b => b.BagId).ToList(),
+                        barcodes = bags.Select(b => b.Barcode).ToList()
+                    },
+                    userId,
+                    ipAddress,
+                    $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
+                    now));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return session.HandoverSessionId;
             },
-            userId,
-            ipAddress,
-            $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
-            now));
+            "Không thể sinh mã phiên bàn giao do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
+        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, sessionId, userId, now);
     }
 
     public async Task<HandoverSessionDto> OpenHandoverBatchAsync(OpenHandoverBatchRequest request, Guid userId, string? ipAddress)
@@ -118,9 +128,9 @@ public class BloodHandoversService : IBloodHandoversService
             throw new HttpException(StatusCodes.Status400BadRequest, "Mã phiếu yêu cầu (requestId) không hợp lệ.");
         }
 
-        if (request.TimeoutMinutes < 3 || request.TimeoutMinutes > 60)
+        if (request.TimeoutMinutes < 3 || request.TimeoutMinutes > 15)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao phải từ 3 đến 60 phút.");
+            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chuẩn bị lô bàn giao (PREPARING) phải từ 3 đến 15 phút.");
         }
 
         var notes = request.Notes?.Trim();
@@ -132,61 +142,69 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAllocatedBagsForOpenBatchAsync(
+        var sessionId = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
             _context,
-            request.RequestId,
-            request.Barcodes,
-            now);
-
-        var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
-        var expiresAt = now.AddMinutes(request.TimeoutMinutes);
-
-        var session = new BloodHandoverSession
-        {
-            SessionCode = sessionCode,
-            RequestId = bloodRequest.RequestId,
-            InitiatedBy = userId,
-            Status = HandoverSessionStatus.PREPARING,
-            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
-            CreatedAt = now,
-            ExpiresAt = expiresAt,
-            Items = allocations.Select(a => new BloodHandoverSessionItem
+            async () =>
             {
-                AllocationId = a.AllocationId,
-                BagId = a.BagId,
-                IsScannedAtDispatch = false,
-                ScannedAt = null
-            }).ToList()
-        };
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        _context.BloodHandoverSessions.Add(session);
-        await _context.SaveChangesAsync();
+                var (bags, allocations, bloodRequest) = await BloodHandoverProcessing.LoadAllocatedBagsForOpenBatchAsync(
+                    _context,
+                    request.RequestId,
+                    request.Barcodes,
+                    now);
 
-        _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
-            "blood_handover_sessions",
-            session.HandoverSessionId,
-            ActionType.INSERT,
-            null,
-            new
-            {
-                batchCode = session.SessionCode,
-                status = session.Status.ToString(),
-                requestId = bloodRequest.RequestId,
-                requestCode = bloodRequest.RequestCode,
-                bagIds = bags.Select(b => b.BagId).ToList(),
-                barcodes = bags.Select(b => b.Barcode).ToList()
+                var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
+                var expiresAt = now.AddMinutes(request.TimeoutMinutes);
+
+                var session = new BloodHandoverSession
+                {
+                    SessionCode = sessionCode,
+                    RequestId = bloodRequest.RequestId,
+                    InitiatedBy = userId,
+                    Status = HandoverSessionStatus.PREPARING,
+                    Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
+                    CreatedAt = now,
+                    ExpiresAt = expiresAt,
+                    Items = allocations.Select(a => new BloodHandoverSessionItem
+                    {
+                        AllocationId = a.AllocationId,
+                        BagId = a.BagId,
+                        IsScannedAtDispatch = false,
+                        ScannedAt = null
+                    }).ToList()
+                };
+
+                _context.BloodHandoverSessions.Add(session);
+                await _context.SaveChangesAsync();
+
+                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                    "blood_handover_sessions",
+                    session.HandoverSessionId,
+                    ActionType.INSERT,
+                    null,
+                    new
+                    {
+                        batchCode = session.SessionCode,
+                        status = session.Status.ToString(),
+                        requestId = bloodRequest.RequestId,
+                        requestCode = bloodRequest.RequestCode,
+                        bagIds = bags.Select(b => b.BagId).ToList(),
+                        barcodes = bags.Select(b => b.Barcode).ToList()
+                    },
+                    userId,
+                    ipAddress,
+                    $"Mở phiên đóng gói lô bàn giao {session.SessionCode} ({bags.Count} túi giữ chỗ) cho phiếu {bloodRequest.RequestCode}.",
+                    now));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return session.HandoverSessionId;
             },
-            userId,
-            ipAddress,
-            $"Mở phiên đóng gói lô bàn giao {session.SessionCode} ({bags.Count} túi giữ chỗ) cho phiếu {bloodRequest.RequestCode}.",
-            now));
+            "Không thể sinh mã lô bàn giao do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
 
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
+        return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, sessionId, userId, now);
     }
 
     public async Task<HandoverSessionDto> ScanBagForDispatchAsync(Guid sessionId, ScanBagForDispatchRequest request, Guid userId, string? ipAddress)
@@ -304,9 +322,9 @@ public class BloodHandoversService : IBloodHandoversService
         }
 
         var timeoutMinutes = request?.TimeoutMinutes ?? 5;
-        if (timeoutMinutes < 3 || timeoutMinutes > 60)
+        if (timeoutMinutes < 3 || timeoutMinutes > 5)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao phải từ 3 đến 60 phút.");
+            throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian chờ xác nhận lô bàn giao tại quầy (DISPATCHED) phải từ 3 đến 5 phút.");
         }
 
         var allowPartial = request?.AllowPartialDispatch ?? false;
@@ -493,14 +511,18 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
+        var loweredCode = normalizedCode.ToLowerInvariant();
         await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_handover_sessions WHERE LOWER(session_code) = {loweredCode} FOR UPDATE");
 
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Items)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Allocations)
-            .FirstOrDefaultAsync(s => s.SessionCode.ToLower() == normalizedCode.ToLowerInvariant());
+            .FirstOrDefaultAsync(s => s.SessionCode.ToLower() == loweredCode);
 
         if (session == null || session.Request == null)
         {
@@ -515,14 +537,23 @@ public class BloodHandoversService : IBloodHandoversService
         BloodHandoverProcessing.ValidateConfirmReceiveBatchState(session, request?.ConfirmedBagCount, now);
         BloodHandoverProcessing.ValidateExpectedPatientCode(session.Request, userId, request?.ExpectedPatientCode);
 
-        await CompleteSessionReceiptAsync(
-            session,
-            userId,
-            ipAddress,
-            now,
-            $"Lâm sàng quét mã lô {session.SessionCode} và xác nhận tiếp nhận đủ {session.Items.Count} túi cho phiếu {session.Request.RequestCode}.");
+        try
+        {
+            await CompleteSessionReceiptAsync(
+                session,
+                userId,
+                ipAddress,
+                now,
+                $"Lâm sàng quét mã lô {session.SessionCode} và xác nhận tiếp nhận đủ {session.Items.Count} túi cho phiếu {session.Request.RequestCode}.");
 
-        await transaction.CommitAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Lô bàn giao {session.SessionCode} hoặc túi máu trong lô vừa được cập nhật đồng thời. Vui lòng tải lại và kiểm tra.");
+        }
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
     }
@@ -643,6 +674,9 @@ public class BloodHandoversService : IBloodHandoversService
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM blood_handover_sessions WHERE handover_session_id = {sessionId} FOR UPDATE");
+
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)
                 .ThenInclude(r => r!.Items)
@@ -663,14 +697,23 @@ public class BloodHandoversService : IBloodHandoversService
         BloodHandoverProcessing.ValidateConfirmSessionStateAndBarcodes(session, scannedBarcodes, now);
         BloodHandoverProcessing.ValidateExpectedPatientCode(session.Request, userId, request.ExpectedPatientCode);
 
-        await CompleteSessionReceiptAsync(
-            session,
-            userId,
-            ipAddress,
-            now,
-            $"Lâm sàng xác nhận bàn giao phiên {session.SessionCode} ({session.Items.Count} túi) cho phiếu {session.Request.RequestCode}.");
+        try
+        {
+            await CompleteSessionReceiptAsync(
+                session,
+                userId,
+                ipAddress,
+                now,
+                $"Lâm sàng xác nhận bàn giao phiên {session.SessionCode} ({session.Items.Count} túi) cho phiếu {session.Request.RequestCode}.");
 
-        await transaction.CommitAsync();
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            throw new HttpException(StatusCodes.Status409Conflict,
+                $"Phiên bàn giao {session.SessionCode} hoặc túi máu trong phiên vừa được cập nhật đồng thời. Vui lòng tải lại và kiểm tra.");
+        }
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
     }
@@ -707,7 +750,9 @@ public class BloodHandoversService : IBloodHandoversService
         var allItemsAllocated = session.Request.Items.Count > 0 &&
                                 session.Request.Items.All(i => i.AllocatedUnits >= i.RequestedUnits);
         var allAllocationsDone = session.Request.Allocations
-            .All(a => a.Status == AllocationStatus.COMPLETED || a.Status == AllocationStatus.RETURNED);
+            .All(a => a.Status == AllocationStatus.COMPLETED ||
+                      a.Status == AllocationStatus.RETURNED ||
+                      a.Status == AllocationStatus.CANCELLED);
 
         if (allItemsAllocated && allAllocationsDone)
         {
@@ -747,18 +792,25 @@ public class BloodHandoversService : IBloodHandoversService
         _context.AuditLogs.Add(auditLog);
         await _context.SaveChangesAsync();
 
+        var issuerId = session.DispatchedBy ?? session.InitiatedBy;
+        var receiverName = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync();
+        var handoverNote = AuditLogHelper.TruncateSafe(
+            $"Xuất kho và bàn giao theo lô {session.SessionCode} (phiếu {session.Request.RequestCode}). Người nhận Lâm sàng: {receiverName ?? userId.ToString()}");
+
         foreach (var (bag, _) in bagChanges)
         {
-            _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
-            {
-                BagId = bag.BagId,
-                FromStatus = BagStatus.RESERVED,
-                ToStatus = BagStatus.ISSUED,
-                PerformedById = userId,
-                AuditLogId = auditLog.LogId,
-                Notes = $"Xuất kho và bàn giao theo lô {session.SessionCode} (phiếu {session.Request.RequestCode})",
-                CreatedAt = now
-            });
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                bag.BagId,
+                BagStatus.RESERVED,
+                BagStatus.ISSUED,
+                issuerId,
+                auditLog.LogId,
+                handoverNote,
+                now));
         }
 
         await _context.SaveChangesAsync();
@@ -1030,5 +1082,137 @@ public class BloodHandoversService : IBloodHandoversService
             .ThenBy(dto => dto.CreatedAt)
             .ThenBy(dto => dto.RequestId)
             .ToList();
+    }
+
+    public async Task<PagedResult<IssuedHandoverBagDto>> GetIssuedHandoverBagsAsync(IssuedHandoverBagFilterDto filter)
+    {
+        BloodRequestProcessing.ValidatePagination(filter.PageNumber, filter.PageSize);
+
+        var targetStatus = BagStatus.ISSUED;
+        if (!string.IsNullOrWhiteSpace(filter.Status))
+        {
+            if (!Enum.TryParse<BagStatus>(filter.Status.Trim(), true, out var parsedStatus) ||
+                (parsedStatus != BagStatus.ISSUED && parsedStatus != BagStatus.TRANSFUSED))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Trạng thái túi bàn giao '{filter.Status}' không hợp lệ (chỉ hỗ trợ ISSUED hoặc TRANSFUSED).");
+            }
+            targetStatus = parsedStatus;
+        }
+
+        ComponentCode? componentFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.ComponentType))
+        {
+            if (!Enum.TryParse<ComponentCode>(filter.ComponentType.Trim(), true, out var parsedComp))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Mã chế phẩm '{filter.ComponentType}' không hợp lệ.");
+            }
+            componentFilter = parsedComp;
+        }
+
+        BloodType? bloodTypeFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.BloodType))
+        {
+            if (!Enum.TryParse<BloodType>(filter.BloodType.Trim(), true, out var parsedBt))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Nhóm máu ABO '{filter.BloodType}' không hợp lệ.");
+            }
+            bloodTypeFilter = parsedBt;
+        }
+
+        RhFactor? rhFilter = null;
+        if (!string.IsNullOrWhiteSpace(filter.RhFactor))
+        {
+            if (!Enum.TryParse<RhFactor>(filter.RhFactor.Trim(), true, out var parsedRh))
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, $"Yếu tố Rh '{filter.RhFactor}' không hợp lệ.");
+            }
+            rhFilter = parsedRh;
+        }
+
+        var query = _context.BloodAllocations
+            .AsNoTracking()
+            .Include(a => a.Bag)
+                .ThenInclude(b => b!.ComponentType)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Doctor)
+                    .ThenInclude(d => d!.Department)
+            .Include(a => a.IssuedByUser)
+            .Include(a => a.ReceivedByUser)
+            .Where(a =>
+                (a.Status == AllocationStatus.COMPLETED || a.Status == AllocationStatus.ISSUED) &&
+                a.Bag != null &&
+                a.Bag.Status == targetStatus &&
+                a.Request != null);
+
+        if (componentFilter.HasValue)
+        {
+            var comp = componentFilter.Value;
+            query = query.Where(a => a.Bag!.ComponentType != null && a.Bag.ComponentType.TypeCode == comp);
+        }
+
+        if (bloodTypeFilter.HasValue)
+        {
+            var bt = bloodTypeFilter.Value;
+            query = query.Where(a => a.Bag!.BloodType == bt);
+        }
+
+        if (rhFilter.HasValue)
+        {
+            var rh = rhFilter.Value;
+            query = query.Where(a => a.Bag!.RhFactor == rh);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var kw = filter.Search.Trim();
+            query = query.Where(a =>
+                EF.Functions.ILike(a.Bag!.Barcode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request!.RequestCode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request.PatientCode, $"%{kw}%") ||
+                EF.Functions.ILike(a.Request.PatientName, $"%{kw}%"));
+        }
+
+        var totalCount = await query.CountAsync();
+        var records = await query
+            .OrderByDescending(a => a.IssuedAt ?? a.ReservedAt)
+            .ThenByDescending(a => a.AllocationId)
+            .Skip((filter.PageNumber - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync();
+
+        var items = records.Select(a =>
+        {
+            var bag = a.Bag!;
+            var req = a.Request!;
+            return new IssuedHandoverBagDto
+            {
+                BagId = bag.BagId,
+                Barcode = bag.Barcode,
+                BloodGroup = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor),
+                ComponentTypeCode = bag.ComponentType?.TypeCode.ToString() ?? string.Empty,
+                ComponentTypeName = bag.ComponentType?.TypeName ?? string.Empty,
+                VolumeMl = bag.VolumeMl,
+                CollectedAt = bag.CollectedAt,
+                ExpiredAt = bag.ExpiredAt,
+                Status = bag.Status.ToString(),
+                RequestId = req.RequestId,
+                RequestCode = req.RequestCode,
+                PatientCode = req.PatientCode,
+                PatientName = req.PatientName,
+                DepartmentName = req.Doctor?.Department?.DepartmentName,
+                IssuedByName = a.IssuedByUser?.FullName,
+                IssuedAt = a.IssuedAt,
+                ReceivedByName = a.ReceivedByUser?.FullName
+            };
+        }).ToList();
+
+        return new PagedResult<IssuedHandoverBagDto>
+        {
+            Items = items,
+            TotalCount = totalCount,
+            PageNumber = filter.PageNumber,
+            PageSize = filter.PageSize
+        };
     }
 }

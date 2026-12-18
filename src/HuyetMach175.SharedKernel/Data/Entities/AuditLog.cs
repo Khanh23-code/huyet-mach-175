@@ -36,9 +36,13 @@ public class AuditLog
     [Column("ip_address")]
     public string? IpAddress { get; set; }
 
-    [MaxLength(255)]
+    [MaxLength(1000)]
     [Column("change_reason")]
     public string? ChangeReason { get; set; }
+
+    [MaxLength(64)]
+    [Column("correlation_id")]
+    public string? CorrelationId { get; set; }
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -14,6 +14,14 @@ public class BloodBagConfiguration : IEntityTypeConfiguration<BloodBag>
             .IsUnique()
             .HasDatabaseName("ux_blood_bags_external");
 
+        builder.HasIndex(bb => bb.SessionId)
+            .HasDatabaseName("uq_blood_bags_primary_session")
+            .HasFilter("session_id IS NOT NULL AND parent_bag_id IS NULL")
+            .IsUnique();
+
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
+
         builder.Property(bb => bb.BloodType)
             .HasConversion<string>();
 

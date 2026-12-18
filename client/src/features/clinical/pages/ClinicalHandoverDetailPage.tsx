@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Checkbox, Input, Result, Spin, Tooltip } from 'antd'
+import { Alert, App, Button, Checkbox, Input, InputNumber, Result, Spin, Tooltip } from 'antd'
 import {
     ArrowLeftOutlined,
     CheckCircleOutlined,
@@ -71,6 +71,7 @@ export default function ClinicalHandoverDetailPage() {
 
     const [verifiedPhysicalMatch, setVerifiedPhysicalMatch] = useState<boolean>(false)
     const [expectedPatientCode, setExpectedPatientCode] = useState<string>('')
+    const [confirmedBagCount, setConfirmedBagCount] = useState<number | null>(null)
     const [confirmError, setConfirmError] = useState<string | null>(null)
     const [confirmedResult, setConfirmedResult] = useState<HandoverSessionDto | null>(null)
     const [nowMs, setNowMs] = useState(() => Date.now())
@@ -109,12 +110,14 @@ export default function ClinicalHandoverDetailPage() {
             !confirmedResult &&
             canEdit &&
             verifiedPhysicalMatch &&
+            confirmedBagCount !== null &&
+            confirmedBagCount > 0 &&
             (!requiresPatientVerify || expectedPatientCode.trim().length > 0) &&
             !confirmReceiveMutation.isPending,
     )
 
     const handleConfirmBatch = async () => {
-        if (!activeSession || !canConfirm) return
+        if (!activeSession || !canConfirm || confirmedBagCount === null) return
         setConfirmError(null)
         const batchCode = activeSession.batchCode || activeSession.sessionCode
 
@@ -122,7 +125,7 @@ export default function ClinicalHandoverDetailPage() {
             const res = await confirmReceiveMutation.mutateAsync({
                 batchCode,
                 data: {
-                    confirmedBagCount: activeSession.items.length,
+                    confirmedBagCount,
                     expectedPatientCode: requiresPatientVerify ? expectedPatientCode.trim() : undefined,
                 },
             })
@@ -357,7 +360,7 @@ export default function ClinicalHandoverDetailPage() {
                                             <Input
                                                 id="expected-patient-code"
                                                 size="large"
-                                                placeholder={`Nhập mã người bệnh (ví dụ: ${activeSession.patientCode})`}
+                                                placeholder="Nhập hoặc quét mã người bệnh đối soát..."
                                                 value={expectedPatientCode}
                                                 onChange={(e) => {
                                                     setExpectedPatientCode(e.target.value)
@@ -368,6 +371,29 @@ export default function ClinicalHandoverDetailPage() {
                                         </div>
                                     </>
                                 )}
+
+                                <div>
+                                    <label
+                                        htmlFor="confirmed-bag-count"
+                                        style={{ display: 'block', fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 6 }}
+                                    >
+                                        Số lượng túi máu vật lý kiểm đếm được <span style={{ color: 'var(--c-danger)' }}>*</span>
+                                    </label>
+                                    <InputNumber
+                                        id="confirmed-bag-count"
+                                        size="large"
+                                        min={1}
+                                        precision={0}
+                                        style={{ width: '100%' }}
+                                        placeholder="Nhập số lượng túi bạn đếm được tại quầy..."
+                                        value={confirmedBagCount}
+                                        onChange={(val) => {
+                                            setConfirmedBagCount(typeof val === 'number' ? val : null)
+                                            if (confirmError) setConfirmError(null)
+                                        }}
+                                        disabled={confirmReceiveMutation.isPending}
+                                    />
+                                </div>
 
                                 <Checkbox
                                     checked={verifiedPhysicalMatch}

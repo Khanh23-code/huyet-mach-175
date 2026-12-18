@@ -86,9 +86,13 @@ public class BloodCoordinationController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetAvailableBagsForItem(Guid requestId, Guid requestItemId, [FromQuery] bool includeCompatible = false)
+    public async Task<IActionResult> GetAvailableBagsForItem(
+        Guid requestId,
+        Guid requestItemId,
+        [FromQuery] bool includeCompatible = false,
+        [FromQuery] bool allowEmergencyRhOverride = false)
     {
-        var result = await _bloodCoordinationService.GetAvailableBagsForItemAsync(requestId, requestItemId, includeCompatible);
+        var result = await _bloodCoordinationService.GetAvailableBagsForItemAsync(requestId, requestItemId, includeCompatible, allowEmergencyRhOverride);
         return Ok(result);
     }
 

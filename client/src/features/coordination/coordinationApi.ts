@@ -12,6 +12,8 @@ import type {
     CreateHandoverSessionRequest,
     DispatchHandoverBatchRequest,
     HandoverSessionDto,
+    IssuedHandoverBagDto,
+    IssuedHandoverBagFilterDto,
     OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     RejectBloodRequestDto,
@@ -80,11 +82,16 @@ export const coordinationApi = {
      * Lấy danh sách túi máu khả dụng để giữ chỗ cho dòng y lệnh
      * GET /api/blood-coordination/requests/{requestId}/items/{requestItemId}/available-bags
      */
-    getAvailableBags: (requestId: string, requestItemId: string, includeCompatible = false) =>
+    getAvailableBags: (
+        requestId: string,
+        requestItemId: string,
+        includeCompatible = false,
+        allowEmergencyRhOverride = false,
+    ) =>
         axiosClient
             .get<AvailableBloodBagDto[]>(
                 `/api/blood-coordination/requests/${requestId}/items/${requestItemId}/available-bags`,
-                { params: { includeCompatible } },
+                { params: { includeCompatible, allowEmergencyRhOverride } },
             )
             .then((res) => res.data),
 
@@ -179,5 +186,14 @@ export const coordinationApi = {
     getHandoverBatchByCode: (batchCode: string) =>
         axiosClient
             .get<HandoverSessionDto>(`/api/blood-handovers/batches/${encodeURIComponent(batchCode.trim())}`)
+            .then((res) => res.data),
+
+    /**
+     * Lấy danh sách túi máu đã xuất kho bàn giao (ISSUED / TRANSFUSED) kèm thông tin phiếu lĩnh & người bàn giao
+     * GET /api/blood-handovers/issued-bags
+     */
+    getIssuedHandoverBags: (params?: IssuedHandoverBagFilterDto) =>
+        axiosClient
+            .get<PagedResult<IssuedHandoverBagDto>>('/api/blood-handovers/issued-bags', { params })
             .then((res) => res.data),
 }

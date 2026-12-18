@@ -4,6 +4,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Auth.DTOs.Auth;
 using HuyetMach175.Modules.Auth.DTOs.Common;
 using HuyetMach175.Modules.Auth.DTOs.Users;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using HuyetMach175.SharedKernel.Services;
 using Microsoft.AspNetCore.Http;
@@ -18,17 +19,20 @@ public class AuthService : IAuthService
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtTokenGenerator _jwtTokenGenerator;
     private readonly IRefreshTokenGenerator _refreshTokenGenerator;
+    private readonly IAuditContextAccessor? _auditContext;
 
     public AuthService(
         ApplicationDbContext context,
         IPasswordHasher passwordHasher,
         IJwtTokenGenerator jwtTokenGenerator, 
-        IRefreshTokenGenerator refreshTokenGenerator)
+        IRefreshTokenGenerator refreshTokenGenerator,
+        IAuditContextAccessor? auditContext = null)
     {
         _context = context;
         _passwordHasher = passwordHasher;
         _jwtTokenGenerator = jwtTokenGenerator;
         _refreshTokenGenerator = refreshTokenGenerator;
+        _auditContext = auditContext;
     }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request)
@@ -54,8 +58,20 @@ public class AuthService : IAuthService
             throw new HttpException(StatusCodes.Status400BadRequest, "Tên đăng nhập hoặc mật khẩu không chính xác.");
         }
 
+        var clientIp = _auditContext?.GetClientIpAddress();
+
         if (!user.IsActive)
         {
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "users",
+                user.UserId,
+                ActionType.STATUS_CHANGE,
+                null,
+                new { @event = "LOGIN_FAILED", reason = "ACCOUNT_INACTIVE", username = user.Username },
+                user.UserId,
+                $"Đăng nhập thất bại cho tài khoản '{user.Username}': tài khoản đang bị khóa.",
+                clientIp));
+            await _context.SaveChangesAsync();
             throw new HttpException(StatusCodes.Status403Forbidden, "Tài khoản của bạn đã bị khóa hoặc vô hiệu hóa.");
         }
 
@@ -63,11 +79,21 @@ public class AuthService : IAuthService
 
         if (!isPasswordValid)
         {
+            _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                "users",
+                user.UserId,
+                ActionType.STATUS_CHANGE,
+                null,
+                new { @event = "LOGIN_FAILED", reason = "INVALID_PASSWORD", username = user.Username },
+                user.UserId,
+                $"Đăng nhập thất bại cho tài khoản '{user.Username}': sai mật khẩu.",
+                clientIp));
+            await _context.SaveChangesAsync();
             throw new HttpException(StatusCodes.Status400BadRequest, "Tên đăng nhập hoặc mật khẩu không chính xác.");
         }
 
-        user.LastLoginAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+        var loginNow = DateTime.UtcNow;
+        user.LastLoginAt = loginNow;
 
         var roleCodes = user.UserRoles
             .Where(ur => ur.Role != null && ur.Role.IsActive)
@@ -88,10 +114,22 @@ public class AuthService : IAuthService
         {
             Token = refreshToken,
             UserId = user.UserId,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
+            ExpiresAt = loginNow.AddDays(7),
             IsRevoked = false,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = loginNow
         });
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.STATUS_CHANGE,
+            null,
+            new { @event = "LOGIN_SUCCESS", username = user.Username, roles = roleCodes },
+            user.UserId,
+            $"Đăng nhập thành công vào hệ thống (tài khoản '{user.Username}').",
+            clientIp,
+            loginNow));
+
         await _context.SaveChangesAsync();
 
         return new LoginResponse
@@ -122,6 +160,15 @@ public class AuthService : IAuthService
             if (!tokenEntity.IsRevoked)
             {
                 tokenEntity.IsRevoked = true;
+                _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                    "users",
+                    currentUserId,
+                    ActionType.STATUS_CHANGE,
+                    null,
+                    new { @event = "LOGOUT" },
+                    currentUserId,
+                    "Người dùng đăng xuất và thu hồi Refresh Token.",
+                    _auditContext?.GetClientIpAddress()));
                 await _context.SaveChangesAsync();
             }
         }
@@ -301,9 +348,27 @@ public class AuthService : IAuthService
             throw new HttpException(StatusCodes.Status409Conflict, "Dữ liệu bị trùng với người dùng khác", errors);
         }
 
+        var oldProfile = new
+        {
+            fullName = user.FullName,
+            email = user.Email,
+            phoneNumber = user.PhoneNumber
+        };
+
         user.FullName = fullName;
         user.Email = email;
         user.PhoneNumber = phone;
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "users",
+            user.UserId,
+            ActionType.UPDATE,
+            oldProfile,
+            new { fullName = user.FullName, email = user.Email, phoneNumber = user.PhoneNumber },
+            userId,
+            $"Người dùng '{user.Username}' tự cập nhật thông tin hồ sơ cá nhân.",
+            _auditContext?.GetClientIpAddress()));
+
         await _context.SaveChangesAsync();
 
         return await GetCurrentUserAsync(userId);

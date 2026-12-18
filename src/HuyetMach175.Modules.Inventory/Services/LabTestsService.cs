@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.DTOs.LabTests;
 using HuyetMach175.Modules.Inventory.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -222,6 +223,8 @@ public class LabTestsService : ILabTestsService
 
         var requiresZoneRelocation = bloodBag.RequiresZoneRelocation();
 
+        var truncatedChangeReason = AuditLogHelper.TruncateSafe(changeReason);
+
         var auditLog = new AuditLog
         {
             TableName = "blood_bags",
@@ -245,11 +248,19 @@ public class LabTestsService : ILabTestsService
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = changeReason,
+            ChangeReason = truncatedChangeReason,
             CreatedAt = now
         };
 
         _context.AuditLogs.Add(auditLog);
+        _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+            bloodBag.BagId,
+            BagStatus.READY_TESTING,
+            bloodBag.Status,
+            userId,
+            auditLog.LogId,
+            truncatedChangeReason,
+            now));
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
