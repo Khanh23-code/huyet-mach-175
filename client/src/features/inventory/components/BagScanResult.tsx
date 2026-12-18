@@ -101,6 +101,8 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             targetStatus: target,
             storageLocationId: needsLocation ? locationId : undefined,
             notes: notes.trim() || undefined,
+            expectedCurrentStatus: bag.currentStatus as BagStatus,
+            expectedRowVersion: bag.rowVersion,
         }
         try {
             const r = await transition.mutateAsync(body)
@@ -108,8 +110,16 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             onChanged(bag.barcode)
         } catch (e) {
             if (isNetworkError(e)) {
-                addOffline(body)
-                message.warning('Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến, sẽ gửi lại khi có mạng.')
+                const queued = addOffline(body)
+                if (queued === 'blocked') {
+                    message.error('Không thể đưa lệnh này vào hàng đợi ngoại tuyến.')
+                    return
+                }
+                message.warning(
+                    queued === 'replaced'
+                        ? 'Mất kết nối: đã cập nhật lệnh ngoại tuyến cho túi máu này (cần xác nhận gửi lại khi có mạng).'
+                        : 'Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến (cần xác nhận gửi lại khi có mạng).',
+                )
                 onQueued()
             } else {
                 message.error(parseApiError(e).message)

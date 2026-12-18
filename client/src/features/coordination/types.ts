@@ -133,6 +133,13 @@ export interface RejectBloodRequestResponse {
     rejectedAt: string
 }
 
+export type CompatibilityTier =
+    | 'EXACT_MATCH'
+    | 'MAJOR_COMPATIBLE'
+    | 'MINOR_COMPATIBLE_WARNING'
+    | 'EMERGENCY_RH_OVERRIDE'
+    | 'INCOMPATIBLE'
+
 export interface AvailableBloodBagDto {
     bagId: string
     barcode: string
@@ -144,10 +151,15 @@ export interface AvailableBloodBagDto {
     rhFactor: string
     isExactMatch: boolean
     isCompatible: boolean
+    compatibilityTier?: CompatibilityTier
+    requiresAntiDProphylaxis?: boolean
+    compatibilityWarning?: string | null
 }
 
 export interface AllocateBloodBagsRequest {
     bagIds: string[]
+    allowEmergencyRhOverride?: boolean
+    emergencyOverrideReason?: string
 }
 
 export interface AllocatedBagSummaryDto {

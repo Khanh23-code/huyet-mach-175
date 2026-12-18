@@ -9,6 +9,7 @@ using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using HuyetMach175.Modules.Inventory.Processing;
 
 namespace HuyetMach175.Modules.Inventory.Services;
@@ -16,10 +17,12 @@ namespace HuyetMach175.Modules.Inventory.Services;
 public class BloodBagsService : IBloodBagsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IMemoryCache? _cache;
 
-    public BloodBagsService(ApplicationDbContext context)
+    public BloodBagsService(ApplicationDbContext context, IMemoryCache? cache = null)
     {
         _context = context;
+        _cache = cache;
     }
 
     public async Task<ReceiveBloodBagResponse> ReceiveBloodBagAsync(ReceiveBloodBagRequest request, Guid userId, string? ipAddress)
@@ -344,16 +347,20 @@ public class BloodBagsService : IBloodBagsService
 
         var normalizedBarcode = barcode.Trim();
 
-        var bag = await _context.BloodBags
+        var bagEntry = await _context.BloodBags
             .AsNoTracking()
             .Include(b => b.ComponentType)
             .Include(b => b.Location)
-            .FirstOrDefaultAsync(b => b.Barcode == normalizedBarcode);
+            .Where(b => b.Barcode == normalizedBarcode)
+            .Select(b => new { Bag = b, RowVersion = EF.Property<uint>(b, "xmin") })
+            .FirstOrDefaultAsync();
 
-        if (bag == null)
+        if (bagEntry == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu với mã barcode '{barcode}'.");
         }
+
+        var bag = bagEntry.Bag;
 
         var logs = await _context.BloodBagStatusLogs
             .AsNoTracking()
@@ -362,6 +369,7 @@ public class BloodBagsService : IBloodBagsService
             .ToListAsync();
 
         var response = bag.ToScanResponse(logs);
+        response.RowVersion = bagEntry.RowVersion;
         if (bag.Status == BagStatus.LOCKED)
         {
             var unlockContext = await LoadUnlockContextAsync(bag);
@@ -434,6 +442,16 @@ public class BloodBagsService : IBloodBagsService
         }
 
         var normalizedBarcode = request.Barcode.Trim();
+        var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? null
+            : $"bag-transition-idem:{userId}:{request.IdempotencyKey.Trim()}";
+
+        if (idempotencyKey != null && _cache != null &&
+            _cache.TryGetValue(idempotencyKey, out TransitionBagStatusResponse? cachedResult) &&
+            cachedResult != null)
+        {
+            return cachedResult;
+        }
 
         var bag = await _context.BloodBags
             .Include(b => b.ComponentType)
@@ -443,6 +461,21 @@ public class BloodBagsService : IBloodBagsService
         if (bag == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu với mã barcode '{request.Barcode}'.");
+        }
+
+        if (request.ExpectedCurrentStatus.HasValue && bag.Status != request.ExpectedCurrentStatus.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Trạng thái túi máu '{bag.Barcode}' đã thay đổi từ '{BloodBagMappings.FormatLifecycleStatusLabel(request.ExpectedCurrentStatus.Value)}' sang '{BloodBagMappings.FormatLifecycleStatusLabel(bag.Status)}' trước khi đồng bộ. Vui lòng quét lại túi máu.");
+        }
+
+        var currentRowVersion = _context.Entry(bag).Property<uint>("xmin").CurrentValue;
+        if (request.ExpectedRowVersion.HasValue && currentRowVersion != request.ExpectedRowVersion.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Dữ liệu túi máu '{bag.Barcode}' đã được cập nhật bởi thao tác khác trong thời gian ngoại tuyến. Vui lòng quét lại túi máu trước khi thực hiện.");
         }
 
         var now = DateTime.UtcNow;
@@ -569,7 +602,7 @@ public class BloodBagsService : IBloodBagsService
 
         await transaction.CommitAsync();
 
-        return new TransitionBagStatusResponse
+        var response = new TransitionBagStatusResponse
         {
             Barcode = bag.Barcode,
             PreviousStatus = oldStatus.ToString(),
@@ -589,6 +622,13 @@ public class BloodBagsService : IBloodBagsService
             UpdatedAt = now,
             Message = $"Cập nhật trạng thái túi máu thành công sang '{BloodBagMappings.FormatLifecycleStatusLabel(bag.Status)}'."
         };
+
+        if (idempotencyKey != null && _cache != null)
+        {
+            _cache.Set(idempotencyKey, response, TimeSpan.FromHours(2));
+        }
+
+        return response;
     }
 
     public async Task<RecentStatusLogsResponse> GetRecentStatusLogsAsync(int limit)

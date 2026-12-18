@@ -82,11 +82,16 @@ export const coordinationApi = {
      * Lấy danh sách túi máu khả dụng để giữ chỗ cho dòng y lệnh
      * GET /api/blood-coordination/requests/{requestId}/items/{requestItemId}/available-bags
      */
-    getAvailableBags: (requestId: string, requestItemId: string, includeCompatible = false) =>
+    getAvailableBags: (
+        requestId: string,
+        requestItemId: string,
+        includeCompatible = false,
+        allowEmergencyRhOverride = false,
+    ) =>
         axiosClient
             .get<AvailableBloodBagDto[]>(
                 `/api/blood-coordination/requests/${requestId}/items/${requestItemId}/available-bags`,
-                { params: { includeCompatible } },
+                { params: { includeCompatible, allowEmergencyRhOverride } },
             )
             .then((res) => res.data),
 

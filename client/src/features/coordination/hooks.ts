@@ -40,7 +40,8 @@ export const COORDINATION_QUERY_KEYS = {
         requestId: string,
         requestItemId: string,
         includeCompatible: boolean,
-    ) => ['coordination', 'availableBags', requestId, requestItemId, includeCompatible] as const,
+        allowEmergencyRhOverride = false,
+    ) => ['coordination', 'availableBags', requestId, requestItemId, includeCompatible, allowEmergencyRhOverride] as const,
     pendingSessions: (filter?: PendingHandoverSessionFilter) =>
         ['coordination', 'handoverSessions', 'pending', filter] as const,
     reservedRequests: (filter?: ReservedHandoverFilter) =>
@@ -182,6 +183,7 @@ export function useAvailableBags(
     requestItemId: string | null,
     includeCompatible: boolean,
     enabled = true,
+    allowEmergencyRhOverride = false,
 ) {
     const { can } = usePermission()
     const canApprove = can(PERMISSIONS.BLOOD_REQUEST_APPROVE)
@@ -189,8 +191,19 @@ export function useAvailableBags(
     const validItemId = requestItemId?.trim() || ''
 
     const query = useQuery({
-        queryKey: COORDINATION_QUERY_KEYS.availableBags(validRequestId, validItemId, includeCompatible),
-        queryFn: () => coordinationApi.getAvailableBags(validRequestId, validItemId, includeCompatible),
+        queryKey: COORDINATION_QUERY_KEYS.availableBags(
+            validRequestId,
+            validItemId,
+            includeCompatible,
+            allowEmergencyRhOverride,
+        ),
+        queryFn: () =>
+            coordinationApi.getAvailableBags(
+                validRequestId,
+                validItemId,
+                includeCompatible,
+                allowEmergencyRhOverride,
+            ),
         enabled: enabled && canApprove && validRequestId.length > 0 && validItemId.length > 0,
         ...SESSION_CACHE_OPTIONS,
     })

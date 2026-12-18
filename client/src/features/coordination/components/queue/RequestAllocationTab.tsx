@@ -1,10 +1,11 @@
-import { Alert, Button, Checkbox, Empty, Skeleton, Switch } from 'antd'
-import { CheckCircleOutlined } from '@ant-design/icons'
+import { Alert, Button, Checkbox, Empty, Input, Skeleton, Switch, Tooltip } from 'antd'
+import { CheckCircleOutlined, WarningOutlined } from '@ant-design/icons'
 import { BloodGroupTag, StatusPill } from '@/shared/components'
 import type {
     AvailableBloodBagDto,
     BloodRequestDetailDto,
     BloodRequestItemDetailDto,
+    CompatibilityTier,
 } from '../../types'
 
 interface RequestAllocationTabProps {
@@ -13,6 +14,8 @@ interface RequestAllocationTabProps {
     currentItem: BloodRequestItemDetailDto | null
     remainingUnits: number
     includeCompatible: boolean
+    allowEmergencyRhOverride: boolean
+    emergencyOverrideReason: string
     availableBags: AvailableBloodBagDto[]
     bagsLoading: boolean
     bagsError: string | null
@@ -22,8 +25,30 @@ interface RequestAllocationTabProps {
     allocateSubmitting: boolean
     onSelectItem: (itemId: string) => void
     onToggleCompatible: (val: boolean) => void
+    onToggleEmergencyRhOverride: (val: boolean) => void
+    onEmergencyOverrideReasonChange: (val: string) => void
     onToggleBag: (bagId: string) => void
     onConfirmAllocate: () => void
+}
+
+function getTierBadge(tier: CompatibilityTier | undefined, isExactMatch: boolean): {
+    label: string
+    tone: 'info' | 'purple' | 'warning' | 'danger'
+} {
+    switch (tier) {
+        case 'EXACT_MATCH':
+            return { label: 'Trùng nhóm', tone: 'info' }
+        case 'MAJOR_COMPATIBLE':
+            return { label: 'Hòa hợp chính', tone: 'purple' }
+        case 'MINOR_COMPATIBLE_WARNING':
+            return { label: 'Tương thích thứ yếu', tone: 'warning' }
+        case 'EMERGENCY_RH_OVERRIDE':
+            return { label: 'Ngoại lệ Rh cấp cứu', tone: 'danger' }
+        default:
+            return isExactMatch
+                ? { label: 'Trùng nhóm', tone: 'info' }
+                : { label: 'Hòa hợp an toàn', tone: 'purple' }
+    }
 }
 
 function isNearExpiry(expiresAt: string): boolean {
@@ -43,6 +68,8 @@ export default function RequestAllocationTab({
     currentItem,
     remainingUnits,
     includeCompatible,
+    allowEmergencyRhOverride,
+    emergencyOverrideReason,
     availableBags,
     bagsLoading,
     bagsError,
@@ -52,9 +79,15 @@ export default function RequestAllocationTab({
     allocateSubmitting,
     onSelectItem,
     onToggleCompatible,
+    onToggleEmergencyRhOverride,
+    onEmergencyOverrideReasonChange,
     onToggleBag,
     onConfirmAllocate,
 }: RequestAllocationTabProps) {
+    const canOfferEmergencyRhOverride =
+        requestDetail.urgencyLevel === 'EMERGENCY' &&
+        requestDetail.patientRh === 'NEGATIVE' &&
+        (currentItem?.componentCode === 'PRBC' || currentItem?.componentCode === 'WB')
     return (
         <div className="allocation-panel">
             {requestDetail.items && requestDetail.items.length > 1 && (
@@ -119,6 +152,38 @@ export default function RequestAllocationTab({
                     />
                 </div>
             </div>
+
+            {canOfferEmergencyRhOverride && (
+                <div
+                    style={{
+                        display: 'grid',
+                        gap: 8,
+                        padding: 12,
+                        borderRadius: 8,
+                        border: '1px solid var(--c-warning)',
+                        background: 'var(--c-surface-muted)',
+                    }}
+                >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                        <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                            Ngoại lệ cấp cứu Rh(D): cho phép chọn hồng cầu Rh(+) cho bệnh nhân Rh(-)
+                        </span>
+                        <Switch
+                            checked={allowEmergencyRhOverride}
+                            onChange={onToggleEmergencyRhOverride}
+                            size="small"
+                        />
+                    </div>
+                    {allowEmergencyRhOverride && (
+                        <Input
+                            placeholder="Nhập xác nhận bác sĩ & đối tượng (nam hoặc nữ > 50 tuổi)..."
+                            maxLength={255}
+                            value={emergencyOverrideReason}
+                            onChange={(e) => onEmergencyOverrideReasonChange(e.target.value)}
+                        />
+                    )}
+                </div>
+            )}
 
             {remainingUnits <= 0 && (
                 <Alert
@@ -191,9 +256,27 @@ export default function RequestAllocationTab({
 
                                 <div className="bag-card-right">
                                     <BloodGroupTag value={bag.bloodType} size="sm" />
-                                    <StatusPill tone={bag.isExactMatch ? 'info' : 'purple'} dot={false}>
-                                        {bag.isExactMatch ? 'Trùng nhóm' : 'Hòa hợp an toàn'}
-                                    </StatusPill>
+                                    {(() => {
+                                        const tier = getTierBadge(bag.compatibilityTier, bag.isExactMatch)
+                                        return (
+                                            <Tooltip title={bag.compatibilityWarning || undefined}>
+                                                <span>
+                                                    <StatusPill tone={tier.tone} dot={false}>
+                                                        {tier.label}
+                                                    </StatusPill>
+                                                </span>
+                                            </Tooltip>
+                                        )
+                                    })()}
+                                    {bag.requiresAntiDProphylaxis && (
+                                        <Tooltip title={bag.compatibilityWarning || 'Cân nhắc dự phòng Anti-D cho bệnh nhân Rh(-)'}>
+                                            <span>
+                                                <StatusPill tone="warning" dot={false}>
+                                                    <WarningOutlined /> Anti-D
+                                                </StatusPill>
+                                            </span>
+                                        </Tooltip>
+                                    )}
                                     <StatusPill tone="success">Khả dụng</StatusPill>
                                 </div>
                             </div>

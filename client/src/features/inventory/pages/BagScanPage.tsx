@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Alert, App, Badge, Button, Input, Select, Tabs } from 'antd'
 import { BarcodeOutlined, CameraOutlined, SearchOutlined } from '@ant-design/icons'
 import { usePermission } from '@/features/auth/usePermission'
@@ -6,9 +6,11 @@ import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { PageContainer, PageHeader, SectionCard, StatusPill } from '@/shared/components'
 import { stockApi } from '../stockApi'
+import { useComponentTypes, useStorageLocations } from '../hooks'
 import { useOfflineSync } from '../stockHooks'
 import { addOffline } from '../offlineQueue'
-import { MANUAL_STATUSES, statusMeta } from '../stockFormat'
+import { locationOptions } from '../format'
+import { getRequiredZoneForBagStatus, statusMeta } from '../stockFormat'
 import { isNetworkError } from '@/shared/utils/network'
 import type { BagScan, BagStatus } from '../stockTypes'
 import CameraScanner from '../components/CameraScanner'
@@ -44,19 +46,32 @@ export default function BagScanPage() {
     const [result, setResult] = useState<BagScan | null>(null)
     const [cameraOn, setCameraOn] = useState(false)
     const [tab, setTab] = useState('logs')
-    // Quét thất bại do mất mạng -> cho ghi nhận lệnh vào hàng đợi ngoại tuyến
+    // Quét thất bại do mất mạng -> chỉ cho ghi nhận trạng thái an toàn (chặn chuyển mù sang AVAILABLE)
     const [offlineCode, setOfflineCode] = useState<string | null>(null)
-    const [offlineTarget, setOfflineTarget] = useState<BagStatus>('AVAILABLE')
+    const [offlineTarget, setOfflineTarget] = useState<BagStatus>('READY_TESTING')
+    const [offlineLocationId, setOfflineLocationId] = useState<string | undefined>(undefined)
 
+    const { data: cachedLocations } = useStorageLocations()
+    const { data: componentTypes } = useComponentTypes()
     const sync = useOfflineSync()
 
-    // Có mạng lại -> tự gửi hàng đợi
+    const offlineLocationOptions = useMemo(() => {
+        const requiredZone = getRequiredZoneForBagStatus(offlineTarget)
+        return locationOptions(cachedLocations?.items ?? [], 'WB', requiredZone ?? undefined, componentTypes)
+    }, [cachedLocations, offlineTarget, componentTypes])
+
+    // Tắt auto-sync mù khi có mạng lại: chỉ nhắc KTV kiểm tra & xác nhận gửi từng lệnh.
     useEffect(() => {
         if (!canEdit) return
-        const onUp = () => { if (sync.items.length > 0) sync.syncAll().then((n) => n > 0 && message.success(`Đã gửi ${n} lệnh ngoại tuyến`)) }
+        const onUp = () => {
+            if (sync.items.length > 0) {
+                message.info(`Đã khôi phục kết nối mạng. Bạn có ${sync.items.length} lệnh ngoại tuyến đang chờ xác nhận gửi lại.`)
+                setTab('offline')
+            }
+        }
         window.addEventListener('online', onUp)
         return () => window.removeEventListener('online', onUp)
-    }, [canEdit, sync, message])
+    }, [canEdit, sync.items.length, message])
 
     const lookup = useCallback(async (raw: string) => {
         const barcode = raw.trim()
@@ -81,9 +96,22 @@ export default function BagScanPage() {
 
     const enqueueOffline = () => {
         if (!offlineCode) return
-        addOffline({ barcode: offlineCode, targetStatus: offlineTarget })
-        message.success(`Đã ghi nhận "${offlineCode}" vào hàng đợi ngoại tuyến`)
+        const status = addOffline({
+            barcode: offlineCode,
+            targetStatus: offlineTarget,
+            storageLocationId: offlineLocationId,
+        })
+        if (status === 'blocked') {
+            message.error('Không được phép đưa lệnh chuyển sang Sẵn sàng (AVAILABLE) vào hàng đợi khi chưa kiểm tra trạng thái gốc.')
+            return
+        }
+        message.success(
+            status === 'replaced'
+                ? `Đã cập nhật lệnh ngoại tuyến cho "${offlineCode}"`
+                : `Đã ghi nhận "${offlineCode}" vào hàng đợi ngoại tuyến`,
+        )
         setOfflineCode(null)
+        setOfflineLocationId(undefined)
         setTab('offline')
     }
 
@@ -147,10 +175,26 @@ export default function BagScanPage() {
                     description={
                         canEdit ? (
                             <div className="scan-offline">
-                                <span>Ghi nhận lệnh để gửi lại khi có mạng:</span>
+                                <span>Ghi nhận lệnh an toàn (không hỗ trợ chuyển mù sang Sẵn sàng):</span>
                                 <Select
-                                    style={{ width: 180 }} value={offlineTarget} onChange={setOfflineTarget}
-                                    options={MANUAL_STATUSES.map((s) => ({ value: s, label: statusMeta(s).label }))}
+                                    style={{ width: 190 }}
+                                    value={offlineTarget}
+                                    onChange={(v) => {
+                                        setOfflineTarget(v)
+                                        setOfflineLocationId(undefined)
+                                    }}
+                                    options={(['READY_TESTING', 'LOCKED'] as BagStatus[]).map((s) => ({
+                                        value: s,
+                                        label: statusMeta(s).label,
+                                    }))}
+                                />
+                                <Select
+                                    style={{ width: 280 }}
+                                    allowClear
+                                    placeholder="Chọn tủ lưu trữ từ cache (tùy chọn)"
+                                    value={offlineLocationId}
+                                    onChange={setOfflineLocationId}
+                                    options={offlineLocationOptions}
                                 />
                                 <Button type="primary" onClick={enqueueOffline}>Thêm vào hàng đợi</Button>
                             </div>

@@ -7,7 +7,7 @@
 
 ---
 
-## NHÓM 3A — CHUẨN HÓA CHUỖI LẠNH TT 26 & QUẢN LÝ TỦ LƯU TRỮ
+## [x] NHÓM 3A — CHUẨN HÓA CHUỖI LẠNH TT 26 & QUẢN LÝ TỦ LƯU TRỮ
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lưu ý chống vỡ |
 | :---: | :--- | :--- | :--- | :--- |
