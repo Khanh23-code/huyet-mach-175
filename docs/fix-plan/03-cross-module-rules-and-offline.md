@@ -18,7 +18,7 @@
 
 ---
 
-## NHÓM 3B — MA TRẬN TƯƠNG THÍCH (`PLT` & `Rh(D)`) VÀ GIA CỐ `OFFLINE QUEUE`
+## [x] NHÓM 3B — MA TRẬN TƯƠNG THÍCH (`PLT` & `Rh(D)`) VÀ GIA CỐ `OFFLINE QUEUE`
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lưu ý chống vỡ |
 | :---: | :--- | :--- | :--- | :--- |

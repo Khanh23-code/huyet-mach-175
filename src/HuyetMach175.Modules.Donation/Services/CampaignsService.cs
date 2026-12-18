@@ -329,6 +329,13 @@ public class CampaignsService : ICampaignsService
         _validator.ValidateApprovable(campaign, request.IsApproved, request.RejectionReason);
         await EnsureActiveUserAsync(userId, "Người duyệt không hợp lệ hoặc đã bị vô hiệu hóa.");
 
+        if (campaign.CreatedBy == userId)
+        {
+            throw new HttpException(
+                StatusCodes.Status403Forbidden,
+                "Vi phạm nguyên tắc tách quyền phê duyệt (SoD): người tạo đợt hiến máu không được tự phê duyệt hoặc từ chối đợt hiến máu của chính mình.");
+        }
+
         var oldStatus = campaign.Status;
         var now = DateTime.UtcNow;
 
