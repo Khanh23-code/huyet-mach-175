@@ -6,6 +6,7 @@ using HuyetMach175.SharedKernel.Authorization;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Services;
 
+using HuyetMach175.Modules.Audit;
 using HuyetMach175.Modules.Auth;
 using HuyetMach175.Modules.Clinical;
 using HuyetMach175.Modules.Donation;
@@ -25,6 +26,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContextAccessor, HttpAuditContextAccessor>();
 builder.Services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
 builder.Services.AddSingleton<IVietnamClock, VietnamClock>();
+builder.Services.AddAuditModule();
 builder.Services.AddAuthModule(builder.Configuration);
 builder.Services.AddClinicalModule();
 builder.Services.AddDonationModule();

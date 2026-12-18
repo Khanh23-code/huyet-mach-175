@@ -138,7 +138,13 @@ export const ROUTE_GROUPS: RouteGroup[] = [
                 path: '/admin/users',
                 requiredPermission: [PERMISSIONS.USERS_VIEW, PERMISSIONS.ROLES_VIEW],
             },
-            // TODO: audit-logs, parameters, donation-sites, integrations: thêm khi có trang + mã quyền
+            {
+                key: 'audit-logs',
+                label: 'Nhật ký kiểm toán',
+                path: '/admin/audit-logs',
+                requiredPermission: PERMISSIONS.AUDIT_VIEW,
+            },
+            // TODO: parameters, donation-sites, integrations: thêm khi có trang + mã quyền
         ],
     },
 ]
