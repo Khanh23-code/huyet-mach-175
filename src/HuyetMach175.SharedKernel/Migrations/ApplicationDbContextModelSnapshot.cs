@@ -35,9 +35,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnName("action_type");
 
                     b.Property<string>("ChangeReason")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("change_reason");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("correlation_id");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -72,6 +77,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnName("table_name");
 
                     b.HasKey("LogId");
+
+                    b.HasIndex("CorrelationId")
+                        .HasDatabaseName("idx_audit_logs_correlation_id")
+                        .HasFilter("correlation_id IS NOT NULL");
 
                     b.HasIndex("PerformedBy");
 
@@ -272,13 +281,23 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnName("from_status");
 
                     b.Property<string>("Notes")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("notes");
 
                     b.Property<Guid?>("PerformedById")
                         .HasColumnType("uuid")
                         .HasColumnName("performed_by_id");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<decimal?>("Temperature")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("temperature");
 
                     b.Property<string>("ToStatus")
                         .IsRequired()
@@ -1937,7 +1956,7 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasOne("HuyetMach175.Api.Data.Entities.BloodBag", "BloodBag")
                         .WithMany("StatusLogs")
                         .HasForeignKey("BagId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("HuyetMach175.Api.Data.Entities.User", "PerformedByUser")

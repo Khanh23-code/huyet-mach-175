@@ -86,10 +86,22 @@ export default function BagStatusAuditTab() {
                 render: (v?: string | null) => v || 'Hệ thống (Worker)',
             },
             {
+                title: 'Nhiệt độ',
+                dataIndex: 'temperature',
+                width: 95,
+                align: 'center',
+                render: (t?: number | null) => (t !== null && t !== undefined ? `${t}°C` : '—'),
+            },
+            {
                 title: 'Ghi chú',
                 dataIndex: 'notes',
                 ellipsis: true,
-                render: (v?: string | null) => v || '—',
+                render: (v?: string | null, row?: BagStatusAuditItem) => {
+                    const parts: string[] = []
+                    if (row?.reasonCode) parts.push(`[${row.reasonCode}]`)
+                    if (v) parts.push(v)
+                    return parts.length > 0 ? parts.join(' - ') : '—'
+                },
             },
         ],
         [],

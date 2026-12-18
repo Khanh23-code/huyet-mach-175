@@ -51,6 +51,7 @@ public class AuditLogsService : IAuditLogsService
                 PerformedByUsername = l.PerformedByUser != null ? l.PerformedByUser.Username : null,
                 IpAddress = l.IpAddress,
                 ChangeReason = l.ChangeReason,
+                CorrelationId = l.CorrelationId,
                 CreatedAt = l.CreatedAt
             })
             .ToListAsync();
@@ -115,6 +116,7 @@ public class AuditLogsService : IAuditLogsService
             query = query.Where(l =>
                 (l.BloodBag != null && EF.Functions.ILike(l.BloodBag.Barcode, $"%{kw}%")) ||
                 (l.Notes != null && EF.Functions.ILike(l.Notes, $"%{kw}%")) ||
+                (l.ReasonCode != null && EF.Functions.ILike(l.ReasonCode, $"%{kw}%")) ||
                 (l.PerformedByUser != null && (
                     EF.Functions.ILike(l.PerformedByUser.FullName, $"%{kw}%") ||
                     EF.Functions.ILike(l.PerformedByUser.Username, $"%{kw}%"))));
@@ -139,6 +141,8 @@ public class AuditLogsService : IAuditLogsService
                 PerformedByName = l.PerformedByUser != null ? l.PerformedByUser.FullName : null,
                 l.AuditLogId,
                 l.Notes,
+                l.ReasonCode,
+                l.Temperature,
                 l.CreatedAt
             })
             .ToListAsync();
@@ -157,6 +161,8 @@ public class AuditLogsService : IAuditLogsService
             PerformedByName = r.PerformedByName,
             AuditLogId = r.AuditLogId,
             Notes = r.Notes,
+            ReasonCode = r.ReasonCode,
+            Temperature = r.Temperature,
             CreatedAt = r.CreatedAt
         }).ToList();
 
@@ -196,6 +202,7 @@ public class AuditLogsService : IAuditLogsService
                 PerformedByName = l.PerformedByUser != null ? l.PerformedByUser.FullName : "Hệ thống",
                 PerformedByUsername = l.PerformedByUser != null ? l.PerformedByUser.Username : string.Empty,
                 l.IpAddress,
+                l.CorrelationId,
                 l.ChangeReason,
                 l.OldState,
                 l.NewState
@@ -203,7 +210,7 @@ public class AuditLogsService : IAuditLogsService
             .ToListAsync();
 
         var sb = new StringBuilder();
-        sb.AppendLine("LogId,ThoiGianVN,BangDuLieu,RecordId,HanhDong,NguoiThucHien,Username,IpAddress,LyDo,TrangThaiCu,TrangThaiMoi");
+        sb.AppendLine("LogId,ThoiGianVN,BangDuLieu,RecordId,HanhDong,NguoiThucHien,Username,IpAddress,CorrelationId,LyDo,TrangThaiCu,TrangThaiMoi");
 
         foreach (var r in rows)
         {
@@ -216,6 +223,7 @@ public class AuditLogsService : IAuditLogsService
               .Append(Csv(r.PerformedByName)).Append(',')
               .Append(Csv(r.PerformedByUsername)).Append(',')
               .Append(Csv(r.IpAddress)).Append(',')
+              .Append(Csv(r.CorrelationId)).Append(',')
               .Append(Csv(r.ChangeReason)).Append(',')
               .Append(Csv(r.OldState)).Append(',')
               .Append(Csv(r.NewState)).AppendLine();
@@ -273,6 +281,7 @@ public class AuditLogsService : IAuditLogsService
             query = query.Where(l =>
                 EF.Functions.ILike(l.TableName, $"%{kw}%") ||
                 (l.ChangeReason != null && EF.Functions.ILike(l.ChangeReason, $"%{kw}%")) ||
+                (l.CorrelationId != null && EF.Functions.ILike(l.CorrelationId, $"%{kw}%")) ||
                 (l.IpAddress != null && EF.Functions.ILike(l.IpAddress, $"%{kw}%")) ||
                 (l.PerformedByUser != null && (
                     EF.Functions.ILike(l.PerformedByUser.FullName, $"%{kw}%") ||

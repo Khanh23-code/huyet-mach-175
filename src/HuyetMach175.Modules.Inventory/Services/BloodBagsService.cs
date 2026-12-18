@@ -130,6 +130,8 @@ public class BloodBagsService : IBloodBagsService
             AuditLogId = auditLog.LogId,
             Notes = AuditLogHelper.TruncateSafe(
                 $"Tiếp nhận về Viện{(request.IntendedForPlatelets ? " (chờ tách PLT)" : string.Empty)}. Nhiệt độ: {request.ReceivedTemperature:0.#}°C"),
+            ReasonCode = request.IntendedForPlatelets ? "INTAKE_INTERNAL_PLT" : "INTAKE_INTERNAL",
+            Temperature = request.ReceivedTemperature,
             CreatedAt = now
         };
         _context.BloodBagStatusLogs.Add(statusLog);
@@ -263,7 +265,9 @@ public class BloodBagsService : IBloodBagsService
                 userId,
                 externalAuditLog.LogId,
                 externalChangeReason,
-                now));
+                now,
+                reasonCode: "INTAKE_EXTERNAL",
+                temperature: request.ReceivedTemperature));
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();

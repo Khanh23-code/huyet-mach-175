@@ -53,6 +53,11 @@ export default function AuditDiffModal({ item, onClose }: AuditDiffModalProps) {
                         <Descriptions.Item label="Địa chỉ IP">
                             <code>{item.ipAddress || '—'}</code>
                         </Descriptions.Item>
+                        {item.correlationId && (
+                            <Descriptions.Item label="Mã truy vết (Correlation ID)" span={2}>
+                                <code>{item.correlationId}</code>
+                            </Descriptions.Item>
+                        )}
                         <Descriptions.Item label="Lý do / Mô tả" span={2}>
                             {item.changeReason || '—'}
                         </Descriptions.Item>

@@ -19,7 +19,8 @@ public interface IAuditWriter
         string? changeReason,
         Guid? performedBy = null,
         string? ipAddress = null,
-        DateTime? createdAtUtc = null);
+        DateTime? createdAtUtc = null,
+        string? correlationId = null);
 
     BloodBagStatusLog AddBagStatusLog(
         Guid bagId,
@@ -28,7 +29,9 @@ public interface IAuditWriter
         Guid? auditLogId,
         string? notes,
         Guid? performedById = null,
-        DateTime? createdAtUtc = null);
+        DateTime? createdAtUtc = null,
+        string? reasonCode = null,
+        decimal? temperature = null);
 }
 
 public class AuditWriter : IAuditWriter
@@ -51,7 +54,8 @@ public class AuditWriter : IAuditWriter
         string? changeReason,
         Guid? performedBy = null,
         string? ipAddress = null,
-        DateTime? createdAtUtc = null)
+        DateTime? createdAtUtc = null,
+        string? correlationId = null)
     {
         var log = AuditLogHelper.CreateAuditLog(
             tableName,
@@ -62,7 +66,8 @@ public class AuditWriter : IAuditWriter
             performedBy ?? _auditContext.GetCurrentUserId(),
             changeReason,
             ipAddress ?? _auditContext.GetClientIpAddress(),
-            createdAtUtc);
+            createdAtUtc,
+            correlationId ?? _auditContext.GetCorrelationId());
 
         _context.AuditLogs.Add(log);
         return log;
@@ -75,7 +80,9 @@ public class AuditWriter : IAuditWriter
         Guid? auditLogId,
         string? notes,
         Guid? performedById = null,
-        DateTime? createdAtUtc = null)
+        DateTime? createdAtUtc = null,
+        string? reasonCode = null,
+        decimal? temperature = null)
     {
         var log = AuditLogHelper.CreateBagStatusLog(
             bagId,
@@ -84,7 +91,9 @@ public class AuditWriter : IAuditWriter
             performedById ?? _auditContext.GetCurrentUserId(),
             auditLogId,
             notes,
-            createdAtUtc);
+            createdAtUtc,
+            reasonCode,
+            temperature);
 
         _context.BloodBagStatusLogs.Add(log);
         return log;

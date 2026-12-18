@@ -24,6 +24,7 @@ export interface AuditLogItem {
     performedByUsername?: string | null
     ipAddress?: string | null
     changeReason?: string | null
+    correlationId?: string | null
     createdAt: string
 }
 
@@ -49,5 +50,7 @@ export interface BagStatusAuditItem {
     performedByName?: string | null
     auditLogId?: string | null
     notes?: string | null
+    reasonCode?: string | null
+    temperature?: number | null
     createdAt: string
 }

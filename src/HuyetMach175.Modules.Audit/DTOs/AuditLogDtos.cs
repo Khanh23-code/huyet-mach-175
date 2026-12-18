@@ -60,6 +60,9 @@ public class AuditLogDto
     [JsonPropertyName("changeReason")]
     public string? ChangeReason { get; set; }
 
+    [JsonPropertyName("correlationId")]
+    public string? CorrelationId { get; set; }
+
     [JsonPropertyName("createdAt")]
     public DateTime CreatedAt { get; set; }
 }
@@ -109,6 +112,12 @@ public class BagStatusAuditLogDto
 
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
+
+    [JsonPropertyName("reasonCode")]
+    public string? ReasonCode { get; set; }
+
+    [JsonPropertyName("temperature")]
+    public decimal? Temperature { get; set; }
 
     [JsonPropertyName("createdAt")]
     public DateTime CreatedAt { get; set; }
