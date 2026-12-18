@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, DatePicker, Empty, Form, Input, InputNumber, Select, message } from 'antd'
+import { Alert, Button, DatePicker, Empty, Form, Input, InputNumber, Select, Tabs, message } from 'antd'
 import { BarcodeOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { parseApiError } from '@/services/apiError'
 import { PageContainer, PageHeader, SectionCard } from '@/shared/components'
-import { useRegisterExternal, useStorageLocations } from '../hooks'
+import { useComponentTypes, useRegisterExternal, useStorageLocations } from '../hooks'
 import {
     BLOOD_GROUP_OPTIONS,
     EXTERNAL_VOLUME_OPTIONS,
@@ -13,6 +13,7 @@ import {
     storageHint,
 } from '../format'
 import BagLabel, { type LabelData } from '../components/BagLabel'
+import InternalBagIntakeTab from '../components/InternalBagIntakeTab'
 import LabelsPrintModal from '../components/LabelsPrintModal'
 import type { RegisterExternalResponse } from '../types'
 import './InventoryPages.css'
@@ -43,7 +44,11 @@ export default function ExternalBagPage() {
 
     const register = useRegisterExternal()
     const { data: locData, isLoading: locLoading } = useStorageLocations()
-    const locations = useMemo(() => locationOptions(locData?.items ?? [], 'WB', 'QUARANTINE'), [locData])
+    const { data: componentTypes } = useComponentTypes()
+    const locations = useMemo(
+        () => locationOptions(locData?.items ?? [], 'WB', 'QUARANTINE', componentTypes),
+        [locData, componentTypes],
+    )
 
     const onFinish = async (v: FormValues) => {
         const { bloodType, rhFactor } = splitBloodGroup(v.bloodGroup)
@@ -70,15 +75,8 @@ export default function ExternalBagPage() {
         form.resetFields()
     }
 
-    return (
-        <PageContainer>
-            <PageHeader
-                breadcrumb={[{ title: 'Túi máu & Kho' }, { title: 'Khởi tạo mã định danh' }]}
-                title="Khởi tạo mã định danh túi máu"
-                subtitle="Tạo mã định danh cho túi máu toàn phần tiếp nhận từ đơn vị ngoài. Chế phẩm được tạo ở màn Điều chế chế phẩm."
-            />
-
-            <div className="inv-grid">
+    const externalContent = (
+        <div className="inv-grid">
                 <SectionCard
                     title="Thông tin túi máu"
                     subtitle="Điền đầy đủ thông tin trước khi khởi tạo mã."
@@ -150,7 +148,7 @@ export default function ExternalBagPage() {
                             <Form.Item
                                 name="storageLocationId"
                                 label="Vị trí lưu trữ (Biệt trữ chờ xét nghiệm)"
-                                extra={`Chỉ hiển thị tủ phân khu Biệt trữ chờ xét nghiệm phù hợp máu toàn phần (${storageHint('WB')})`}
+                                extra={`Chỉ hiển thị tủ phân khu Biệt trữ chờ xét nghiệm phù hợp máu toàn phần (${storageHint('WB', componentTypes)})`}
                                 rules={[{ required: true, message: 'Vui lòng chọn vị trí lưu trữ' }]}
                             >
                                 <Select
@@ -200,6 +198,31 @@ export default function ExternalBagPage() {
                     )}
                 </SectionCard>
             </div>
+    )
+
+    return (
+        <PageContainer>
+            <PageHeader
+                breadcrumb={[{ title: 'Túi máu & Kho' }, { title: 'Tiếp nhận túi máu' }]}
+                title="Tiếp nhận túi máu vào kho Biệt trữ"
+                subtitle="Tiếp nhận túi máu nội viện (kiểm soát nhiệt độ bàn giao & tách tiểu cầu 20–24°C) hoặc khởi tạo mã định danh cho túi máu từ đơn vị ngoài."
+            />
+
+            <Tabs
+                defaultActiveKey="internal"
+                items={[
+                    {
+                        key: 'internal',
+                        label: 'Tiếp nhận máu nội viện',
+                        children: <InternalBagIntakeTab />,
+                    },
+                    {
+                        key: 'external',
+                        label: 'Tiếp nhận từ đơn vị ngoài (Khởi tạo mã EXT)',
+                        children: externalContent,
+                    },
+                ]}
+            />
 
             {result && <LabelsPrintModal open={printOpen} labels={[toLabel(result)]} onClose={() => setPrintOpen(false)} />}
         </PageContainer>

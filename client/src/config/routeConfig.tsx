@@ -59,7 +59,7 @@ export const ROUTE_GROUPS: RouteGroup[] = [
         icon: <InboxOutlined />,
         defaultOpen: true,
         children: [
-            { key: 'bag-intake', label: 'Khởi tạo mã định danh', path: '/inventory/intake', requiredPermission: PERMISSIONS.INVENTORY_EDIT },
+            { key: 'bag-intake', label: 'Tiếp nhận túi máu', path: '/inventory/intake', requiredPermission: PERMISSIONS.INVENTORY_EDIT },
             { key: 'bag-scan', label: 'Quét vòng đời túi máu', path: '/inventory/scan', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
             { key: 'stock', label: 'Tồn kho & kiểm kê', path: '/inventory/stock', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
             { key: 'lab-tests', label: 'Xét nghiệm túi máu', path: '/inventory/lab-tests', requiredPermission: PERMISSIONS.LAB_VIEW },

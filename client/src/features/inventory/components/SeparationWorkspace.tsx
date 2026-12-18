@@ -55,7 +55,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
     const { data: types } = useComponentTypes()
 
     const locations = useMemo(() => locData?.items ?? [], [locData])
-    const wbReleasedOptions = useMemo(() => locationOptions(locations, 'WB', 'RELEASED'), [locations])
+    const wbReleasedOptions = useMemo(() => locationOptions(locations, 'WB', 'RELEASED', types), [locations, types])
     const lifeDays = useMemo(
         () => Object.fromEntries((types ?? []).map((t) => [t.typeCode, t.lifeDays])) as Record<string, number>,
         [types],
@@ -228,7 +228,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
                             const row = rows[code]
                             const expiry = expiryOf(code)
                             const expired = expiry !== null && new Date(expiry).getTime() <= Date.now()
-                            const opts = locationOptions(locations, code, 'RELEASED')
+                            const opts = locationOptions(locations, code, 'RELEASED', types)
                             const disabled = !canEdit || parent.isExpired
 
                             return (
@@ -250,7 +250,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
                                         style={{ width: '100%' }}
                                     />
                                     <Select
-                                        placeholder={`Tủ Kho an toàn (${storageHint(code)})`}
+                                        placeholder={`Tủ Kho an toàn (${storageHint(code, types)})`}
                                         disabled={!row.enabled || disabled}
                                         value={row.locationId}
                                         options={opts}
@@ -308,7 +308,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
                         type="info"
                         showIcon
                         title="Phát hành máu toàn phần nguyên bản (không điều chế)"
-                        description={`Túi ${parent.barcode} sẽ chuyển từ Đạt xét nghiệm (TESTED_PASSED) sang Có sẵn (AVAILABLE). Bắt buộc chuyển vật lý sang tủ phân khu Sẵn sàng cấp phát (Kho an toàn) phù hợp nhiệt độ máu toàn phần (${storageHint('WB')}).`}
+                        description={`Túi ${parent.barcode} sẽ chuyển từ Đạt xét nghiệm (TESTED_PASSED) sang Có sẵn (AVAILABLE). Bắt buộc chuyển vật lý sang tủ phân khu Sẵn sàng cấp phát (Kho an toàn) phù hợp nhiệt độ máu toàn phần (${storageHint('WB', types)}).`}
                     />
                     <div className="stk-field">
                         <label>
@@ -318,7 +318,7 @@ export default function SeparationWorkspace({ parent, canEdit, onDone }: Props) 
                             showSearch
                             optionFilterProp="label"
                             disabled={!canEdit || parent.isExpired || transitionBag.isPending}
-                            placeholder={`Chọn ngăn tủ Kho an toàn (${storageHint('WB')})`}
+                            placeholder={`Chọn ngăn tủ Kho an toàn (${storageHint('WB', types)})`}
                             value={wbLocationId}
                             options={wbReleasedOptions}
                             notFoundContent="Không có tủ Kho an toàn phù hợp máu toàn phần đang trống"

@@ -248,6 +248,31 @@ public class BloodProcessingService : IBloodProcessingService
             }
         }
 
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+        var currentCountsByLocation = await _context.BloodBags
+            .Where(b => b.LocationId.HasValue &&
+                        requestedLocationIds.Contains(b.LocationId.Value) &&
+                        activeStatuses.Contains(b.Status))
+            .GroupBy(b => b.LocationId!.Value)
+            .Select(g => new { LocationId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.LocationId, x => x.Count);
+        var incomingCountsByLocation = requested
+            .GroupBy(r => r.Item.StorageLocationId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        foreach (var (locId, incomingCount) in incomingCountsByLocation)
+        {
+            if (locations.TryGetValue(locId, out var loc) && loc.MaxCapacity.HasValue)
+            {
+                var currentCount = currentCountsByLocation.GetValueOrDefault(locId, 0);
+                if (currentCount + incomingCount > loc.MaxCapacity.Value)
+                {
+                    throw new HttpException(StatusCodes.Status400BadRequest,
+                        $"Ngăn tủ '{loc.RefrigeratorName} - {loc.ShelfNumber}' không đủ sức chứa cho {incomingCount} túi chế phẩm mới ({currentCount}/{loc.MaxCapacity.Value} túi). Vui lòng chọn ngăn tủ khác.");
+                }
+            }
+        }
+
         var childBarcodes = requested.Select(r => BagRules.ChildBarcode(parentBag.Barcode, r.Code)).ToList();
         var clash = await _context.BloodBags
             .Where(b => childBarcodes.Contains(b.Barcode))

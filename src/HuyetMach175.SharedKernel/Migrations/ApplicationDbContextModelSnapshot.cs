@@ -1712,6 +1712,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_full");
 
+                    b.Property<int?>("MaxCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_capacity");
+
                     b.Property<string>("RefrigeratorName")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1738,7 +1742,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasIndex("Zone")
                         .HasDatabaseName("idx_storage_locations_zone");
 
-                    b.ToTable("storage_locations");
+                    b.ToTable("storage_locations", t =>
+                        {
+                            t.HasCheckConstraint("ck_storage_locations_max_capacity_positive", "max_capacity IS NULL OR max_capacity > 0");
+                        });
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.User", b =>

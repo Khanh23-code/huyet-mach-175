@@ -18,6 +18,13 @@ export const storageLocationSchema = z.object({
     zone: z.enum(['QUARANTINE', 'RELEASED', 'DISPOSAL_HOLD'], {
         message: 'Vui lòng chọn phân khu lưu trữ',
     }),
+    maxCapacity: z
+        .number({ message: 'Sức chứa tối đa phải là số nguyên dương' })
+        .int('Sức chứa tối đa phải là số nguyên')
+        .min(1, 'Sức chứa tối đa tối thiểu 1 túi')
+        .max(10000, 'Sức chứa tối đa tối đa 10.000 túi')
+        .nullable()
+        .optional(),
     isFull: z.boolean(),
     isActive: z.boolean(),
 })

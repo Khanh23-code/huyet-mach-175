@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.DTOs.Inventory;
 using HuyetMach175.Modules.Inventory.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -389,6 +390,18 @@ public class InventoryService : IInventoryService
         if (newLocation.IsFull)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}' hiện đã đầy.");
+        }
+
+        if (newLocation.MaxCapacity.HasValue)
+        {
+            var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+            var currentCount = await _context.BloodBags.CountAsync(b =>
+                b.LocationId == newLocation.LocationId && activeStatuses.Contains(b.Status));
+            if (currentCount >= newLocation.MaxCapacity.Value)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Ngăn tủ '{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}' đã đạt sức chứa tối đa ({currentCount}/{newLocation.MaxCapacity.Value} túi). Vui lòng chọn ngăn tủ khác.");
+            }
         }
 
         if (bloodBag.LocationId == newLocation.LocationId)

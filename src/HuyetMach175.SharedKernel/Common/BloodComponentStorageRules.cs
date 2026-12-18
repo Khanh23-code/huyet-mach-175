@@ -5,6 +5,16 @@ namespace HuyetMach175.SharedKernel.Common;
 
 public static class BloodComponentStorageRules
 {
+    public static readonly BagStatus[] ActiveStorageStatuses =
+    {
+        BagStatus.NEWLY_COLLECTED,
+        BagStatus.READY_TESTING,
+        BagStatus.TESTED_PASSED,
+        BagStatus.AVAILABLE,
+        BagStatus.RESERVED,
+        BagStatus.LOCKED
+    };
+
     public static bool IsStorageSuitable(BloodComponentType? componentType, decimal targetTemperature)
     {
         if (componentType != null && HasConfiguredTempRange(componentType))
@@ -27,16 +37,16 @@ public static class BloodComponentStorageRules
 
     public static bool IsStorageSuitable(ComponentCode code, decimal targetTemperature) => code switch
     {
-        ComponentCode.WB or ComponentCode.PRBC => targetTemperature is >= 1m and <= 10m,
-        ComponentCode.FFP => targetTemperature <= -18m,
+        ComponentCode.WB or ComponentCode.PRBC => targetTemperature is >= 2m and <= 6m,
+        ComponentCode.FFP => targetTemperature <= -25m,
         ComponentCode.PLT => targetTemperature is >= 20m and <= 24m,
         _ => true
     };
 
     public static string StorageHint(ComponentCode code) => code switch
     {
-        ComponentCode.WB or ComponentCode.PRBC => "1°C đến 10°C",
-        ComponentCode.FFP => "-18°C hoặc thấp hơn",
+        ComponentCode.WB or ComponentCode.PRBC => "2°C đến 6°C",
+        ComponentCode.FFP => "-25°C hoặc thấp hơn",
         ComponentCode.PLT => "20°C đến 24°C",
         _ => string.Empty
     };

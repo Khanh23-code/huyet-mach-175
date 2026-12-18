@@ -110,21 +110,37 @@ export default function StorageLocationsPanel() {
                         },
                     },
                     { title: 'Nhiệt độ', dataIndex: 'targetTemperature', width: 100, render: (v: number) => `${v}°C` },
-                    { title: 'Số túi', dataIndex: 'currentBagsCount', width: 80, align: 'right' },
+                    {
+                        title: 'Số túi / Sức chứa',
+                        dataIndex: 'currentBagsCount',
+                        width: 150,
+                        align: 'right',
+                        render: (v: number, l) => {
+                            const atCap = l.maxCapacity != null && v >= l.maxCapacity
+                            return (
+                                <span style={{ color: atCap ? 'var(--c-danger)' : undefined, fontWeight: atCap ? 600 : undefined }}>
+                                    {l.maxCapacity != null ? `${v} / ${l.maxCapacity}` : v}
+                                </span>
+                            )
+                        },
+                    },
                     {
                         title: 'Cận hạn', dataIndex: 'expiringSoonBagsCount', width: 90, align: 'right',
                         render: (v: number) => (v > 0 ? <b style={{ color: 'var(--c-danger)' }}>{v}</b> : v),
                     },
                     {
                         title: 'Trạng thái', width: 180,
-                        render: (_: unknown, l) => (
-                            <Space size={6} wrap>
-                                <StatusPill tone={l.isActive ? 'success' : 'neutral'}>
-                                    {l.isActive ? 'Đang dùng' : 'Ngừng dùng'}
-                                </StatusPill>
-                                {l.isFull && <StatusPill tone="warning">Đầy</StatusPill>}
-                            </Space>
-                        ),
+                        render: (_: unknown, l) => {
+                            const atCap = l.maxCapacity != null && l.currentBagsCount >= l.maxCapacity
+                            return (
+                                <Space size={6} wrap>
+                                    <StatusPill tone={l.isActive ? 'success' : 'neutral'}>
+                                        {l.isActive ? 'Đang dùng' : 'Ngừng dùng'}
+                                    </StatusPill>
+                                    {(l.isFull || atCap) && <StatusPill tone="warning">Đầy</StatusPill>}
+                                </Space>
+                            )
+                        },
                     },
                     {
                         title: '', width: 150, align: 'right',

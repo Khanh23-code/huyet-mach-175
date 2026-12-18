@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Alert, App, Button, Input, Modal, Select } from 'antd'
 import { parseApiError } from '@/services/apiError'
-import { useStorageLocations } from '../hooks'
+import { useComponentTypes, useStorageLocations } from '../hooks'
 import { useRelocateBag } from '../stockHooks'
-import { isLocationSuitable, storageHint } from '../format'
+import { isLocationAtCapacity, isLocationSuitable, storageHint } from '../format'
 import { getRequiredZoneForBagStatus, isBagMisplacedZone, statusMeta, storageZoneMeta } from '../stockFormat'
 import type { ComponentCode } from '../types'
 import type { RelocatableBag } from '../stockTypes'
@@ -18,6 +18,7 @@ interface Props {
 export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
     const { message } = App.useApp()
     const { data, isLoading } = useStorageLocations()
+    const { data: componentTypes } = useComponentTypes()
     const relocate = useRelocateBag()
     const [target, setTarget] = useState<string>()
     const [note, setNote] = useState('')
@@ -30,21 +31,22 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
         () =>
             (data?.items ?? [])
                 .filter((l) => {
-                    if (!l.isActive || l.isFull || l.locationId === bag?.storageLocationId) return false
+                    if (!l.isActive || l.isFull || isLocationAtCapacity(l) || l.locationId === bag?.storageLocationId) return false
                     if (requiredZone && l.zone !== requiredZone) return false
                     if (requiredZone !== 'DISPOSAL_HOLD') {
-                        return isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature)
+                        return isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature, componentTypes)
                     }
                     return true
                 })
                 .map((l) => {
                     const zoneShort = storageZoneMeta(l.zone).shortLabel
+                    const cap = l.maxCapacity != null ? ` - ${l.currentBagsCount}/${l.maxCapacity} túi` : ''
                     return {
                         value: l.locationId,
-                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${zoneShort})`,
+                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${zoneShort}${cap})`,
                     }
                 }),
-        [data, bag, requiredZone],
+        [data, bag, requiredZone, componentTypes],
     )
 
     const close = () => {
@@ -69,7 +71,7 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
     }
 
     const componentCode = (bag?.componentTypeCode as ComponentCode) || 'WB'
-    const tempHint = storageHint(componentCode)
+    const tempHint = storageHint(componentCode, componentTypes)
 
     return (
         <Modal

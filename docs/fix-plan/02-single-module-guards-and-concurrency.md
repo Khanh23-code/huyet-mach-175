@@ -34,7 +34,7 @@
 
 ---
 
-## NHÓM 2C — CHUẨN HÓA MÚI GIỜ, DUAL-LOGGING CƠ BẢN & LUỒNG NỘI BỘ CLINICAL/DONATION
+## [x] NHÓM 2C — CHUẨN HÓA MÚI GIỜ, DUAL-LOGGING CƠ BẢN & LUỒNG NỘI BỘ CLINICAL/DONATION
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Tác động & Kiểm soát |
 | :---: | :--- | :--- | :--- | :--- |

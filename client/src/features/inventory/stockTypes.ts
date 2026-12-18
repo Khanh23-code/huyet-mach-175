@@ -114,6 +114,7 @@ export interface StorageLocationInput {
     shelfNumber: string
     targetTemperature: number
     zone: StorageZone
+    maxCapacity?: number | null
     isFull: boolean
     isActive: boolean
 }

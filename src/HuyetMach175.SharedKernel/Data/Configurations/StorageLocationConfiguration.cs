@@ -13,5 +13,9 @@ public class StorageLocationConfiguration : IEntityTypeConfiguration<StorageLoca
 
         builder.HasIndex(sl => sl.Zone)
             .HasDatabaseName("idx_storage_locations_zone");
+
+        builder.ToTable(t => t.HasCheckConstraint(
+            "ck_storage_locations_max_capacity_positive",
+            "max_capacity IS NULL OR max_capacity > 0"));
     }
 }
