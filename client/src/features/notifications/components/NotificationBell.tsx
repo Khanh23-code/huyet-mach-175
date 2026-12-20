@@ -32,7 +32,8 @@ export default function NotificationBell() {
     const badgeText = unreadCount > 99 ? '99+' : String(unreadCount)
 
     const handleSelectItem = (item: NotificationItem) => {
-        if (!item.isRead) {
+        const needsAck = Boolean(item.requiresAck && !item.acknowledgedAt)
+        if (!item.isRead && !needsAck) {
             markRead(item.id)
         }
         setOpen(false)
@@ -135,7 +136,11 @@ export default function NotificationBell() {
                                             {getModuleLabelVi(item.sourceModule)}
                                         </span>
                                         {isCritical && (
-                                            <span className="notif-bell__critical-tag">Khẩn cấp</span>
+                                            <span className="notif-bell__critical-tag">
+                                                {item.requiresAck && !item.acknowledgedAt
+                                                    ? 'Cần xác nhận'
+                                                    : 'Khẩn cấp'}
+                                            </span>
                                         )}
                                         <Tooltip title={formatFullDateTimeVi(item.createdAt)}>
                                             <span className="notif-bell__time">

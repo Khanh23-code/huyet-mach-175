@@ -34,7 +34,8 @@ public sealed record NotificationIngestionRequest(
     string? EmailCtaLabel = null,
     string? EmailNotice = null,
     IReadOnlyList<NotificationEmailMetaItem>? EmailMetadata = null,
-    IReadOnlyList<NotificationEmailDigestSection>? EmailDigestSections = null);
+    IReadOnlyList<NotificationEmailDigestSection>? EmailDigestSections = null,
+    bool? RequiresAck = null);
 
 public sealed record NotificationGroupIngestionRequest(
     string Title,
@@ -58,7 +59,8 @@ public sealed record NotificationGroupIngestionRequest(
     string? EmailCategoryLabel = null,
     string? EmailCtaLabel = null,
     string? EmailNotice = null,
-    IReadOnlyList<NotificationEmailMetaItem>? EmailMetadata = null);
+    IReadOnlyList<NotificationEmailMetaItem>? EmailMetadata = null,
+    bool? RequiresAck = null);
 
 public sealed record DonorEmailNotificationRequest(
     Guid? DonorId,

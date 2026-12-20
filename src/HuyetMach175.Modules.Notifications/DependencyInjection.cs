@@ -25,10 +25,12 @@ public static class DependencyInjection
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<INotificationEmailTemplateRenderer, NotificationEmailTemplateRenderer>();
 
+        services.AddScoped<INotificationRealtimePusher, SignalRNotificationPusher>();
         services.AddScoped<INotificationIngestionService, NotificationIngestionService>();
         services.AddScoped<INotificationDeliveryQueueStore, EfNotificationDeliveryQueueStore>();
         services.AddScoped<INotificationsInboxService, NotificationsInboxService>();
 
+        services.AddSignalR();
         services.AddHostedService<NotificationDeliveryWorker>();
 
         services.AddControllers()
