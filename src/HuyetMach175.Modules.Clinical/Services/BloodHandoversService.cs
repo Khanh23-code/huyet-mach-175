@@ -514,8 +514,11 @@ public class BloodHandoversService : IBloodHandoversService
         var loweredCode = normalizedCode.ToLowerInvariant();
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM blood_handover_sessions WHERE LOWER(session_code) = {loweredCode} FOR UPDATE");
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM blood_handover_sessions WHERE LOWER(session_code) = {loweredCode} FOR UPDATE");
+        }
 
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)
@@ -674,8 +677,11 @@ public class BloodHandoversService : IBloodHandoversService
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM blood_handover_sessions WHERE handover_session_id = {sessionId} FOR UPDATE");
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM blood_handover_sessions WHERE handover_session_id = {sessionId} FOR UPDATE");
+        }
 
         var session = await BloodHandoverProcessing.BuildSessionDetailQuery(_context)
             .Include(s => s.Request)

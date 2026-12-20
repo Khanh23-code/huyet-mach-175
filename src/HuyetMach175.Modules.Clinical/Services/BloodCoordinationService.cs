@@ -254,12 +254,15 @@ public class BloodCoordinationService : IBloodCoordinationService
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         // Khóa hàng theo thứ tự cố định (request -> request_item -> blood_bags) để chống giữ chỗ vượt RequestedUnits và deadlock.
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM blood_requests WHERE request_id = {requestId} FOR UPDATE");
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM blood_request_items WHERE request_item_id = {requestItemId} FOR UPDATE");
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM blood_bags WHERE bag_id = ANY({orderedBagIds}) ORDER BY bag_id FOR UPDATE");
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM blood_requests WHERE request_id = {requestId} FOR UPDATE");
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM blood_request_items WHERE request_item_id = {requestItemId} FOR UPDATE");
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM blood_bags WHERE bag_id = ANY({orderedBagIds}) ORDER BY bag_id FOR UPDATE");
+        }
 
         var bloodRequest = await _context.BloodRequests
             .Include(r => r.Items)

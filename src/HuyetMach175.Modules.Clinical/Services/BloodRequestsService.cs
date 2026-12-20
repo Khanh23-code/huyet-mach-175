@@ -597,7 +597,7 @@ public class BloodRequestsService : IBloodRequestsService
             });
         }
 
-        if (releasedBags.Count > 0)
+        if (releasedBags.Count > 0 || lockedExpiredBags.Count > 0)
         {
             await _context.SaveChangesAsync();
         }

@@ -141,8 +141,11 @@ public class DonationSessionsService : IDonationSessionsService
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         // Khóa hàng phiên lấy máu trước khi đọc để chống sinh 2 túi gốc khi 2 request chạy đồng thời (kể cả qua mốc 00:00 UTC).
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+        }
 
         var session = await _context.DonationSessions
             .Include(s => s.Appointment)
@@ -281,8 +284,11 @@ public class DonationSessionsService : IDonationSessionsService
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         // Khóa hàng phiên lấy máu trong transaction để chống cộng đúp TotalDonations khi 2 request hoàn tất cùng lúc.
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM donation_sessions WHERE session_id = {sessionId} FOR UPDATE");
+        }
 
         var session = await _context.DonationSessions
             .Include(s => s.Appointment)
