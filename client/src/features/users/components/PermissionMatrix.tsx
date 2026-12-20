@@ -15,7 +15,6 @@ import {
 } from '../permissionsHooks'
 import type { PermissionDto } from '../permissionsApi'
 import CreateRoleModal from './CreateRoleModal'
-import CreatePermissionModal from './CreatePermissionModal'
 import { parseApiError } from '@/services/apiError'
 import { SectionCard } from '@/shared/components'
 
@@ -87,7 +86,6 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
     const [draft, setDraft] = useState<{ roleId: string; ids: Set<string> } | null>(null)
     const [filter, setFilter] = useState('')
     const [creatingRole, setCreatingRole] = useState(false)
-    const [creatingPermission, setCreatingPermission] = useState(false)
 
     const rolesQuery = useRoles()
     const roles = rolesQuery.data
@@ -365,19 +363,6 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     </table>
                 </div>
 
-                <Can do={PERMISSIONS.ROLES_EDIT}>
-                    <div className="um-matrix-add">
-                        <Button
-                            type="dashed"
-                            icon={<PlusOutlined />}
-                            disabled={!data}
-                            onClick={() => setCreatingPermission(true)}
-                        >
-                            Thêm quyền mới
-                        </Button>
-                    </div>
-                </Can>
-
                 <footer className="um-legend">
                     <span>
                         <i className="um-dot um-dot--on" /> Cho phép
@@ -423,14 +408,6 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     // Không tự chuyển role nếu đang có thay đổi chưa lưu.
                     if (!dirty) setRoleId(r.roleId)
                 }}
-            />
-
-            <CreatePermissionModal
-                open={creatingPermission}
-                onClose={() => setCreatingPermission(false)}
-                permissions={permissions}
-                roleLabel={locked ? undefined : (selectedRole?.code ?? undefined)}
-                onCreated={(created) => mutateDraft((next) => { created.forEach((p) => next.add(p.permissionId)) })}
             />
         </>
     )

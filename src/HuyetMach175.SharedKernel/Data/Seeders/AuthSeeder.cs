@@ -190,20 +190,6 @@ public static class AuthSeeder
         var allDbPermissions = await context.Permissions.ToListAsync();
         var permMap = allDbPermissions.ToDictionary(p => p.PermissionCode, p => p.PermissionId);
 
-        var sysRole = await context.Roles.FirstOrDefaultAsync(r => r.RoleCode == "SYS");
-        if (sysRole != null)
-        {
-            var sysRolePerms = await context.RolePermissions
-                .Where(rp => rp.RoleId == sysRole.RoleId)
-                .ToListAsync();
-
-            if (sysRolePerms.Count > 0)
-            {
-                context.RolePermissions.RemoveRange(sysRolePerms);
-                await context.SaveChangesAsync();
-            }
-        }
-
         var deprecatedClinPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "SCREENING_VIEW", "SCREENING_EDIT",
@@ -273,6 +259,16 @@ public static class AuthSeeder
                 .Where(rp => rp.RoleId == role.RoleId)
                 .Select(rp => rp.PermissionId)
                 .ToHashSetAsync();
+
+            // Bảo vệ cấu hình phân quyền tùy chỉnh (XC-P1-03):
+            // - Role hệ thống SYS (khóa chỉnh sửa trên UI): luôn đảm bảo có đủ quyền quản trị chuẩn, không RemoveRange.
+            // - Các role khác: chỉ seed mặc định khi role mới khởi tạo (chưa có bất kỳ RolePermission nào),
+            //   tuyệt đối không ghi đè hoặc tự cộng trả lại quyền Admin đã tùy chỉnh trên PermissionMatrix.
+            var isSystemRole = string.Equals(roleCode, "SYS", StringComparison.OrdinalIgnoreCase);
+            if (!isSystemRole && existingPermIds.Count > 0)
+            {
+                continue;
+            }
 
             var hasChanges = false;
             foreach (var code in permCodes)

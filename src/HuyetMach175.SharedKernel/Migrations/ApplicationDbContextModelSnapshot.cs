@@ -1288,6 +1288,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("notification_id");
 
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<Guid?>("AcknowledgedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("acknowledged_by");
+
                     b.Property<string>("ActionPath")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -1337,6 +1345,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("recipient_user_id");
 
+                    b.Property<bool>("RequiresAck")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("requires_ack");
+
                     b.Property<Guid?>("ResourceId")
                         .HasColumnType("uuid")
                         .HasColumnName("resource_id");
@@ -1364,10 +1378,12 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.HasKey("NotificationId");
 
+                    b.HasIndex("AcknowledgedBy");
+
                     b.HasIndex("RecipientUserId", "CreatedAt")
                         .IsDescending(false, true)
-                        .HasDatabaseName("idx_notification_recipient_unread")
-                        .HasFilter("is_read = FALSE");
+                        .HasDatabaseName("idx_notification_recipient_unacked")
+                        .HasFilter("requires_ack = TRUE AND acknowledged_at IS NULL");
 
                     b.HasIndex("RecipientUserId", "DeduplicationKey")
                         .IsUnique()
@@ -2263,11 +2279,18 @@ namespace HuyetMach175.SharedKernel.Migrations
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Notification", b =>
                 {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "AcknowledgedByUser")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedBy")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("HuyetMach175.Api.Data.Entities.User", "RecipientUser")
                         .WithMany("ReceivedNotifications")
                         .HasForeignKey("RecipientUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("AcknowledgedByUser");
 
                     b.Navigation("RecipientUser");
                 });

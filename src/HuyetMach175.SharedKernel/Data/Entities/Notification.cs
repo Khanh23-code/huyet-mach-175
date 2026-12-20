@@ -66,8 +66,20 @@ public class Notification
     [Column("expires_at")]
     public DateTime? ExpiresAt { get; set; }
 
+    [Column("requires_ack")]
+    public bool RequiresAck { get; set; } = false;
+
+    [Column("acknowledged_at")]
+    public DateTime? AcknowledgedAt { get; set; }
+
+    [Column("acknowledged_by")]
+    public Guid? AcknowledgedBy { get; set; }
+
     [ForeignKey(nameof(RecipientUserId))]
     public User? RecipientUser { get; set; }
+
+    [ForeignKey(nameof(AcknowledgedBy))]
+    public User? AcknowledgedByUser { get; set; }
 
     public ICollection<NotificationDelivery> Deliveries { get; set; } = new List<NotificationDelivery>();
 }
