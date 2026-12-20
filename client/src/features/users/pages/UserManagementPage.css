@@ -253,6 +253,32 @@
     color: var(--c-on-primary);
 }
 
+.um-chip.is-inactive {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-style: dashed;
+    opacity: 0.78;
+}
+
+.um-chip.is-inactive.is-active {
+    opacity: 1;
+}
+
+.um-chip__tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(220, 38, 38, 0.12);
+    color: var(--c-danger, #dc2626);
+}
+
+.um-chip.is-active .um-chip__tag {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+
 .um-pill--btn {
     display: inline-flex;
     align-items: center;
