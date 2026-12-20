@@ -27,7 +27,7 @@
 
 ---
 
-## NHÓM 3C — HOÀN THIỆN `Modules.Audit` & TÍNH BẤT BIẾN DB (`APPEND-ONLY`)
+## [x] NHÓM 3C — HOÀN THIỆN `Modules.Audit` & TÍNH BẤT BIẾN DB (`APPEND-ONLY`)
 
 | Thứ tự | Mã Audit | File nguồn chính | Việc cần làm cụ thể | Lưu ý chống vỡ |
 | :---: | :--- | :--- | :--- | :--- |
