@@ -378,7 +378,11 @@ public class BloodBagExpirationWorker : BackgroundService
                     ResourceType: "blood_request",
                     ResourceId: alert.RequestId,
                     ActionPath: "/coordination/queue",
-                    Priority: NotificationPriority.Critical));
+                    Priority: NotificationPriority.Critical,
+                    EnqueueEmail: true,
+                    EmailCategoryLabel: "Cảnh báo túi giữ chỗ hết hạn",
+                    EmailCtaLabel: "Mở hàng đợi điều phối",
+                    RequiresAck: true));
             }
         }
         catch (Exception ex)
@@ -413,7 +417,11 @@ public class BloodBagExpirationWorker : BackgroundService
                     ResourceType: "blood_bag",
                     ResourceId: bag.BagId,
                     ActionPath: "/inventory/stock",
-                    Priority: NotificationPriority.Critical));
+                    Priority: NotificationPriority.Critical,
+                    EnqueueEmail: true,
+                    EmailCategoryLabel: "Cảnh báo túi hết hạn cần chuyển tủ",
+                    EmailCtaLabel: "Mở tồn kho túi máu",
+                    RequiresAck: false));
             }
         }
         catch (Exception ex)

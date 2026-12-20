@@ -9,18 +9,27 @@ using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Clinical.Services;
 
 public class BloodCoordinationService : IBloodCoordinationService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodCoordinationService>? _logger;
 
-    public BloodCoordinationService(ApplicationDbContext context)
+    public BloodCoordinationService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodCoordinationService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<SupplyDemandResponse> GetSupplyDemandAsync(Guid componentTypeId)
@@ -439,6 +448,44 @@ public class BloodCoordinationService : IBloodCoordinationService
             await transaction.RollbackAsync();
             throw new HttpException(StatusCodes.Status409Conflict,
                 "Số lượng túi giữ chỗ vượt quá số lượng còn thiếu của y lệnh do có thao tác giữ chỗ đồng thời.");
+        }
+
+        if (bloodRequest.Status == RequestStatus.READY && _notificationService != null)
+        {
+            try
+            {
+                Guid? departmentId = null;
+                if (bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty)
+                {
+                    departmentId = await _context.Users
+                        .AsNoTracking()
+                        .Where(u => u.UserId == bloodRequest.DoctorId.Value)
+                        .Select(u => (Guid?)u.DepartmentId)
+                        .FirstOrDefaultAsync();
+                }
+
+                await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"Phiếu {bloodRequest.RequestCode} đã giữ chỗ đủ túi máu (READY)",
+                    Content: $"Ngân hàng máu đã chuẩn bị đủ chế phẩm cho người bệnh {bloodRequest.PatientName} ({bloodRequest.RequestCode}). Khoa lâm sàng có thể sẵn sàng tiếp nhận khi Ngân hàng máu mở lô xuất.",
+                    NotificationType: "BLOOD_REQUEST_READY",
+                    SourceModule: "Clinical",
+                    UserIds: bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty
+                        ? new[] { bloodRequest.DoctorId.Value }
+                        : null,
+                    PermissionCode: "BLOOD_HANDOVER_EDIT",
+                    DepartmentId: departmentId,
+                    SourceEventId: bloodRequest.RequestId,
+                    DeduplicationKeyPrefix: $"blood-request-ready:{bloodRequest.RequestId}",
+                    ResourceType: "BLOOD_REQUEST",
+                    ResourceId: bloodRequest.RequestId,
+                    ActionPath: "/clinical/requests",
+                    Priority: NotificationPriority.Normal,
+                    RequiresAck: false));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu sẵn sàng {RequestCode}.", bloodRequest.RequestCode);
+            }
         }
 
         return new AllocateBloodBagsResponse

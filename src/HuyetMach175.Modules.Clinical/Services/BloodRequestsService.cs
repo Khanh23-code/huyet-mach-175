@@ -8,18 +8,27 @@ using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Clinical.Services;
 
 public class BloodRequestsService : IBloodRequestsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodRequestsService>? _logger;
 
-    public BloodRequestsService(ApplicationDbContext context)
+    public BloodRequestsService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodRequestsService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<CreateBloodRequestResponse> CreateBloodRequestAsync(CreateBloodRequestDto request, Guid doctorId, string? ipAddress)
@@ -112,13 +121,25 @@ public class BloodRequestsService : IBloodRequestsService
 
                 await transaction.CommitAsync();
 
-                return new CreateBloodRequestResponse
+                var response = new CreateBloodRequestResponse
                 {
                     RequestId = entity.RequestId,
                     RequestCode = entity.RequestCode,
                     Status = entity.Status,
                     CreatedAt = entity.CreatedAt
                 };
+
+                if (!request.IsDraft)
+                {
+                    await NotifyBloodRequestSubmittedAsync(
+                        entity.RequestId,
+                        entity.RequestCode,
+                        entity.PatientName,
+                        entity.UrgencyLevel,
+                        doctorId);
+                }
+
+                return response;
             },
             "Không thể sinh mã phiếu yêu cầu máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
@@ -313,6 +334,13 @@ public class BloodRequestsService : IBloodRequestsService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        await NotifyBloodRequestSubmittedAsync(
+            existingRequest.RequestId,
+            existingRequest.RequestCode,
+            existingRequest.PatientName,
+            existingRequest.UrgencyLevel,
+            doctorId);
 
         return new SubmitBloodRequestResponse
         {
@@ -778,5 +806,64 @@ public class BloodRequestsService : IBloodRequestsService
             ReleasedBagCount = releasedBags.Count,
             RejectedAt = now
         };
+    }
+
+    private async Task NotifyBloodRequestSubmittedAsync(
+        Guid requestId,
+        string requestCode,
+        string patientName,
+        UrgencyLevel urgencyLevel,
+        Guid doctorId)
+    {
+        if (_notificationService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var isEmergency = urgencyLevel == UrgencyLevel.EMERGENCY;
+            var deptName = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.UserId == doctorId && u.Department != null)
+                .Select(u => u.Department!.DepartmentName)
+                .FirstOrDefaultAsync();
+
+            var deptLabel = string.IsNullOrWhiteSpace(deptName) ? "Khoa Lâm sàng" : deptName;
+            var urgencyLabel = urgencyLevel switch
+            {
+                UrgencyLevel.EMERGENCY => "TỐI KHẨN CẤP",
+                UrgencyLevel.URGENT => "KHẨN",
+                _ => "Kế hoạch"
+            };
+
+            var title = isEmergency
+                ? $"[CẤP CỨU] Yêu cầu máu tối khẩn mới ({requestCode})"
+                : $"Phiếu yêu cầu máu mới ({requestCode} - {urgencyLabel})";
+
+            var content = $"{deptLabel} vừa gửi phiếu yêu cầu máu {requestCode} mức {urgencyLabel} cho người bệnh {patientName}. Vui lòng thẩm định và ưu tiên giữ chỗ túi máu.";
+
+            await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                Title: title,
+                Content: content,
+                NotificationType: "BLOOD_REQUEST_SUBMITTED",
+                SourceModule: "Clinical",
+                PermissionCode: "BLOOD_REQUEST_APPROVE",
+                ExcludeUserId: doctorId,
+                SourceEventId: requestId,
+                DeduplicationKeyPrefix: $"blood-request-submitted:{requestId}",
+                ResourceType: "BLOOD_REQUEST",
+                ResourceId: requestId,
+                ActionPath: "/coordination/queue",
+                Priority: isEmergency ? NotificationPriority.Critical : NotificationPriority.Normal,
+                EnqueueEmail: isEmergency,
+                EmailCategoryLabel: isEmergency ? "Yêu cầu máu Tối khẩn cấp" : "Yêu cầu máu mới",
+                EmailCtaLabel: "Mở hàng đợi điều phối",
+                RequiresAck: isEmergency));
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu yêu cầu máu mới {RequestCode}.", requestCode);
+        }
     }
 }
