@@ -15,7 +15,7 @@ public class DonationAppointmentConfiguration : IEntityTypeConfiguration<Donatio
 
         builder.HasIndex(da => new { da.DonorId, da.AppointmentDate })
             .HasDatabaseName("uq_active_appointment_per_day")
-            .HasFilter("status = 'BOOKED'")
+            .HasFilter("status IN ('BOOKED', 'CHECKED_IN')")
             .IsUnique();
     }
 }

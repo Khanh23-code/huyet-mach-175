@@ -6,6 +6,7 @@ using HuyetMach175.Modules.Inventory.DTOs.BloodDisposals;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.Mappings;
 using HuyetMach175.Modules.Inventory.Processing;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -223,97 +224,108 @@ public class BloodDisposalsService : IBloodDisposalsService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Các túi máu sau hiện đã nằm trong biên bản tiêu hủy đang chờ xử lý: {string.Join(", ", conflictBarcodes)}.");
         }
 
-        var todayPrefix = $"DSP-{DateTime.UtcNow:yyyyMMdd}-";
-        var countToday = await _context.BloodDisposalRecords
-            .CountAsync(r => r.DisposalCode.StartsWith(todayPrefix));
-        var seq = countToday + 1;
-        var disposalCode = $"{todayPrefix}{seq:D4}";
-
-        while (await _context.BloodDisposalRecords.AnyAsync(r => r.DisposalCode == disposalCode))
-        {
-            seq++;
-            disposalCode = $"{todayPrefix}{seq:D4}";
-        }
-
         var now = DateTime.UtcNow;
-        using var transaction = await _context.Database.BeginTransactionAsync();
 
-        var record = new BloodDisposalRecord
-        {
-            DisposalCode = disposalCode,
-            Reason = request.Reason,
-            Notes = request.Notes?.Trim(),
-            Status = DisposalStatus.PENDING_APPROVAL,
-            TotalBags = bags.Count,
-            RequestedBy = userId,
-            RequestedAt = now
-        };
-
-        _context.BloodDisposalRecords.Add(record);
-        await _context.SaveChangesAsync();
-
-        var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
-
-        foreach (var bag in bags)
-        {
-            var prevStatus = bag.Status;
-            bag.Status = BagStatus.LOCKED;
-
-            var item = new BloodDisposalItem
+        return await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
+            _context,
+            async () =>
             {
-                DisposalId = record.DisposalId,
-                BagId = bag.BagId,
-                PreviousStatus = prevStatus,
-                IsVerified = true,
-                VerifiedAt = now
-            };
-            _context.BloodDisposalItems.Add(item);
-            bagTransitions.Add((bag, prevStatus, BagStatus.LOCKED));
-        }
+                await using var transaction = await _context.Database.BeginTransactionAsync();
 
-        await _context.SaveChangesAsync();
+                var trackedBags = await _context.BloodBags
+                    .Where(b => bagIds.Contains(b.BagId))
+                    .ToListAsync();
 
-        var auditLog = new AuditLog
-        {
-            TableName = "blood_disposal_records",
-            RecordId = record.DisposalId,
-            ActionType = ActionType.INSERT,
-            OldState = null,
-            NewState = JsonSerializer.Serialize(new
-            {
-                disposalId = record.DisposalId,
-                disposalCode = record.DisposalCode,
-                totalBags = bags.Count,
-                barcodes = bags.Select(b => b.Barcode).ToList(),
-                reason = record.Reason.ToString(),
-                status = record.Status.ToString()
-            }),
-            PerformedBy = userId,
-            IpAddress = ipAddress,
-            ChangeReason = $"Lập biên bản đề xuất tiêu hủy {disposalCode} cho lô {bags.Count} túi máu (Lý do: {BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}).",
-            CreatedAt = now
-        };
+                var todayPrefix = $"DSP-{VietnamClock.ConvertUtcToVietnam(now):yyyyMMdd}-";
+                var countToday = await _context.BloodDisposalRecords
+                    .CountAsync(r => r.DisposalCode.StartsWith(todayPrefix));
+                var seq = countToday + 1;
+                var disposalCode = $"{todayPrefix}{seq:D4}";
 
-        _context.AuditLogs.Add(auditLog);
-        await _context.SaveChangesAsync();
+                while (await _context.BloodDisposalRecords.AnyAsync(r => r.DisposalCode == disposalCode))
+                {
+                    seq++;
+                    disposalCode = $"{todayPrefix}{seq:D4}";
+                }
 
-        AddBagStatusLogs(bagTransitions, userId, auditLog.LogId, auditLog.ChangeReason!, now);
-        await _context.SaveChangesAsync();
+                var record = new BloodDisposalRecord
+                {
+                    DisposalCode = disposalCode,
+                    Reason = request.Reason,
+                    Notes = request.Notes?.Trim(),
+                    Status = DisposalStatus.PENDING_APPROVAL,
+                    TotalBags = trackedBags.Count,
+                    RequestedBy = userId,
+                    RequestedAt = now
+                };
 
-        await transaction.CommitAsync();
+                _context.BloodDisposalRecords.Add(record);
+                await _context.SaveChangesAsync();
 
-        return new CreateDisposalResponse
-        {
-            DisposalId = record.DisposalId,
-            DisposalCode = record.DisposalCode,
-            TotalBags = bags.Count,
-            Reason = record.Reason.ToString(),
-            ReasonText = BloodDisposalMappings.FormatDisposalReasonText(record.Reason),
-            Status = record.Status.ToString(),
-            StatusText = BloodDisposalMappings.FormatDisposalStatusText(record.Status),
-            RequestedAt = record.RequestedAt,
-            Message = $"Lập biên bản đề xuất tiêu hủy thành công cho lô {bags.Count} túi máu."
-        };
+                var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
+
+                foreach (var bag in trackedBags)
+                {
+                    var prevStatus = bag.Status;
+                    bag.Status = BagStatus.LOCKED;
+
+                    var item = new BloodDisposalItem
+                    {
+                        DisposalId = record.DisposalId,
+                        BagId = bag.BagId,
+                        PreviousStatus = prevStatus,
+                        IsVerified = true,
+                        VerifiedAt = now
+                    };
+                    _context.BloodDisposalItems.Add(item);
+                    bagTransitions.Add((bag, prevStatus, BagStatus.LOCKED));
+                }
+
+                await _context.SaveChangesAsync();
+
+                var auditLog = new AuditLog
+                {
+                    TableName = "blood_disposal_records",
+                    RecordId = record.DisposalId,
+                    ActionType = ActionType.INSERT,
+                    OldState = null,
+                    NewState = JsonSerializer.Serialize(new
+                    {
+                        disposalId = record.DisposalId,
+                        disposalCode = record.DisposalCode,
+                        totalBags = trackedBags.Count,
+                        barcodes = trackedBags.Select(b => b.Barcode).ToList(),
+                        reason = record.Reason.ToString(),
+                        status = record.Status.ToString()
+                    }),
+                    PerformedBy = userId,
+                    IpAddress = ipAddress,
+                    ChangeReason = $"Lập biên bản đề xuất tiêu hủy {disposalCode} cho lô {trackedBags.Count} túi máu (Lý do: {BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}).",
+                    CreatedAt = now
+                };
+
+                _context.AuditLogs.Add(auditLog);
+                await _context.SaveChangesAsync();
+
+                AddBagStatusLogs(bagTransitions, userId, auditLog.LogId, auditLog.ChangeReason!, now);
+                await _context.SaveChangesAsync();
+
+                await transaction.CommitAsync();
+
+                return new CreateDisposalResponse
+                {
+                    DisposalId = record.DisposalId,
+                    DisposalCode = record.DisposalCode,
+                    TotalBags = trackedBags.Count,
+                    Reason = record.Reason.ToString(),
+                    ReasonText = BloodDisposalMappings.FormatDisposalReasonText(record.Reason),
+                    Status = record.Status.ToString(),
+                    StatusText = BloodDisposalMappings.FormatDisposalStatusText(record.Status),
+                    RequestedAt = record.RequestedAt,
+                    Message = $"Lập biên bản đề xuất tiêu hủy thành công cho lô {trackedBags.Count} túi máu."
+                };
+            },
+            "Không thể sinh mã biên bản tiêu hủy do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
 
     public async Task<DisposalDetailDto> CancelDisposalAsync(Guid id, CancelDisposalRequest? request, Guid userId, string? ipAddress)
@@ -354,17 +366,8 @@ public class BloodDisposalsService : IBloodDisposalsService
                 : $"{record.Notes}\n{cancelNote}";
         }
 
-        var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
-
-        foreach (var item in record.Items)
-        {
-            if (item.BloodBag != null)
-            {
-                var currentStatus = item.BloodBag.Status;
-                item.BloodBag.Status = item.PreviousStatus;
-                bagTransitions.Add((item.BloodBag, currentStatus, item.PreviousStatus));
-            }
-        }
+        var (bagTransitions, revertedCount, keptLockedCount) =
+            await RevertDisposalBagsWithNoResurrectionGuardAsync(record, now);
 
         var auditLog = new AuditLog
         {
@@ -378,12 +381,14 @@ public class BloodDisposalsService : IBloodDisposalsService
             NewState = JsonSerializer.Serialize(new
             {
                 status = record.Status.ToString(),
-                totalBagsReverted = record.Items.Count,
+                totalBagsReverted = revertedCount,
+                totalBagsKeptLocked = keptLockedCount,
                 reason = request?.Reason
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Rút biên bản đề xuất tiêu hủy {record.DisposalCode}. Khôi phục trạng thái cho {record.Items.Count} túi máu." +
+            ChangeReason = $"Rút biên bản đề xuất tiêu hủy {record.DisposalCode}. Khôi phục trạng thái cho {revertedCount} túi máu" +
+                           (keptLockedCount > 0 ? $" (giữ nguyên LOCKED {keptLockedCount} túi do hết hạn / TTI+ / hoàn trả không đạt)" : "") + "." +
                            (string.IsNullOrWhiteSpace(request?.Reason) ? "" : $" Lý do: {request.Reason.Trim()}"),
             CreatedAt = now
         };
@@ -420,6 +425,12 @@ public class BloodDisposalsService : IBloodDisposalsService
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Biên bản đang ở trạng thái '{record.Status}'. Chỉ có thể xét duyệt biên bản đang chờ phê duyệt (PENDING_APPROVAL).");
+        }
+
+        if (record.RequestedBy == userId)
+        {
+            throw new HttpException(StatusCodes.Status403Forbidden,
+                "Người lập biên bản tiêu hủy không được phép tự phê duyệt hoặc từ chối biên bản của chính mình.");
         }
 
         var now = DateTime.UtcNow;
@@ -464,17 +475,8 @@ public class BloodDisposalsService : IBloodDisposalsService
             record.ApprovedAt = now;
             record.RejectionReason = request.RejectionReason.Trim();
 
-            var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
-
-            foreach (var item in record.Items)
-            {
-                if (item.BloodBag != null)
-                {
-                    var currentStatus = item.BloodBag.Status;
-                    item.BloodBag.Status = item.PreviousStatus;
-                    bagTransitions.Add((item.BloodBag, currentStatus, item.PreviousStatus));
-                }
-            }
+            var (bagTransitions, revertedCount, keptLockedCount) =
+                await RevertDisposalBagsWithNoResurrectionGuardAsync(record, now);
 
             var auditLog = new AuditLog
             {
@@ -487,11 +489,14 @@ public class BloodDisposalsService : IBloodDisposalsService
                     status = record.Status.ToString(),
                     rejectionReason = record.RejectionReason,
                     approvedBy = userId,
-                    revertedBags = record.Items.Count
+                    revertedBags = revertedCount,
+                    keptLockedBags = keptLockedCount
                 }),
                 PerformedBy = userId,
                 IpAddress = ipAddress,
-                ChangeReason = $"Lãnh đạo từ chối biên bản tiêu hủy {record.DisposalCode}. Khôi phục trạng thái cho {record.Items.Count} túi máu. Lý do: {record.RejectionReason}",
+                ChangeReason = $"Lãnh đạo từ chối biên bản tiêu hủy {record.DisposalCode}. Khôi phục trạng thái cho {revertedCount} túi máu" +
+                               (keptLockedCount > 0 ? $" (giữ nguyên LOCKED {keptLockedCount} túi do hết hạn / TTI+ / hoàn trả không đạt)" : "") +
+                               $". Lý do: {record.RejectionReason}",
                 CreatedAt = now
             };
             _context.AuditLogs.Add(auditLog);
@@ -504,6 +509,90 @@ public class BloodDisposalsService : IBloodDisposalsService
         await transaction.CommitAsync();
 
         return await GetDisposalByIdAsync(record.DisposalId);
+    }
+
+    private async Task<(List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)> Transitions, int RevertedCount, int KeptLockedCount)>
+        RevertDisposalBagsWithNoResurrectionGuardAsync(BloodDisposalRecord record, DateTime now)
+    {
+        var bags = record.Items
+            .Where(i => i.BloodBag != null)
+            .Select(i => i.BloodBag!)
+            .ToList();
+
+        var bagIds = bags.Select(b => b.BagId).Distinct().ToList();
+        var labLookupIds = bagIds
+            .Concat(bags.Where(b => b.ParentBagId.HasValue).Select(b => b.ParentBagId!.Value))
+            .Distinct()
+            .ToList();
+
+        var failedLabBagIds = await _context.BloodTestResults
+            .AsNoTracking()
+            .Where(tr => labLookupIds.Contains(tr.BagId) &&
+                         (tr.OverallConclusion == OverallConclusion.FAILED ||
+                          tr.HivResult == TestResult.POSITIVE ||
+                          tr.HbvResult == TestResult.POSITIVE ||
+                          tr.HcvResult == TestResult.POSITIVE ||
+                          tr.SyphilisResult == TestResult.POSITIVE ||
+                          tr.IrregularAntibody == TestResult.POSITIVE))
+            .Select(tr => tr.BagId)
+            .Distinct()
+            .ToHashSetAsync();
+
+        var discardReturnBagIds = await _context.BloodReturns
+            .AsNoTracking()
+            .Where(br => br.FinalAction == ReturnFinalAction.DISCARD &&
+                         br.Allocation != null &&
+                         bagIds.Contains(br.Allocation.BagId))
+            .Select(br => br.Allocation!.BagId)
+            .Distinct()
+            .ToHashSetAsync();
+
+        var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
+        var revertedCount = 0;
+        var keptLockedCount = 0;
+
+        foreach (var item in record.Items)
+        {
+            var bag = item.BloodBag;
+            if (bag == null) continue;
+
+            var isExpired = bag.ExpiredAt <= now;
+            var hasFailedLab = failedLabBagIds.Contains(bag.BagId) ||
+                               (bag.ParentBagId.HasValue && failedLabBagIds.Contains(bag.ParentBagId.Value));
+            var hasDiscardReturn = discardReturnBagIds.Contains(bag.BagId);
+
+            if (isExpired || hasFailedLab || hasDiscardReturn)
+            {
+                var currentStatus = bag.Status;
+                bag.Status = BagStatus.LOCKED;
+                if (string.IsNullOrWhiteSpace(bag.DiscardReason))
+                {
+                    bag.DiscardReason = hasFailedLab
+                        ? "TTI_POSITIVE"
+                        : hasDiscardReturn
+                            ? "RETURN_DISCARD"
+                            : "EXPIRED";
+                }
+
+                keptLockedCount++;
+                if (currentStatus != BagStatus.LOCKED)
+                {
+                    bagTransitions.Add((bag, currentStatus, BagStatus.LOCKED));
+                }
+            }
+            else
+            {
+                var currentStatus = bag.Status;
+                bag.Status = item.PreviousStatus;
+                revertedCount++;
+                if (currentStatus != item.PreviousStatus)
+                {
+                    bagTransitions.Add((bag, currentStatus, item.PreviousStatus));
+                }
+            }
+        }
+
+        return (bagTransitions, revertedCount, keptLockedCount);
     }
 
     public async Task<PagedResult<DisposalCandidateDto>> GetDisposalCandidatesAsync(DisposalCandidateFilterDto filter)
@@ -658,7 +747,7 @@ public class BloodDisposalsService : IBloodDisposalsService
         string note,
         DateTime nowUtc)
     {
-        var truncatedNote = note.Length <= 255 ? note : note[..255];
+        var truncatedNote = AuditLogHelper.TruncateSafe(note) ?? string.Empty;
         foreach (var (bag, fromStatus, toStatus) in transitions)
         {
             _context.BloodBagStatusLogs.Add(new BloodBagStatusLog

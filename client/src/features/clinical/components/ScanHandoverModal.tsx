@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Table } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Modal, Table } from 'antd'
 import { CheckCircleOutlined, ScanOutlined } from '@ant-design/icons'
 import { BarcodeSvg, BloodGroupTag, StatusPill } from '@/shared/components'
 import { useConfirmReceiveHandoverBatch } from '../hooks'
@@ -19,21 +19,23 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
     targetSession,
 }) => {
     const [expectedPatientCode, setExpectedPatientCode] = useState('')
+    const [confirmedBagCount, setConfirmedBagCount] = useState<number | null>(null)
     const confirmReceiveMutation = useConfirmReceiveHandoverBatch()
 
     const handleSubmit = async () => {
-        if (!targetSession) return
+        if (!targetSession || confirmedBagCount === null) return
         const batchCode = targetSession.batchCode || targetSession.sessionCode
 
         try {
             await confirmReceiveMutation.mutateAsync({
                 batchCode,
                 data: {
-                    confirmedBagCount: targetSession.items.length,
+                    confirmedBagCount,
                     expectedPatientCode: !targetSession.isOwnRequest ? expectedPatientCode.trim() : undefined,
                 },
             })
             setExpectedPatientCode('')
+            setConfirmedBagCount(null)
             onClose()
         } catch {
             // Handled in hook onError
@@ -148,10 +150,24 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
             )}
 
             <Form layout="vertical" style={{ marginTop: 12 }}>
+                {targetSession && (
+                    <Form.Item label="Số lượng túi máu vật lý kiểm đếm được" required>
+                        <InputNumber
+                            min={1}
+                            precision={0}
+                            style={{ width: '100%' }}
+                            placeholder="Nhập số lượng túi bạn đếm được tại quầy..."
+                            value={confirmedBagCount}
+                            onChange={(val) => setConfirmedBagCount(typeof val === 'number' ? val : null)}
+                            size="large"
+                        />
+                    </Form.Item>
+                )}
+
                 {!targetSession?.isOwnRequest && targetSession && (
                     <Form.Item label="Mã người bệnh đối soát (Expected Patient Code)" required>
                         <Input
-                            placeholder="Nhập mã hồ sơ người bệnh..."
+                            placeholder="Nhập hoặc quét mã hồ sơ người bệnh..."
                             value={expectedPatientCode}
                             onChange={(e) => setExpectedPatientCode(e.target.value)}
                             size="large"
@@ -168,7 +184,12 @@ export const ScanHandoverModal: React.FC<ScanHandoverModalProps> = ({
                         loading={confirmReceiveMutation.isPending}
                         icon={<CheckCircleOutlined />}
                         onClick={() => void handleSubmit()}
-                        disabled={!targetSession || (!targetSession.isOwnRequest && !expectedPatientCode.trim())}
+                        disabled={
+                            !targetSession ||
+                            confirmedBagCount === null ||
+                            confirmedBagCount <= 0 ||
+                            (!targetSession.isOwnRequest && !expectedPatientCode.trim())
+                        }
                         className="scan-modal__submit-btn"
                     >
                         Xác nhận đã nhận đủ lô ({targetSession?.items.length ?? 0} túi)

@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.BloodBags;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -201,7 +202,10 @@ public class BloodBagsService : IBloodBagsService
 
             var bloodGroup = InventoryProcessing.FormatBloodGroup(bloodType, rhFactor);
 
-            _context.AuditLogs.Add(new AuditLog
+            var externalChangeReason = AuditLogHelper.TruncateSafe(
+                $"Tiếp nhận túi máu ngoài từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {locationName}.");
+
+            var externalAuditLog = new AuditLog
             {
                 TableName = "blood_bags",
                 RecordId = bag.BagId,
@@ -220,9 +224,19 @@ public class BloodBagsService : IBloodBagsService
                 }),
                 PerformedBy = userId,
                 IpAddress = ipAddress,
-                ChangeReason = $"Tiếp nhận túi máu ngoài từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {locationName}.",
+                ChangeReason = externalChangeReason,
                 CreatedAt = now
-            });
+            };
+
+            _context.AuditLogs.Add(externalAuditLog);
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                bag.BagId,
+                BagStatus.READY_TESTING,
+                BagStatus.READY_TESTING,
+                userId,
+                externalAuditLog.LogId,
+                externalChangeReason,
+                now));
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -323,7 +337,69 @@ public class BloodBagsService : IBloodBagsService
             .OrderBy(l => l.CreatedAt)
             .ToListAsync();
 
-        return bag.ToScanResponse(logs);
+        var response = bag.ToScanResponse(logs);
+        if (bag.Status == BagStatus.LOCKED)
+        {
+            var unlockContext = await LoadUnlockContextAsync(bag);
+            response.CanUnlock = unlockContext.CanUnlock;
+            response.CanUnlockToAvailable = unlockContext.CanUnlockToAvailable;
+            response.UnlockBlockReason = unlockContext.GetUnlockBlockReason();
+        }
+
+        return response;
+    }
+
+    private async Task<BloodBagUnlockContext> LoadUnlockContextAsync(BloodBag bag)
+    {
+        var hasActiveDisposal = await _context.BloodDisposalItems
+            .AsNoTracking()
+            .AnyAsync(i => i.BagId == bag.BagId && i.DisposalRecord != null &&
+                           (i.DisposalRecord.Status == DisposalStatus.PENDING_APPROVAL ||
+                            i.DisposalRecord.Status == DisposalStatus.APPROVED));
+
+        var parentBagId = bag.ParentBagId;
+        var labTests = await _context.BloodTestResults
+            .AsNoTracking()
+            .Where(tr => tr.BagId == bag.BagId || (parentBagId.HasValue && tr.BagId == parentBagId.Value))
+            .Select(tr => new
+            {
+                tr.OverallConclusion,
+                tr.HivResult,
+                tr.HbvResult,
+                tr.HcvResult,
+                tr.SyphilisResult,
+                tr.IrregularAntibody
+            })
+            .ToListAsync();
+
+        var hasFailedOrPositiveLabTest = labTests.Any(tr =>
+            tr.OverallConclusion == OverallConclusion.FAILED ||
+            tr.HivResult == TestResult.POSITIVE ||
+            tr.HbvResult == TestResult.POSITIVE ||
+            tr.HcvResult == TestResult.POSITIVE ||
+            tr.SyphilisResult == TestResult.POSITIVE ||
+            tr.IrregularAntibody == TestResult.POSITIVE);
+
+        var hasPassedLabTest = !hasFailedOrPositiveLabTest &&
+            labTests.Any(tr => tr.OverallConclusion == OverallConclusion.PASSED);
+
+        var returnActions = await _context.BloodReturns
+            .AsNoTracking()
+            .Where(br => br.Allocation != null && br.Allocation.BagId == bag.BagId)
+            .Select(br => br.FinalAction)
+            .ToListAsync();
+
+        var hasDiscardReturn = returnActions.Any(a => a == ReturnFinalAction.DISCARD);
+        var hasPendingReturnInspection = returnActions.Any(a => a == ReturnFinalAction.PENDING_INSPECTION);
+        var isExternalBag = !string.IsNullOrWhiteSpace(bag.ExternalUnitName);
+
+        return new BloodBagUnlockContext(
+            hasActiveDisposal,
+            hasFailedOrPositiveLabTest,
+            hasPassedLabTest,
+            hasDiscardReturn,
+            hasPendingReturnInspection,
+            isExternalBag);
     }
 
     public async Task<TransitionBagStatusResponse> TransitionStatusAsync(TransitionBagStatusRequest request, Guid userId, string? ipAddress)
@@ -347,17 +423,12 @@ public class BloodBagsService : IBloodBagsService
 
         var now = DateTime.UtcNow;
 
-        var hasActiveDisposal = false;
-        if (bag.Status == BagStatus.LOCKED)
-        {
-            hasActiveDisposal = await _context.BloodDisposalItems
-                .Include(i => i.DisposalRecord)
-                .AnyAsync(i => i.BagId == bag.BagId && i.DisposalRecord != null &&
-                               (i.DisposalRecord.Status == DisposalStatus.PENDING_APPROVAL || i.DisposalRecord.Status == DisposalStatus.APPROVED));
-        }
+        var unlockContext = bag.Status == BagStatus.LOCKED
+            ? await LoadUnlockContextAsync(bag)
+            : BloodBagUnlockContext.Empty;
 
         // Validate state machine guardrails
-        BloodBagTransitionRules.ValidateTransition(bag, request.TargetStatus, hasActiveDisposal, now);
+        BloodBagTransitionRules.ValidateTransition(bag, request.TargetStatus, unlockContext, request.Notes, now);
 
         // Validate storage location and zone compatibility
         StorageLocation? newLocation = null;

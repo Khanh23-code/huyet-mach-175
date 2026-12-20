@@ -4,6 +4,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Donation.DTOs.Campaigns;
 using HuyetMach175.Modules.Donation.DTOs.Common;
 using HuyetMach175.Modules.Donation.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -14,11 +15,16 @@ public class CampaignsService : ICampaignsService
 {
     private readonly ApplicationDbContext _context;
     private readonly ICampaignValidator _validator;
+    private readonly IAuditContextAccessor? _auditContext;
 
-    public CampaignsService(ApplicationDbContext context, ICampaignValidator validator)
+    public CampaignsService(
+        ApplicationDbContext context,
+        ICampaignValidator validator,
+        IAuditContextAccessor? auditContext = null)
     {
         _context = context;
         _validator = validator;
+        _auditContext = auditContext;
     }
 
     public async Task<PagedResult<CampaignListItemDto>> GetCampaignsAsync(CampaignFilterDto filter, Guid? createdBy = null)
@@ -145,6 +151,28 @@ public class CampaignsService : ICampaignsService
         }
 
         _context.DonationCampaigns.Add(campaign);
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.INSERT,
+            null,
+            new
+            {
+                campaignName = campaign.CampaignName,
+                locationName = campaign.LocationName,
+                campaignType = campaign.CampaignType.ToString(),
+                startDate = campaign.StartDate,
+                endDate = campaign.EndDate,
+                targetDonations = campaign.TargetDonations,
+                maxCapacity = campaign.MaxCapacity,
+                status = campaign.Status.ToString(),
+                slotCount = campaign.Slots.Count
+            },
+            userId,
+            $"Tạo đợt hiến máu '{campaign.CampaignName}' ({campaign.StartDate:dd/MM/yyyy} - {campaign.EndDate:dd/MM/yyyy}).",
+            _auditContext?.GetClientIpAddress(),
+            campaign.CreatedAt));
+
         await _context.SaveChangesAsync();
 
         return await GetCampaignByIdAsync(campaign.CampaignId);
@@ -170,6 +198,18 @@ public class CampaignsService : ICampaignsService
         _validator.ValidateMaxCapacity(request.TargetDonations, request.MaxCapacity);
         var normalizedOperatingDays = _validator.ValidateAndNormalizeOperatingDays(request.CampaignType, request.OperatingDays);
         _validator.ValidateSlots(request.Slots);
+
+        var oldCampaignState = new
+        {
+            campaignName = campaign.CampaignName,
+            locationName = campaign.LocationName,
+            campaignType = campaign.CampaignType.ToString(),
+            startDate = campaign.StartDate,
+            endDate = campaign.EndDate,
+            targetDonations = campaign.TargetDonations,
+            maxCapacity = campaign.MaxCapacity,
+            slotCount = campaign.Slots.Count
+        };
 
         campaign.CampaignName = request.CampaignName.Trim();
         campaign.Description = request.Description?.Trim();
@@ -232,6 +272,26 @@ public class CampaignsService : ICampaignsService
             });
         }
 
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.UPDATE,
+            oldCampaignState,
+            new
+            {
+                campaignName = campaign.CampaignName,
+                locationName = campaign.LocationName,
+                campaignType = campaign.CampaignType.ToString(),
+                startDate = campaign.StartDate,
+                endDate = campaign.EndDate,
+                targetDonations = campaign.TargetDonations,
+                maxCapacity = campaign.MaxCapacity,
+                slotCount = request.Slots.Count
+            },
+            _auditContext?.GetCurrentUserId(),
+            $"Cập nhật thông tin đợt hiến máu '{campaign.CampaignName}'.",
+            _auditContext?.GetClientIpAddress()));
+
         await _context.SaveChangesAsync();
 
         return await GetCampaignByIdAsync(campaign.CampaignId);
@@ -243,8 +303,19 @@ public class CampaignsService : ICampaignsService
 
         _validator.ValidateSubmittable(campaign);
 
+        var oldStatus = campaign.Status;
         campaign.Status = CampaignStatus.PENDING_APPROVAL;
         campaign.RejectionReason = null;
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.STATUS_CHANGE,
+            new { status = oldStatus.ToString() },
+            new { status = campaign.Status.ToString() },
+            _auditContext?.GetCurrentUserId(),
+            $"Gửi duyệt đợt hiến máu '{campaign.CampaignName}'.",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
 
@@ -258,20 +329,41 @@ public class CampaignsService : ICampaignsService
         _validator.ValidateApprovable(campaign, request.IsApproved, request.RejectionReason);
         await EnsureActiveUserAsync(userId, "Người duyệt không hợp lệ hoặc đã bị vô hiệu hóa.");
 
+        var oldStatus = campaign.Status;
+        var now = DateTime.UtcNow;
+
         if (request.IsApproved)
         {
             campaign.Status = CampaignStatus.APPROVED;
             campaign.ApprovedBy = userId;
-            campaign.ApprovedAt = DateTime.UtcNow;
+            campaign.ApprovedAt = now;
             campaign.RejectionReason = null;
         }
         else
         {
             campaign.Status = CampaignStatus.REJECTED;
             campaign.ApprovedBy = userId;
-            campaign.ApprovedAt = DateTime.UtcNow;
+            campaign.ApprovedAt = now;
             campaign.RejectionReason = request.RejectionReason!.Trim();
         }
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.STATUS_CHANGE,
+            new { status = oldStatus.ToString() },
+            new
+            {
+                status = campaign.Status.ToString(),
+                isApproved = request.IsApproved,
+                rejectionReason = campaign.RejectionReason
+            },
+            userId,
+            request.IsApproved
+                ? $"Phê duyệt đợt hiến máu '{campaign.CampaignName}'."
+                : $"Từ chối đợt hiến máu '{campaign.CampaignName}': {campaign.RejectionReason}",
+            _auditContext?.GetClientIpAddress(),
+            now));
 
         await _context.SaveChangesAsync();
 
@@ -304,15 +396,36 @@ public class CampaignsService : ICampaignsService
                 "Không thể hủy đợt hiến máu khi đang có phiên lấy máu chưa hoàn tất (WAITING_COLLECTION).");
         }
 
+        var oldStatus = campaign.Status;
+        var cancelledAt = DateTime.UtcNow;
+        var cancelledAppointmentCount = 0;
+
         foreach (var appt in allAppointments.Where(a => a.Status == AppointmentStatus.BOOKED))
         {
             appt.Status = AppointmentStatus.CANCELLED;
+            cancelledAppointmentCount++;
         }
 
         campaign.Status = CampaignStatus.CANCELLED;
         campaign.CancelledBy = userId;
-        campaign.CancelledAt = DateTime.UtcNow;
+        campaign.CancelledAt = cancelledAt;
         campaign.CancellationReason = request.Reason.Trim();
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.STATUS_CHANGE,
+            new { status = oldStatus.ToString() },
+            new
+            {
+                status = campaign.Status.ToString(),
+                cancellationReason = campaign.CancellationReason,
+                cancelledAppointmentCount
+            },
+            userId,
+            $"Hủy đợt hiến máu '{campaign.CampaignName}': {campaign.CancellationReason}",
+            _auditContext?.GetClientIpAddress(),
+            cancelledAt));
 
         await _context.SaveChangesAsync();
 
@@ -322,6 +435,7 @@ public class CampaignsService : ICampaignsService
     public async Task<CampaignDetailDto> UpdateCampaignStatusAsync(Guid id, UpdateCampaignStatusRequest request, Guid userId)
     {
         ValidateId(id);
+        await EnsureActiveUserAsync(userId, "Người thực hiện không hợp lệ hoặc đã bị vô hiệu hóa.");
 
         var campaign = await _context.DonationCampaigns
             .Include(c => c.Slots)
@@ -360,7 +474,18 @@ public class CampaignsService : ICampaignsService
             }
         }
 
+        var oldStatus = campaign.Status;
         campaign.Status = request.Status;
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.STATUS_CHANGE,
+            new { status = oldStatus.ToString() },
+            new { status = campaign.Status.ToString() },
+            userId,
+            $"Chuyển trạng thái đợt hiến máu '{campaign.CampaignName}' từ {oldStatus} sang {campaign.Status}.",
+            _auditContext?.GetClientIpAddress()));
 
         await _context.SaveChangesAsync();
 
@@ -382,6 +507,24 @@ public class CampaignsService : ICampaignsService
         }
 
         _validator.ValidateDeletable(campaign);
+
+        _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+            "donation_campaigns",
+            campaign.CampaignId,
+            ActionType.DELETE,
+            new
+            {
+                campaignName = campaign.CampaignName,
+                locationName = campaign.LocationName,
+                status = campaign.Status.ToString(),
+                startDate = campaign.StartDate,
+                endDate = campaign.EndDate,
+                slotCount = campaign.Slots.Count
+            },
+            new { deleted = true },
+            _auditContext?.GetCurrentUserId(),
+            $"Xóa đợt hiến máu '{campaign.CampaignName}'.",
+            _auditContext?.GetClientIpAddress()));
 
         _context.DonationCampaignSlots.RemoveRange(campaign.Slots);
         _context.DonationCampaigns.Remove(campaign);

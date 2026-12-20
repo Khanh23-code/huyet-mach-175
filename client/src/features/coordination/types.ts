@@ -171,3 +171,33 @@ export interface AllocateBloodBagsResponse {
     allocatedBags: AllocatedBagSummaryDto[]
 }
 
+export interface IssuedHandoverBagFilterDto {
+    status?: string
+    search?: string
+    componentType?: string
+    bloodType?: string
+    rhFactor?: string
+    pageNumber?: number
+    pageSize?: number
+}
+
+export interface IssuedHandoverBagDto {
+    bagId: string
+    barcode: string
+    bloodGroup: string
+    componentTypeCode: string
+    componentTypeName: string
+    volumeMl: number
+    collectedAt: string
+    expiredAt: string
+    status: string
+    requestId: string
+    requestCode: string
+    patientCode: string
+    patientName: string
+    departmentName?: string | null
+    issuedByName?: string | null
+    issuedAt?: string | null
+    receivedByName?: string | null
+}
+

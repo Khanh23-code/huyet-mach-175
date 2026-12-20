@@ -352,6 +352,7 @@ public class StorageLocationsService : IStorageLocationsService
             location.RefrigeratorName,
             location.ShelfNumber,
             location.TargetTemperature,
+            Zone = location.Zone.ToString(),
             location.IsFull,
             location.IsActive
         });
@@ -366,6 +367,11 @@ public class StorageLocationsService : IStorageLocationsService
             _context.StorageLocations.Remove(location);
         }
 
+        var deleteReason = AuditLogHelper.TruncateSafe(
+            hasAnyReference
+                ? $"Ngừng kích hoạt vị trí lưu trữ '{location.RefrigeratorName} - {location.ShelfNumber}' (Zone: {location.Zone}) do còn dữ liệu lịch sử túi máu tham chiếu."
+                : $"Xóa vĩnh viễn vị trí lưu trữ '{location.RefrigeratorName} - {location.ShelfNumber}' (Zone: {location.Zone}).");
+
         var auditLog = new AuditLog
         {
             TableName = "storage_locations",
@@ -375,6 +381,7 @@ public class StorageLocationsService : IStorageLocationsService
             NewState = hasAnyReference ? "{\"status\":\"deactivated\"}" : "{\"status\":\"physically_deleted\"}",
             PerformedBy = userId,
             IpAddress = ipAddress,
+            ChangeReason = deleteReason,
             CreatedAt = DateTime.UtcNow
         };
         _context.AuditLogs.Add(auditLog);

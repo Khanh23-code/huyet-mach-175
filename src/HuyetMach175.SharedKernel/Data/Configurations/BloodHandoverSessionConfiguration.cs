@@ -12,6 +12,9 @@ public class BloodHandoverSessionConfiguration : IEntityTypeConfiguration<BloodH
 
         builder.Property(hs => hs.Status).HasConversion<string>();
 
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
+
         builder.HasIndex(hs => new { hs.Status, hs.ExpiresAt })
             .HasDatabaseName("idx_blood_handover_sessions_status_expires_at");
 

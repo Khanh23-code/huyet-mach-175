@@ -1,6 +1,7 @@
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -125,7 +126,7 @@ public static class BloodRequestProcessing
 
     public static async Task<string> GenerateRequestCodeAsync(ApplicationDbContext context, DateTime nowUtc)
     {
-        var localDate = nowUtc.AddHours(7);
+        var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc);
         var prefix = $"YC-{localDate:yyMMdd}-";
 
         var countToday = await context.BloodRequests
@@ -144,7 +145,7 @@ public static class BloodRequestProcessing
 
     public static async Task<string> GenerateHandoverSessionCodeAsync(ApplicationDbContext context, DateTime nowUtc)
     {
-        var localDate = nowUtc.AddHours(7);
+        var localDate = VietnamClock.ConvertUtcToVietnam(nowUtc);
         var prefix = $"LOT-HO-{localDate:yyyyMMdd}-";
 
         var existingCodes = await context.BloodHandoverSessions

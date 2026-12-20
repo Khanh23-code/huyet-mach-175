@@ -56,6 +56,15 @@ public class BloodBagScanResponse
     [JsonPropertyName("isExpired")]
     public bool IsExpired { get; set; }
 
+    [JsonPropertyName("canUnlock")]
+    public bool CanUnlock { get; set; } = true;
+
+    [JsonPropertyName("canUnlockToAvailable")]
+    public bool CanUnlockToAvailable { get; set; } = true;
+
+    [JsonPropertyName("unlockBlockReason")]
+    public string? UnlockBlockReason { get; set; }
+
     [JsonPropertyName("expiredAt")]
     public DateTime ExpiredAt { get; set; }
 

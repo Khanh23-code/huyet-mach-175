@@ -5,6 +5,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.DTOs.Processing;
 using HuyetMach175.Modules.Inventory.Mappings;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -306,7 +307,8 @@ public class BloodProcessingService : IBloodProcessingService
             });
         }
 
-        var oldParentStatus = parentBag.Status.ToString();
+        var oldParentBagStatus = parentBag.Status;
+        var oldParentStatus = oldParentBagStatus.ToString();
         parentBag.Status = BagStatus.PROCESSED;
         parentBag.LocationId = null;
 
@@ -324,7 +326,10 @@ public class BloodProcessingService : IBloodProcessingService
             derivedDtos[i].BagId = childBags[i].BagId;
         }
 
-        _context.AuditLogs.Add(new AuditLog
+        var parentChangeReason = AuditLogHelper.TruncateSafe(
+            $"Hoàn tất điều chế. Túi máu toàn phần {parentBag.Barcode} đã được ép tách thành {childBags.Count} chế phẩm con: {string.Join(", ", childBags.Select(cb => cb.Barcode))}.");
+
+        var parentAuditLog = new AuditLog
         {
             TableName = "blood_bags",
             RecordId = parentBag.BagId,
@@ -342,9 +347,59 @@ public class BloodProcessingService : IBloodProcessingService
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Hoàn tất điều chế. Túi máu toàn phần {parentBag.Barcode} đã được ép tách thành {childBags.Count} chế phẩm con: {string.Join(", ", childBags.Select(cb => cb.Barcode))}.",
+            ChangeReason = parentChangeReason,
             CreatedAt = now
-        });
+        };
+
+        _context.AuditLogs.Add(parentAuditLog);
+        _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+            parentBag.BagId,
+            oldParentBagStatus,
+            BagStatus.PROCESSED,
+            userId,
+            parentAuditLog.LogId,
+            parentChangeReason,
+            now));
+
+        for (int i = 0; i < childBags.Count; i++)
+        {
+            var child = childBags[i];
+            var derived = derivedDtos[i];
+            var childReason = AuditLogHelper.TruncateSafe(
+                $"Tạo chế phẩm {derived.ComponentTypeCode} ({child.VolumeMl}ml) tách từ túi mẹ {parentBag.Barcode}, nhập kho tại {derived.StorageLocationName}.");
+
+            var childAuditLog = AuditLogHelper.CreateAuditLog(
+                "blood_bags",
+                child.BagId,
+                ActionType.INSERT,
+                null,
+                new
+                {
+                    barcode = child.Barcode,
+                    parentBagId = parentBag.BagId,
+                    parentBarcode = parentBag.Barcode,
+                    componentTypeCode = derived.ComponentTypeCode,
+                    bloodGroup = derived.BloodGroup,
+                    volumeMl = child.VolumeMl,
+                    status = child.Status.ToString(),
+                    locationId = child.LocationId,
+                    expiredAt = child.ExpiredAt
+                },
+                userId,
+                childReason,
+                ipAddress,
+                now);
+
+            _context.AuditLogs.Add(childAuditLog);
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                child.BagId,
+                BagStatus.AVAILABLE,
+                BagStatus.AVAILABLE,
+                userId,
+                childAuditLog.LogId,
+                childReason,
+                now));
+        }
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();

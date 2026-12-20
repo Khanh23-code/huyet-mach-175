@@ -1,4 +1,5 @@
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
+using HuyetMach175.Modules.Clinical.DTOs.Common;
 
 namespace HuyetMach175.Modules.Clinical.Services;
 
@@ -11,6 +12,7 @@ public interface IBloodHandoversService
     Task<HandoverSessionDto> GetHandoverBatchByCodeAsync(string batchCode, Guid userId);
     Task<HandoverSessionDto> ConfirmReceiveHandoverBatchAsync(string batchCode, ConfirmReceiveHandoverBatchRequest? request, Guid userId, string? ipAddress);
     Task<List<ReservedHandoverRequestDto>> GetReservedRequestsForHandoverAsync(string? search, string? urgencyLevel);
+    Task<PagedResult<IssuedHandoverBagDto>> GetIssuedHandoverBagsAsync(IssuedHandoverBagFilterDto filter);
     Task<List<HandoverSessionDto>> GetPendingHandoverSessionsAsync(PendingHandoverSessionFilterDto filter, Guid userId);
     Task<HandoverSessionDto> GetHandoverSessionByIdAsync(Guid sessionId, Guid userId);
     Task<HandoverSessionDto> ConfirmHandoverSessionAsync(Guid sessionId, ConfirmHandoverSessionRequest request, Guid userId, string? ipAddress);

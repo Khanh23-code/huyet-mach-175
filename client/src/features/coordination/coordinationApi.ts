@@ -12,6 +12,8 @@ import type {
     CreateHandoverSessionRequest,
     DispatchHandoverBatchRequest,
     HandoverSessionDto,
+    IssuedHandoverBagDto,
+    IssuedHandoverBagFilterDto,
     OpenHandoverBatchRequest,
     PendingHandoverSessionFilter,
     RejectBloodRequestDto,
@@ -179,5 +181,14 @@ export const coordinationApi = {
     getHandoverBatchByCode: (batchCode: string) =>
         axiosClient
             .get<HandoverSessionDto>(`/api/blood-handovers/batches/${encodeURIComponent(batchCode.trim())}`)
+            .then((res) => res.data),
+
+    /**
+     * Lấy danh sách túi máu đã xuất kho bàn giao (ISSUED / TRANSFUSED) kèm thông tin phiếu lĩnh & người bàn giao
+     * GET /api/blood-handovers/issued-bags
+     */
+    getIssuedHandoverBags: (params?: IssuedHandoverBagFilterDto) =>
+        axiosClient
+            .get<PagedResult<IssuedHandoverBagDto>>('/api/blood-handovers/issued-bags', { params })
             .then((res) => res.data),
 }

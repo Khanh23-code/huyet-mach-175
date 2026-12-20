@@ -3,7 +3,6 @@ import { message } from 'antd'
 import { PERMISSIONS } from '@/config/permissions'
 import { usePermission } from '@/features/auth/usePermission'
 import { clinicalApi } from './clinicalApi'
-import { formatBloodGroup } from '@/shared/formatters/medical'
 import { parseApiError } from '@/services/apiError'
 import type {
     CancelBloodReturnRequest,
@@ -14,9 +13,7 @@ import type {
     CreateAndDispatchReturnBatchRequest,
     CreateBloodRequestDto,
     CreateBloodReturnRequest,
-    EligibleReturnBag,
     HandoverSessionDto,
-    IneligibleReturnBag,
     PendingBloodReturnFilter,
     PendingHandoverSessionFilter,
     ReturnBatchFilter,
@@ -382,128 +379,18 @@ export function useReturnBatchByCode(
     })
 }
 
-function resolveIneligibleReason(bagStatus?: string, allocationStatus?: string, hasPendingReturn?: boolean): string {
-    if (hasPendingReturn || bagStatus === 'LOCKED') {
-        return 'Túi máu đang bị phong tỏa / đã có phiếu hoàn trả chờ kiểm định'
-    }
-    if (allocationStatus === 'RETURNED') {
-        return 'Túi máu đã hoàn trả trước đó'
-    }
-    if (bagStatus === 'RESERVED' || allocationStatus === 'RESERVED') {
-        return 'Túi máu mới giữ chỗ, chưa xuất kho từ BBNK'
-    }
-    if (bagStatus === 'TRANSFUSED') {
-        return 'Túi máu đã truyền cho người bệnh'
-    }
-    if (bagStatus === 'DISCARDED') {
-        return 'Túi máu đã tiêu hủy'
-    }
-    return `Trạng thái hiện tại không đủ điều kiện (${bagStatus || allocationStatus || 'Không rõ'})`
-}
-
 /**
- * Tổng hợp danh sách túi máu đủ điều kiện hoàn trả (và túi không đủ điều kiện để khóa chọn)
- * dựa trên đúng các API Backend hiện có:
- * - GET /api/blood-handovers/clinical/pending-receipt (túi ISSUED chưa xác nhận nhận thuộc khoa)
- * - GET /api/blood-requests/clinical + GET /api/blood-requests/{id} (túi đã xác nhận nhận COMPLETED & ISSUED)
- * - GET /api/blood-returns/pending (loại trừ lượt phân bổ đã lập phiếu hoàn trả)
+ * Lấy danh sách túi máu đủ điều kiện hoàn trả (và túi không đủ điều kiện để khóa chọn)
+ * qua 1 API tổng hợp duy nhất từ Backend: GET /api/blood-returns/eligible-bags.
  */
 export function useEligibleReturnBags(options?: { enabled?: boolean }) {
     const { can } = usePermission()
-    const canViewRequests = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
     const canViewReturns = can(PERMISSIONS.BLOOD_RETURN_VIEW)
 
     return useQuery({
         queryKey: CLINICAL_QUERY_KEYS.eligibleReturnBags(),
-        enabled: canViewRequests && (options?.enabled ?? true),
-        queryFn: async () => {
-            const [requestsPage, pendingReturnsPage] = await Promise.all([
-                clinicalApi.getRequests({ pageNumber: 1, pageSize: 100 }),
-                canViewReturns
-                    ? clinicalApi.getPendingReturns({ pageNumber: 1, pageSize: 100 })
-                    : Promise.resolve({ items: [], totalCount: 0, pageNumber: 1, pageSize: 100, totalPages: 0 }),
-            ])
-
-            const pendingReturnAllocIds = new Set<string>(
-                (pendingReturnsPage?.items || []).map((r) => r.allocationId),
-            )
-
-            const requestsWithAllocations = (requestsPage?.items || []).filter(
-                (r) => r.totalAllocatedUnits > 0 && r.status !== 'DRAFT' && r.status !== 'REJECTED',
-            )
-
-            const details = await Promise.all(
-                requestsWithAllocations.map((r) => clinicalApi.getRequestById(r.requestId).catch(() => null)),
-            )
-
-            const eligibleMap = new Map<string, EligibleReturnBag>()
-            const ineligibleMap = new Map<string, IneligibleReturnBag>()
-            const nowMs = Date.now()
-
-            for (const req of details) {
-                if (!req) continue
-                for (const alloc of req.allocations || []) {
-                    const hasPendingReturn = pendingReturnAllocIds.has(alloc.allocationId)
-                    const isEligible =
-                        !hasPendingReturn &&
-                        alloc.bagStatus === 'ISSUED' &&
-                        (alloc.status === 'ISSUED' || alloc.status === 'COMPLETED')
-
-                    const bloodGroup =
-                        alloc.bloodType && alloc.rhFactor
-                            ? formatBloodGroup(alloc.bloodType, alloc.rhFactor)
-                            : alloc.bloodType || '—'
-
-                    if (isEligible) {
-                        const isExpired = Boolean(alloc.expiredAt && new Date(alloc.expiredAt).getTime() <= nowMs)
-                        eligibleMap.set(alloc.allocationId, {
-                            allocationId: alloc.allocationId,
-                            bagId: alloc.bagId,
-                            barcode: alloc.barcode,
-                            componentCode: alloc.componentCode,
-                            componentName: alloc.componentName,
-                            bloodType: bloodGroup,
-                            volumeMl: alloc.volumeMl,
-                            expiredAt: alloc.expiredAt,
-                            isExpired,
-                            requestId: req.requestId,
-                            requestCode: req.requestCode,
-                            patientCode: req.patientCode,
-                            patientName: req.patientName,
-                            allocationStatus: alloc.status,
-                            bagStatus: 'ISSUED',
-                            issuedAt: alloc.issuedAt,
-                            receivedByName: alloc.receivedByName,
-                            isReceivedAtClinical: alloc.status === 'COMPLETED',
-                        })
-                    } else {
-                        ineligibleMap.set(alloc.allocationId, {
-                            allocationId: alloc.allocationId,
-                            bagId: alloc.bagId,
-                            barcode: alloc.barcode,
-                            componentName: alloc.componentName,
-                            bloodType: bloodGroup,
-                            volumeMl: alloc.volumeMl,
-                            requestCode: req.requestCode,
-                            patientCode: req.patientCode,
-                            patientName: req.patientName,
-                            allocationStatus: alloc.status,
-                            bagStatus: alloc.bagStatus,
-                            ineligibleReason: resolveIneligibleReason(
-                                alloc.bagStatus,
-                                alloc.status,
-                                hasPendingReturn,
-                            ),
-                        })
-                    }
-                }
-            }
-
-            return {
-                eligibleBags: Array.from(eligibleMap.values()),
-                ineligibleBags: Array.from(ineligibleMap.values()),
-            }
-        },
+        enabled: canViewReturns && (options?.enabled ?? true),
+        queryFn: () => clinicalApi.getEligibleReturnBags(),
         ...SESSION_CACHE_OPTIONS,
     })
 }

@@ -53,7 +53,7 @@ public class OpenHandoverBatchRequest
 
     public List<string>? Barcodes { get; set; }
 
-    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    [Range(3, 15, ErrorMessage = "Thời gian chuẩn bị lô bàn giao (timeoutMinutes) phải nằm trong khoảng 3 đến 15 phút.")]
     public int TimeoutMinutes { get; set; } = 5;
 
     [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
@@ -73,7 +73,7 @@ public class DispatchHandoverBatchRequest
     [MaxLength(255, ErrorMessage = "Lý do chốt xuất một phần tối đa 255 ký tự.")]
     public string? PartialDispatchReason { get; set; }
 
-    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    [Range(3, 5, ErrorMessage = "Thời gian chờ xác nhận lô bàn giao (timeoutMinutes) phải nằm trong khoảng 3 đến 5 phút.")]
     public int TimeoutMinutes { get; set; } = 5;
 
     [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
@@ -233,4 +233,36 @@ public class ReservedHandoverRequestDto
     public int ReadyForSessionCount { get; set; }
     public int InPendingSessionCount { get; set; }
     public List<ReservedHandoverBagDto> Bags { get; set; } = new List<ReservedHandoverBagDto>();
+}
+
+public class IssuedHandoverBagFilterDto
+{
+    public string? Status { get; set; }
+    public string? Search { get; set; }
+    public string? ComponentType { get; set; }
+    public string? BloodType { get; set; }
+    public string? RhFactor { get; set; }
+    public int PageNumber { get; set; } = 1;
+    public int PageSize { get; set; } = 10;
+}
+
+public class IssuedHandoverBagDto
+{
+    public Guid BagId { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+    public string BloodGroup { get; set; } = string.Empty;
+    public string ComponentTypeCode { get; set; } = string.Empty;
+    public string ComponentTypeName { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
+    public DateTime CollectedAt { get; set; }
+    public DateTime ExpiredAt { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid RequestId { get; set; }
+    public string RequestCode { get; set; } = string.Empty;
+    public string PatientCode { get; set; } = string.Empty;
+    public string PatientName { get; set; } = string.Empty;
+    public string? DepartmentName { get; set; }
+    public string? IssuedByName { get; set; }
+    public DateTime? IssuedAt { get; set; }
+    public string? ReceivedByName { get; set; }
 }

@@ -8,6 +8,10 @@ public class BloodRequestItemConfiguration : IEntityTypeConfiguration<BloodReque
 {
     public void Configure(EntityTypeBuilder<BloodRequestItem> builder)
     {
+        builder.ToTable(t => t.HasCheckConstraint(
+            "ck_blood_request_items_allocated_lte_requested",
+            "allocated_units >= 0 AND allocated_units <= requested_units"));
+
         builder.HasOne(item => item.Request)
             .WithMany(req => req.Items)
             .HasForeignKey(item => item.RequestId)

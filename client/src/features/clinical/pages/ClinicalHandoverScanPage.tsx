@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, App, Button, Empty, Input, Spin, Table, Tabs } from 'antd'
+import { Alert, App, Button, Empty, Input, InputNumber, Spin, Table, Tabs } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
     CheckCircleOutlined,
@@ -64,6 +64,7 @@ export default function ClinicalHandoverScanPage() {
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
     const [scannedBatch, setScannedBatch] = useState<HandoverSessionDto | null>(null)
     const [expectedPatientCode, setExpectedPatientCode] = useState('')
+    const [confirmedBagCount, setConfirmedBagCount] = useState<number | null>(null)
     const [confirmError, setConfirmError] = useState<string | null>(null)
     const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -155,20 +156,21 @@ export default function ClinicalHandoverScanPage() {
     )
 
     const handleConfirmReceiveBatch = async () => {
-        if (!scannedBatch || !canEdit || confirmReceiveMutation.isPending) return
+        if (!scannedBatch || !canEdit || confirmReceiveMutation.isPending || confirmedBagCount === null) return
         const code = scannedBatch.batchCode || scannedBatch.sessionCode
         setConfirmError(null)
         try {
             const received = await confirmReceiveMutation.mutateAsync({
                 batchCode: code,
                 data: {
-                    confirmedBagCount: scannedBatch.items.length,
+                    confirmedBagCount,
                     expectedPatientCode: !scannedBatch.isOwnRequest ? expectedPatientCode.trim() : undefined,
                 },
             })
             playScanBeep('success')
             setScannedBatch(received)
             setExpectedPatientCode('')
+            setConfirmedBagCount(null)
         } catch (err) {
             playScanBeep('error')
             setConfirmError(parseApiError(err).message)
@@ -258,6 +260,8 @@ export default function ClinicalHandoverScanPage() {
         scannedBatch &&
             scannedBatch.status === 'DISPATCHED' &&
             canEdit &&
+            confirmedBagCount !== null &&
+            confirmedBagCount > 0 &&
             (!requiresPatientVerify || expectedPatientCode.trim().length > 0) &&
             !confirmReceiveMutation.isPending,
     )
@@ -411,21 +415,42 @@ export default function ClinicalHandoverScanPage() {
                                                 pagination={false}
                                             />
 
-                                            {scannedBatch.status === 'DISPATCHED' && requiresPatientVerify && (
-                                                <div style={{ display: 'grid', gap: 8 }}>
-                                                    <Alert
-                                                        type="warning"
-                                                        showIcon
-                                                        message="Nhận hộ trong khoa — Bắt buộc đối soát mã người bệnh"
-                                                        description={`Bạn đang nhận lô máu cho phiếu của BS ${scannedBatch.doctorName || 'khác'}. Vui lòng nhập chính xác Mã người bệnh.`}
-                                                    />
-                                                    <Input
-                                                        size="large"
-                                                        placeholder={`Nhập mã người bệnh (ví dụ: ${scannedBatch.patientCode})`}
-                                                        value={expectedPatientCode}
-                                                        onChange={(e) => setExpectedPatientCode(e.target.value)}
-                                                        disabled={confirmReceiveMutation.isPending}
-                                                    />
+                                            {scannedBatch.status === 'DISPATCHED' && (
+                                                <div style={{ display: 'grid', gap: 10 }}>
+                                                    {requiresPatientVerify && (
+                                                        <div style={{ display: 'grid', gap: 8 }}>
+                                                            <Alert
+                                                                type="warning"
+                                                                showIcon
+                                                                message="Nhận hộ trong khoa — Bắt buộc đối soát mã người bệnh"
+                                                                description={`Bạn đang nhận lô máu cho phiếu của BS ${scannedBatch.doctorName || 'khác'}. Vui lòng nhập chính xác Mã người bệnh.`}
+                                                            />
+                                                            <Input
+                                                                size="large"
+                                                                placeholder="Nhập hoặc quét mã người bệnh đối soát..."
+                                                                value={expectedPatientCode}
+                                                                onChange={(e) => setExpectedPatientCode(e.target.value)}
+                                                                disabled={confirmReceiveMutation.isPending}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                    <div>
+                                                        <label
+                                                            style={{ display: 'block', fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 6 }}
+                                                        >
+                                                            Số lượng túi máu vật lý kiểm đếm được <span style={{ color: 'var(--c-danger)' }}>*</span>
+                                                        </label>
+                                                        <InputNumber
+                                                            size="large"
+                                                            min={1}
+                                                            precision={0}
+                                                            style={{ width: '100%' }}
+                                                            placeholder="Nhập số lượng túi bạn đếm được tại quầy..."
+                                                            value={confirmedBagCount}
+                                                            onChange={(val) => setConfirmedBagCount(typeof val === 'number' ? val : null)}
+                                                            disabled={confirmReceiveMutation.isPending}
+                                                        />
+                                                    </div>
                                                 </div>
                                             )}
 
