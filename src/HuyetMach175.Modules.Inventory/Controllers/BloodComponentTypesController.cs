@@ -48,11 +48,11 @@ public class BloodComponentTypesController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [HasPermission("INVENTORY_EDIT")]
+    [HasPermission("SYSTEM_CONFIG_EDIT")]
     [EndpointSummary("Cập nhật cấu hình nghiệp vụ của loại chế phẩm máu")]
     [EndpointDescription(
         "Cập nhật dải nhiệt độ bảo quản (`minTemp`, `maxTemp`), hạn sử dụng (`lifeDays`), quy tắc tái nhập kho (`allowRestock`, `maxOutsideMinutesForRestock`, `maxRestockCount`) và nhóm hòa hợp miễn dịch (`compatibilityRuleType`: `RBC`, `PLASMA`, `PLATELET`).\n\n" +
-        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **INVENTORY_EDIT**.")]
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **SYSTEM_CONFIG_EDIT** (Trưởng khoa NHM / Quản trị hệ thống).")]
     [ProducesResponseType(typeof(BloodComponentTypeDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

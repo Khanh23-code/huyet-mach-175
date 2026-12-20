@@ -53,7 +53,11 @@ public class PermissionAuthorizationHandler : AuthorizationHandler<PermissionReq
             return list.ToHashSet();
         });
 
-        if (codes is not null && codes.Contains(requirement.Permission))
+        var requiredPermissions = requirement.Permission.Split(
+            ',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (codes is not null && requiredPermissions.Any(codes.Contains))
         {
             context.Succeed(requirement);
         }

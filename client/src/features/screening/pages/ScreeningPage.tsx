@@ -138,7 +138,7 @@ export default function ScreeningPage() {
                         <ScreeningWorkspace
                             key={detail.appointmentId}
                             detail={detail}
-                            canEdit={can(PERMISSIONS.SCREENING_EDIT)}
+                            canEdit={can(PERMISSIONS.SCREENING_APPROVE)}
                             onSaved={handleSaved}
                         />
                     )}

@@ -70,19 +70,31 @@ export default function ClinicalBloodRequestsPage() {
     const [searchParams] = useSearchParams()
     const queryClient = useQueryClient()
     const { displayName, user } = useCurrentUser()
-    const { can } = usePermission()
+    const { can, canAny } = usePermission()
 
     const canViewRequests = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
     const canEditRequests = can(PERMISSIONS.BLOOD_REQUEST_EDIT)
+    const canReceiveOrTransfuse = canAny([PERMISSIONS.BLOOD_HANDOVER_EDIT, PERMISSIONS.TRANSFUSION_EDIT])
+    const canCreateReturns = can(PERMISSIONS.BLOOD_RETURN_EDIT)
 
-    const initialTab = searchParams.get('tab') === 'returns'
-        ? 'returns'
-        : searchParams.get('tab') === 'create'
-          ? 'create'
-          : 'list'
+    const requestedTab = searchParams.get('tab')
+    const initialTab: 'list' | 'create' | 'returns' =
+        requestedTab === 'returns' && canCreateReturns
+            ? 'returns'
+            : requestedTab === 'create' && canEditRequests
+              ? 'create'
+              : 'list'
 
     // Tab active: 'list' | 'create' | 'returns' (Nhận bàn giao điều hướng sang màn hình riêng /clinical/handovers)
     const [activeTab, setActiveTab] = useState<'list' | 'create' | 'returns'>(initialTab)
+
+    useEffect(() => {
+        if (activeTab === 'create' && !canEditRequests) {
+            setActiveTab('list')
+        } else if (activeTab === 'returns' && !canCreateReturns) {
+            setActiveTab('list')
+        }
+    }, [activeTab, canEditRequests, canCreateReturns])
 
     // Filter state cho tab Danh sách
     const [searchKeyword, setSearchKeyword] = useState('')
@@ -112,7 +124,10 @@ export default function ClinicalBloodRequestsPage() {
     const {
         data: pendingSessions,
         refetch: refetchPendingSessions,
-    } = usePendingHandoverSessions(undefined, { enabled: canViewRequests, refetchInterval: 15000 })
+    } = usePendingHandoverSessions(undefined, {
+        enabled: canViewRequests && canReceiveOrTransfuse,
+        refetchInterval: 15000,
+    })
     const pendingCount = pendingSessions?.length || 0
 
     // Component types
@@ -620,28 +635,34 @@ export default function ClinicalBloodRequestsPage() {
                         >
                             <span>Danh sách phiếu</span>
                         </button>
-                        <button
-                            type="button"
-                            className={`clinical-tab-btn ${activeTab === 'create' ? 'is-active' : ''}`}
-                            onClick={() => setActiveTab('create')}
-                        >
-                            <span>Lập phiếu yêu cầu mới</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="clinical-tab-btn"
-                            onClick={() => navigate('/clinical/handovers')}
-                        >
-                            <span>Nhận bàn giao</span>
-                            {pendingCount > 0 && <span className="tab-badge">{pendingCount}</span>}
-                        </button>
-                        <button
-                            type="button"
-                            className={`clinical-tab-btn ${activeTab === 'returns' ? 'is-active' : ''}`}
-                            onClick={() => setActiveTab('returns')}
-                        >
-                            <span>Lập phiếu hoàn trả</span>
-                        </button>
+                        {canEditRequests && (
+                            <button
+                                type="button"
+                                className={`clinical-tab-btn ${activeTab === 'create' ? 'is-active' : ''}`}
+                                onClick={() => setActiveTab('create')}
+                            >
+                                <span>Lập phiếu yêu cầu mới</span>
+                            </button>
+                        )}
+                        {canReceiveOrTransfuse && (
+                            <button
+                                type="button"
+                                className="clinical-tab-btn"
+                                onClick={() => navigate('/clinical/handovers')}
+                            >
+                                <span>Nhận bàn giao</span>
+                                {pendingCount > 0 && <span className="tab-badge">{pendingCount}</span>}
+                            </button>
+                        )}
+                        {canCreateReturns && (
+                            <button
+                                type="button"
+                                className={`clinical-tab-btn ${activeTab === 'returns' ? 'is-active' : ''}`}
+                                onClick={() => setActiveTab('returns')}
+                            >
+                                <span>Lập phiếu hoàn trả</span>
+                            </button>
+                        )}
                     </div>
                 }
             />
@@ -835,7 +856,7 @@ export default function ClinicalBloodRequestsPage() {
                     />
 
                     {/* Nút nổi quét nhận bàn giao góc dưới -> mở Màn hình 3 */}
-                    {canEditRequests && (
+                    {canReceiveOrTransfuse && (
                         <div className="floating-action-bar">
                             <Button
                                 type="primary"
@@ -851,7 +872,7 @@ export default function ClinicalBloodRequestsPage() {
             )}
 
             {/* Tab: Lập phiếu yêu cầu mới / Chỉnh sửa phiếu nháp */}
-            {activeTab === 'create' && (
+            {activeTab === 'create' && canEditRequests && (
                 <SectionCard
                     title={
                         editingDraft
@@ -1105,7 +1126,7 @@ export default function ClinicalBloodRequestsPage() {
             )}
 
             {/* Tab: Lập phiếu hoàn trả (Màn hình 5) */}
-            {activeTab === 'returns' && <ClinicalReturnCreatePanel />}
+            {activeTab === 'returns' && canCreateReturns && <ClinicalReturnCreatePanel />}
 
             {/* Modal Chọn bệnh nhân từ HIS */}
             <SelectPatientHisModal

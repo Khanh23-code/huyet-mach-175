@@ -18,6 +18,7 @@ export function useWorkCampaign() {
     const requireCampaign = canAny([
         PERMISSIONS.APPOINTMENTS_EDIT,
         PERMISSIONS.SCREENING_EDIT,
+        PERMISSIONS.SCREENING_APPROVE,
         PERMISSIONS.SESSION_EDIT,
     ])
     const campaign = useWorkCampaignStore((s) => s.campaign)

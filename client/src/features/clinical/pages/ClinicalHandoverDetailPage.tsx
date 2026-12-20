@@ -45,7 +45,7 @@ export default function ClinicalHandoverDetailPage() {
 
     const { displayName, roleLabel } = useCurrentUser()
     const { can } = usePermission()
-    const canEdit = can(PERMISSIONS.BLOOD_REQUEST_EDIT)
+    const canEdit = can(PERMISSIONS.BLOOD_HANDOVER_EDIT)
     const confirmReceiveMutation = useConfirmReceiveHandoverBatch()
 
     const validParam = rawParam ? decodeURIComponent(rawParam).trim() : null

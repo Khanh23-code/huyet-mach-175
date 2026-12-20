@@ -129,7 +129,7 @@ export default function ComponentTypesConfigPanel() {
                         width: 110,
                         align: 'right',
                         render: (_, r) => (
-                            <Can do={PERMISSIONS.INVENTORY_EDIT}>
+                            <Can do={PERMISSIONS.SYSTEM_CONFIG_EDIT}>
                                 <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
                                     Chỉnh sửa
                                 </Button>

@@ -1,36 +1,78 @@
 export const ROLE_PRESETS: Record<string, string[]> = {
-    SYS: ['USERS_VIEW', 'USERS_EDIT', 'ROLES_VIEW', 'ROLES_EDIT', 'AUDIT_VIEW'],
+    SYS: ['USERS_VIEW', 'USERS_EDIT', 'ROLES_VIEW', 'ROLES_EDIT', 'SYSTEM_CONFIG_EDIT', 'AUDIT_VIEW'],
     MGT: ['*_VIEW', 'CAMPAIGN_APPROVE', 'CAMPAIGN_CANCEL', 'DISPOSAL_APPROVE', '!USERS_*', '!ROLES_*'],
-    CLIN: [
+    CLIN_DOCTOR: [
         'BLOOD_REQUEST_VIEW',
         'BLOOD_REQUEST_EDIT',
         'BLOOD_REQUEST_CANCEL',
         'BLOOD_RETURN_VIEW',
+    ],
+    CLIN_NURSE: [
+        'BLOOD_REQUEST_VIEW',
+        'BLOOD_HANDOVER_EDIT',
+        'TRANSFUSION_EDIT',
+        'BLOOD_RETURN_VIEW',
         'BLOOD_RETURN_EDIT',
     ],
-    BBNK: [
+    SCREENING_DOCTOR: [
+        'CAMPAIGN_VIEW',
+        'DONORS_VIEW',
+        'APPOINTMENTS_VIEW',
+        'SURVEY_VIEW',
+        'SURVEY_EDIT',
+        'SCREENING_VIEW',
+        'SCREENING_EDIT',
+        'SCREENING_APPROVE',
+    ],
+    PHLEBOTOMIST: [
+        'CAMPAIGN_VIEW',
+        'DONORS_VIEW',
+        'DONORS_EDIT',
+        'APPOINTMENTS_VIEW',
+        'APPOINTMENTS_EDIT',
+        'APPOINTMENTS_CANCEL',
+        'SURVEY_VIEW',
+        'SCREENING_VIEW',
+        'SCREENING_EDIT',
+        'SESSION_VIEW',
+        'SESSION_EDIT',
+    ],
+    INVENTORY_TECH: [
         'CAMPAIGN_VIEW',
         'CAMPAIGN_EDIT',
         'DONORS_VIEW',
-        'SCREENING_VIEW',
         'SESSION_VIEW',
-        'INVENTORY_*',
-        'LAB_*',
-        'PROCESSING_*',
+        'INVENTORY_VIEW',
+        'INVENTORY_EDIT',
         'DISPOSAL_VIEW',
         'DISPOSAL_EDIT',
         'BLOOD_REQUEST_VIEW',
+        'BLOOD_REQUEST_ALL_VIEW',
         'BLOOD_REQUEST_APPROVE',
         'BLOOD_RETURN_VIEW',
+        'BLOOD_RETURN_ALL_VIEW',
         'BLOOD_RETURN_APPROVE',
     ],
-    DON: ['CAMPAIGN_VIEW', 'DONORS_*', 'APPOINTMENTS_*', 'SURVEY_*', 'SCREENING_*', 'SESSION_*'],
+    LAB_TECH: ['INVENTORY_VIEW', 'LAB_VIEW', 'LAB_EDIT'],
+    PROCESSING_TECH: ['INVENTORY_VIEW', 'PROCESSING_VIEW', 'PROCESSING_EDIT'],
+    BB_HEAD: [
+        'CAMPAIGN_VIEW',
+        'INVENTORY_VIEW',
+        'INVENTORY_APPROVE',
+        'LAB_VIEW',
+        'LAB_APPROVE',
+        'PROCESSING_VIEW',
+        'DISPOSAL_VIEW',
+        'DISPOSAL_APPROVE',
+        'BLOOD_REQUEST_VIEW',
+        'BLOOD_REQUEST_ALL_VIEW',
+        'BLOOD_RETURN_VIEW',
+        'BLOOD_RETURN_ALL_VIEW',
+        'SYSTEM_CONFIG_EDIT',
+        'AUDIT_VIEW',
+    ],
 }
 
-/**
- * VÁ TẠM nhãn hiển thị do seed BE đang ghi sai.
- * Xóa entry tương ứng khi BE sửa DbInitializer.
- */
 export const MODULE_LABEL_OVERRIDES: Record<string, { name?: string; description?: string }> = {
     SCREENING: { name: 'Khám sàng lọc', description: 'Quản lý khám sàng lọc lâm sàng' },
 }

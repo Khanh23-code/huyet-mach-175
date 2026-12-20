@@ -158,11 +158,11 @@ public class BloodHandoversController : ControllerBase
     }
 
     [HttpPost("batches/{batchCode}/receive")]
-    [HasPermission("BLOOD_REQUEST_EDIT")]
-    [EndpointSummary("Xác nhận tiếp nhận cả lô bàn giao bằng 1 lần quét mã lô (Bước 3 - CLIN)")]
+    [HasPermission("BLOOD_HANDOVER_EDIT")]
+    [EndpointSummary("Xác nhận tiếp nhận cả lô bàn giao bằng 1 lần quét mã lô (Bước 3 - CLIN_NURSE)")]
     [EndpointDescription(
         "Điều dưỡng khoa lâm sàng đối chiếu số lượng vật lý khớp với màn hình và xác nhận nhận cả lô `DISPATCHED` -> `RECEIVED`. Đồng loạt chuyển toàn bộ túi máu trong lô sang `ISSUED`, giải phóng vị trí tủ, hoàn tất phân bổ và ghi `BloodBagStatusLog` cho từng túi.\n\n" +
-        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_EDIT** (vai trò CLIN).")]
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_HANDOVER_EDIT** (vai trò Điều dưỡng Lâm sàng).")]
     [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -227,8 +227,8 @@ public class BloodHandoversController : ControllerBase
     }
 
     [HttpPost("sessions/{sessionId:guid}/confirm")]
-    [HasPermission("BLOOD_REQUEST_EDIT")]
-    [EndpointSummary("Quét đối soát & xác nhận nhận lô túi máu tại quầy (Pha 2 - CLIN)")]
+    [HasPermission("BLOOD_HANDOVER_EDIT")]
+    [EndpointSummary("Quét đối soát & xác nhận nhận lô túi máu tại quầy (Pha 2 - CLIN_NURSE)")]
     [EndpointDescription(
         "Nhân sự Lâm sàng quét xác nhận đủ 100% barcode túi máu trong phiên bàn giao đang `PENDING` (chưa hết hạn).\n\n" +
         "**Quy tắc nghiệp vụ (Transaction):**\n" +
@@ -236,12 +236,12 @@ public class BloodHandoversController : ControllerBase
         "- Chuyển phiên sang `CONFIRMED`, đồng loạt chuyển các túi trong phiên từ `RESERVED` sang `ISSUED`, giải phóng vị trí tủ (`LocationId = null`), cập nhật `blood_allocations` sang `COMPLETED` (`issued_by`, `issued_at`, `received_by`).\n" +
         "- Nếu toàn bộ chế phẩm của phiếu đã giữ chỗ đủ và mọi lượt phân bổ đã hoàn tất, tự động chốt `blood_requests.status = COMPLETED`.\n" +
         "- Ghi vết đầy đủ `audit_logs` và `blood_bag_status_logs` (`RESERVED` -> `ISSUED`).\n\n" +
-        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_EDIT** (vai trò CLIN).\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_HANDOVER_EDIT** (vai trò Điều dưỡng Lâm sàng).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Bàn giao thành công.\n" +
         "- 400 BadRequest: Phiên đã hết hạn/đã hủy, danh sách barcode quét không khớp đủ, hoặc thiếu/sai `expectedPatientCode` khi nhận hộ.\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
-        "- 403 Forbidden: Không có quyền BLOOD_REQUEST_EDIT hoặc khác khoa điều trị.\n" +
+        "- 403 Forbidden: Không có quyền BLOOD_HANDOVER_EDIT hoặc khác khoa điều trị.\n" +
         "- 404 NotFound: Không tìm thấy phiên bàn giao.\n" +
         "- 409 Conflict: Phiên bàn giao đã được xác nhận trước đó.")]
     [ProducesResponseType(typeof(HandoverSessionDto), StatusCodes.Status200OK)]
@@ -318,7 +318,7 @@ public class BloodHandoversController : ControllerBase
     }
 
     [HttpPost("clinical/confirm-transfusion")]
-    [HasPermission("BLOOD_REQUEST_EDIT")]
+    [HasPermission("TRANSFUSION_EDIT")]
     [EndpointSummary("Xác nhận bắt đầu truyền máu thực tế tại giường (`ISSUED` -> `TRANSFUSED`)")]
     [EndpointDescription(
         "Lâm sàng xác nhận mở túi và bắt đầu truyền máu cho người bệnh, khóa vĩnh viễn khả năng hoàn trả túi máu.\n\n" +
@@ -327,12 +327,12 @@ public class BloodHandoversController : ControllerBase
         "- Bắt buộc truyền `expectedPatientCode` khớp với mã người bệnh trên phiếu để đối chiếu an toàn tại giường.\n" +
         "- Túi phải đang ở trạng thái `ISSUED` và chưa hết hạn sử dụng (`ExpiredAt > now`).\n" +
         "- Chuyển trạng thái túi máu sang `TRANSFUSED` (trạng thái kết thúc vĩnh viễn) và ghi vết kép `audit_logs`, `blood_bag_status_logs` (`ISSUED` -> `TRANSFUSED`).\n\n" +
-        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_EDIT** (vai trò CLIN).\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **TRANSFUSION_EDIT** (vai trò Điều dưỡng Lâm sàng).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Xác nhận truyền máu thành công.\n" +
         "- 400 BadRequest: Túi hết hạn, không ở `ISSUED`, hoặc lệch thông tin đối soát.\n" +
         "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
-        "- 403 Forbidden: Không có quyền BLOOD_REQUEST_EDIT hoặc khác khoa điều trị.\n" +
+        "- 403 Forbidden: Không có quyền TRANSFUSION_EDIT hoặc khác khoa điều trị.\n" +
         "- 404 NotFound: Không tìm thấy túi máu hoặc lượt cấp phát.\n" +
         "- 409 Conflict: Túi đã `TRANSFUSED` hoặc đang có phiếu hoàn trả chờ kiểm định.")]
     [ProducesResponseType(typeof(ConfirmTransfusionResponse), StatusCodes.Status200OK)]
