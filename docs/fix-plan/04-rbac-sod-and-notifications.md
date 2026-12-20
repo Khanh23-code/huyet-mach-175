@@ -18,7 +18,7 @@
 
 ---
 
-## NHÓM 4B — KÍCH HOẠT HỆ THỐNG CẢNH BÁO KHẨN REAL-TIME & NOTIFICATION PIPELINE
+## [x] NHÓM 4B — KÍCH HOẠT HỆ THỐNG CẢNH BÁO KHẨN REAL-TIME & NOTIFICATION PIPELINE
 
 > **Mục tiêu:** Đưa hạ tầng `Modules.Notifications` vốn đã có sẵn (Outbox + Email Queue + Inbox) vào chạy thực tế cho toàn bộ sự kiện hiện có và sẵn sàng móc nối cho sự kiện mới ở Phần 5–6.
 
