@@ -48,6 +48,8 @@ export default function CoordinationQueuePage() {
     const [reviewedRequestIds, setReviewedRequestIds] = useState<Record<string, boolean>>({})
     const [activeItemId, setActiveItemId] = useState<string | null>(null)
     const [includeCompatible, setIncludeCompatible] = useState<boolean>(false)
+    const [allowEmergencyRhOverride, setAllowEmergencyRhOverride] = useState<boolean>(false)
+    const [emergencyOverrideReason, setEmergencyOverrideReason] = useState<string>('')
     const [selectedBagIds, setSelectedBagIds] = useState<string[]>([])
 
     const [showRejectModal, setShowRejectModal] = useState<boolean>(false)
@@ -77,6 +79,8 @@ export default function CoordinationQueuePage() {
             setActiveItemId(null)
         }
         setSelectedBagIds([])
+        setAllowEmergencyRhOverride(false)
+        setEmergencyOverrideReason('')
     }, [requestDetail])
 
     useEffect(() => {
@@ -96,11 +100,12 @@ export default function CoordinationQueuePage() {
         activeItemId,
         includeCompatible,
         activeTab === 'allocation' && canEnterAllocationTab,
+        allowEmergencyRhOverride,
     )
 
     useEffect(() => {
         setSelectedBagIds([])
-    }, [activeItemId, includeCompatible])
+    }, [activeItemId, includeCompatible, allowEmergencyRhOverride])
 
     const currentItem: BloodRequestItemDetailDto | null = useMemo(() => {
         if (!requestDetail || !requestDetail.items || !activeItemId) return null
@@ -147,6 +152,13 @@ export default function CoordinationQueuePage() {
         }
 
         const selectedBagsDetail = availableBags.filter((b) => selectedBagIds.includes(b.bagId))
+        const usesRhOverride = selectedBagsDetail.some((b) => b.compatibilityTier === 'EMERGENCY_RH_OVERRIDE')
+        const trimmedOverrideReason = emergencyOverrideReason.trim()
+
+        if (usesRhOverride && trimmedOverrideReason.length < 5) {
+            message.warning('Vui lòng nhập lý do & xác nhận bác sĩ (tối thiểu 5 ký tự) cho ngoại lệ cấp cứu Rh(D).')
+            return
+        }
 
         Modal.confirm({
             title: 'Xác nhận giữ chỗ túi máu',
@@ -162,9 +174,19 @@ export default function CoordinationQueuePage() {
                         {selectedBagsDetail.map((b) => (
                             <li key={b.bagId}>
                                 <code>{b.barcode}</code> ({b.bloodType} - {b.volumeMl}ml)
+                                {b.requiresAntiDProphylaxis ? ' [Cảnh báo Anti-D]' : ''}
                             </li>
                         ))}
                     </ul>
+                    {usesRhOverride && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            style={{ marginTop: 8 }}
+                            message="Đang áp dụng ngoại lệ cấp cứu Rh(D)"
+                            description={trimmedOverrideReason}
+                        />
+                    )}
                 </div>
             ),
             okText: 'Xác nhận giữ chỗ',
@@ -174,7 +196,11 @@ export default function CoordinationQueuePage() {
                     const res = await allocateMutation.mutateAsync({
                         requestId: selectedRequestId,
                         requestItemId: activeItemId,
-                        data: { bagIds: selectedBagIds },
+                        data: {
+                            bagIds: selectedBagIds,
+                            allowEmergencyRhOverride: usesRhOverride,
+                            emergencyOverrideReason: usesRhOverride ? trimmedOverrideReason : undefined,
+                        },
                     })
                     setSelectedBagIds([])
                     setAllocateResult(res)
@@ -328,6 +354,8 @@ export default function CoordinationQueuePage() {
                                     currentItem={currentItem}
                                     remainingUnits={remainingUnits}
                                     includeCompatible={includeCompatible}
+                                    allowEmergencyRhOverride={allowEmergencyRhOverride}
+                                    emergencyOverrideReason={emergencyOverrideReason}
                                     availableBags={availableBags}
                                     bagsLoading={bagsLoading}
                                     bagsError={bagsError}
@@ -337,6 +365,11 @@ export default function CoordinationQueuePage() {
                                     allocateSubmitting={allocateMutation.isPending}
                                     onSelectItem={setActiveItemId}
                                     onToggleCompatible={setIncludeCompatible}
+                                    onToggleEmergencyRhOverride={(val) => {
+                                        setAllowEmergencyRhOverride(val)
+                                        if (!val) setEmergencyOverrideReason('')
+                                    }}
+                                    onEmergencyOverrideReasonChange={setEmergencyOverrideReason}
                                     onToggleBag={handleToggleBag}
                                     onConfirmAllocate={handleConfirmAllocate}
                                 />

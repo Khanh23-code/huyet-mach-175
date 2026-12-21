@@ -21,7 +21,13 @@ public class BloodBagStatusLogConfiguration : IEntityTypeConfiguration<BloodBagS
             .HasMaxLength(50);
 
         builder.Property(l => l.Notes)
-            .HasMaxLength(255);
+            .HasMaxLength(1000);
+
+        builder.Property(l => l.ReasonCode)
+            .HasMaxLength(50);
+
+        builder.Property(l => l.Temperature)
+            .HasPrecision(5, 2);
 
         builder.HasIndex(l => l.BagId)
             .HasDatabaseName("idx_blood_bag_status_logs_bag_id");
@@ -32,7 +38,7 @@ public class BloodBagStatusLogConfiguration : IEntityTypeConfiguration<BloodBagS
         builder.HasOne(l => l.BloodBag)
             .WithMany(b => b.StatusLogs)
             .HasForeignKey(l => l.BagId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(l => l.PerformedByUser)
             .WithMany()

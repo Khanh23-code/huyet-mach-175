@@ -2,7 +2,15 @@ import { useCallback, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { parseApiError } from '@/services/apiError'
 import { componentTypesConfigApi, locationsApi, stockApi } from './stockApi'
-import { markOfflineError, removeOffline, toRequest, useOfflineQueue } from './offlineQueue'
+import {
+    acquireOfflineSyncLock,
+    isOfflineExpired,
+    markOfflineError,
+    releaseOfflineSyncLock,
+    removeOffline,
+    toRequest,
+    useOfflineQueue,
+} from './offlineQueue'
 import { isNetworkError } from '@/shared/utils/network'
 import type {
     BagQuery, ExpiringQuery, LocationQuery, OfflineTransition, RelocateRequest, StorageLocationInput,
@@ -105,16 +113,25 @@ export const useTransitionBag = () => {
     return useMutation({ mutationFn: (b: TransitionRequest) => stockApi.transition(b), onSuccess: done })
 }
 
-/** Gửi lại các lệnh trong hàng đợi ngoại tuyến. */
+/** Gửi lại các lệnh trong hàng đợi ngoại tuyến (có kiểm tra TTL 2 giờ & khóa đa tab). */
 export const useOfflineSync = () => {
     const items = useOfflineQueue()
     const done = useInvalidate()
     const [busyId, setBusyId] = useState<string | null>(null)
     const [syncing, setSyncing] = useState(false)
 
-    /** true = gửi xong; false = giữ lại (mất mạng hoặc BE từ chối). */
+    /** true = gửi xong; false = giữ lại (mất mạng, hết hạn TTL, đang khóa ở tab khác, hoặc BE từ chối). */
     const syncOne = useCallback(
-        async (item: OfflineTransition) => {
+        async (item: OfflineTransition, skipLock = false) => {
+            if (isOfflineExpired(item)) {
+                markOfflineError(item.id, 'Lệnh đã quá thời hạn 2 giờ, không thể gửi lại. Vui lòng quét lại túi máu.')
+                return false
+            }
+
+            if (!skipLock && !acquireOfflineSyncLock()) {
+                return false
+            }
+
             setBusyId(item.id)
             try {
                 await stockApi.transition(toRequest(item))
@@ -126,6 +143,7 @@ export const useOfflineSync = () => {
                 return false
             } finally {
                 setBusyId(null)
+                if (!skipLock) releaseOfflineSyncLock()
             }
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -133,14 +151,26 @@ export const useOfflineSync = () => {
     )
 
     const syncAll = useCallback(async () => {
+        if (!acquireOfflineSyncLock()) {
+            return { sent: 0, lockedByOtherTab: true }
+        }
+
         setSyncing(true)
         let ok = 0
-        for (const it of items) {
-            if (await syncOne(it)) ok++
-            else if (!navigator.onLine) break
+        try {
+            for (const it of items) {
+                if (isOfflineExpired(it)) {
+                    markOfflineError(it.id, 'Lệnh đã quá thời hạn 2 giờ, vui lòng quét lại túi máu.')
+                    continue
+                }
+                if (await syncOne(it, true)) ok++
+                else if (!navigator.onLine) break
+            }
+            return { sent: ok, lockedByOtherTab: false }
+        } finally {
+            setSyncing(false)
+            releaseOfflineSyncLock()
         }
-        setSyncing(false)
-        return ok
     }, [items, syncOne])
 
     return { items, busyId, syncing, syncOne, syncAll }

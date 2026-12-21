@@ -10,6 +10,7 @@ public interface IAuditContextAccessor
 {
     Guid? GetCurrentUserId();
     string? GetClientIpAddress();
+    string? GetCorrelationId();
 }
 
 public sealed class HttpAuditContextAccessor : IAuditContextAccessor
@@ -42,24 +43,28 @@ public sealed class HttpAuditContextAccessor : IAuditContextAccessor
             return null;
         }
 
-        var forwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(forwardedFor))
-        {
-            var firstIp = forwardedFor.Split(',')[0].Trim();
-            if (!string.IsNullOrWhiteSpace(firstIp))
-            {
-                return AuditLogHelper.TruncateSafe(firstIp, 45);
-            }
-        }
-
+        // Sau khi bật app.UseForwardedHeaders(), RemoteIpAddress đã được chuẩn hóa từ reverse proxy tin cậy.
         var remoteIp = context.Connection.RemoteIpAddress?.ToString();
         return string.IsNullOrWhiteSpace(remoteIp) ? null : AuditLogHelper.TruncateSafe(remoteIp, 45);
+    }
+
+    public string? GetCorrelationId()
+    {
+        var context = _httpContextAccessor.HttpContext;
+        if (context == null)
+        {
+            return null;
+        }
+
+        var headerId = context.Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        var raw = !string.IsNullOrWhiteSpace(headerId) ? headerId : context.TraceIdentifier;
+        return string.IsNullOrWhiteSpace(raw) ? null : AuditLogHelper.TruncateSafe(raw, 64);
     }
 }
 
 public static class AuditLogHelper
 {
-    public const int MaxNoteLength = 255;
+    public const int MaxNoteLength = 1000;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -103,7 +108,8 @@ public static class AuditLogHelper
         Guid? performedBy,
         string? changeReason,
         string? ipAddress = null,
-        DateTime? createdAtUtc = null)
+        DateTime? createdAtUtc = null,
+        string? correlationId = null)
     {
         return new AuditLog
         {
@@ -116,6 +122,7 @@ public static class AuditLogHelper
             PerformedBy = performedBy,
             IpAddress = TruncateSafe(ipAddress, 45),
             ChangeReason = TruncateSafe(changeReason, MaxNoteLength),
+            CorrelationId = TruncateSafe(correlationId, 64),
             CreatedAt = createdAtUtc ?? DateTime.UtcNow
         };
     }
@@ -127,7 +134,9 @@ public static class AuditLogHelper
         Guid? performedById,
         Guid? auditLogId,
         string? notes,
-        DateTime? createdAtUtc = null)
+        DateTime? createdAtUtc = null,
+        string? reasonCode = null,
+        decimal? temperature = null)
     {
         return new BloodBagStatusLog
         {
@@ -138,6 +147,8 @@ public static class AuditLogHelper
             PerformedById = performedById,
             AuditLogId = auditLogId,
             Notes = TruncateSafe(notes, MaxNoteLength),
+            ReasonCode = TruncateSafe(reasonCode, 50),
+            Temperature = temperature,
             CreatedAt = createdAtUtc ?? DateTime.UtcNow
         };
     }

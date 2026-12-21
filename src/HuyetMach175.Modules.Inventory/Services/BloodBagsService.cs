@@ -9,6 +9,7 @@ using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using HuyetMach175.Modules.Inventory.Processing;
 
 namespace HuyetMach175.Modules.Inventory.Services;
@@ -16,10 +17,12 @@ namespace HuyetMach175.Modules.Inventory.Services;
 public class BloodBagsService : IBloodBagsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IMemoryCache? _cache;
 
-    public BloodBagsService(ApplicationDbContext context)
+    public BloodBagsService(ApplicationDbContext context, IMemoryCache? cache = null)
     {
         _context = context;
+        _cache = cache;
     }
 
     public async Task<ReceiveBloodBagResponse> ReceiveBloodBagAsync(ReceiveBloodBagRequest request, Guid userId, string? ipAddress)
@@ -29,10 +32,18 @@ public class BloodBagsService : IBloodBagsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Mã barcode túi máu không được để trống.");
         }
 
-        if (request.ReceivedTemperature < 2.0m || request.ReceivedTemperature > 10.0m)
+        if (request.IntendedForPlatelets)
+        {
+            if (request.ReceivedTemperature < 20.0m || request.ReceivedTemperature > 24.0m)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Nhiệt độ tiếp nhận không đạt chuẩn tách tiểu cầu ({request.ReceivedTemperature:0.#}°C). Theo TT 26/2013/TT-BYT, túi máu toàn phần dự kiến tách tiểu cầu phải vận chuyển ở 20.0°C đến 24.0°C.");
+            }
+        }
+        else if (request.ReceivedTemperature < 2.0m || request.ReceivedTemperature > 10.0m)
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
-                $"Nhiệt độ tiếp nhận không đạt chuẩn an toàn ({request.ReceivedTemperature:0.#}°C). Nhiệt độ vận chuyển/tiếp nhận túi máu phải nằm trong khoảng từ 2.0°C đến 10.0°C.");
+                $"Nhiệt độ tiếp nhận không đạt chuẩn an toàn ({request.ReceivedTemperature:0.#}°C). Nhiệt độ vận chuyển/tiếp nhận túi máu phải nằm trong khoảng từ 2.0°C đến 10.0°C (hoặc chọn chế độ tách tiểu cầu 20.0°C–24.0°C).");
         }
 
         var normalizedBarcode = request.Barcode.Trim();
@@ -54,10 +65,18 @@ public class BloodBagsService : IBloodBagsService
                 $"Túi máu đang ở trạng thái '{bloodBag.Status}'. Chỉ túi máu mới thu gom ('NEWLY_COLLECTED') mới có thể tiếp nhận vào Viện.");
         }
 
-        if (bloodBag.ExpiredAt <= DateTime.UtcNow)
+        var nowUtc = DateTime.UtcNow;
+
+        if (bloodBag.ExpiredAt <= nowUtc)
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Túi máu '{bloodBag.Barcode}' đã hết hạn sử dụng, không thể tiếp nhận.");
+        }
+
+        if (request.IntendedForPlatelets && (nowUtc - bloodBag.CollectedAt).TotalHours > 8.0)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Túi máu '{bloodBag.Barcode}' đã quá 8 giờ kể từ lúc thu gom ({(nowUtc - bloodBag.CollectedAt).TotalHours:0.#} giờ), không còn đạt điều kiện vận chuyển 20–24°C để tách tiểu cầu theo TT 26/2013/TT-BYT.");
         }
 
         if (bloodBag.Session != null && bloodBag.Session.Status != SessionStatus.COMPLETED)
@@ -68,7 +87,7 @@ public class BloodBagsService : IBloodBagsService
         var location = await _context.StorageLocations
             .FirstOrDefaultAsync(l => l.LocationId == request.StorageLocationId);
 
-        ValidateIntakeLocation(location, request.StorageLocationId, bloodBag.ComponentType, "tiếp nhận");
+        await ValidateIntakeLocationAsync(location, request.StorageLocationId, bloodBag.ComponentType, "tiếp nhận", request.IntendedForPlatelets);
 
         var oldStatus = bloodBag.Status.ToString();
         var oldLocationId = bloodBag.LocationId;
@@ -86,10 +105,17 @@ public class BloodBagsService : IBloodBagsService
             RecordId = bloodBag.BagId,
             ActionType = ActionType.STATUS_CHANGE,
             OldState = JsonSerializer.Serialize(new { status = oldStatus, locationId = oldLocationId }),
-            NewState = JsonSerializer.Serialize(new { status = BagStatus.READY_TESTING.ToString(), locationId = location.LocationId, receivedTemperature = request.ReceivedTemperature }),
+            NewState = JsonSerializer.Serialize(new
+            {
+                status = BagStatus.READY_TESTING.ToString(),
+                locationId = location.LocationId,
+                receivedTemperature = request.ReceivedTemperature,
+                intendedForPlatelets = request.IntendedForPlatelets
+            }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Tiếp nhận túi máu về Viện. Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {location.RefrigeratorName} - {location.ShelfNumber}.",
+            ChangeReason = AuditLogHelper.TruncateSafe(
+                $"Tiếp nhận túi máu về Viện{(request.IntendedForPlatelets ? " (dự kiến tách tiểu cầu 20–24°C)" : string.Empty)}. Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {location.RefrigeratorName} - {location.ShelfNumber}."),
             CreatedAt = now
         };
         _context.AuditLogs.Add(auditLog);
@@ -102,7 +128,10 @@ public class BloodBagsService : IBloodBagsService
             ToStatus = BagStatus.READY_TESTING,
             PerformedById = userId,
             AuditLogId = auditLog.LogId,
-            Notes = $"Tiếp nhận về Viện. Nhiệt độ: {request.ReceivedTemperature:0.#}°C",
+            Notes = AuditLogHelper.TruncateSafe(
+                $"Tiếp nhận về Viện{(request.IntendedForPlatelets ? " (chờ tách PLT)" : string.Empty)}. Nhiệt độ: {request.ReceivedTemperature:0.#}°C"),
+            ReasonCode = request.IntendedForPlatelets ? "INTAKE_INTERNAL_PLT" : "INTAKE_INTERNAL",
+            Temperature = request.ReceivedTemperature,
             CreatedAt = now
         };
         _context.BloodBagStatusLogs.Add(statusLog);
@@ -153,7 +182,7 @@ public class BloodBagsService : IBloodBagsService
         var location = await _context.StorageLocations
             .FirstOrDefaultAsync(l => l.LocationId == request.StorageLocationId);
 
-        ValidateIntakeLocation(location, request.StorageLocationId, wb, "tiếp nhận ngoài viện");
+        await ValidateIntakeLocationAsync(location, request.StorageLocationId, wb, "tiếp nhận ngoài viện");
 
         var locationName = $"{location!.RefrigeratorName} - {location.ShelfNumber}";
 
@@ -236,7 +265,9 @@ public class BloodBagsService : IBloodBagsService
                 userId,
                 externalAuditLog.LogId,
                 externalChangeReason,
-                now));
+                now,
+                reasonCode: "INTAKE_EXTERNAL",
+                temperature: request.ReceivedTemperature));
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -320,16 +351,20 @@ public class BloodBagsService : IBloodBagsService
 
         var normalizedBarcode = barcode.Trim();
 
-        var bag = await _context.BloodBags
+        var bagEntry = await _context.BloodBags
             .AsNoTracking()
             .Include(b => b.ComponentType)
             .Include(b => b.Location)
-            .FirstOrDefaultAsync(b => b.Barcode == normalizedBarcode);
+            .Where(b => b.Barcode == normalizedBarcode)
+            .Select(b => new { Bag = b, RowVersion = EF.Property<uint>(b, "xmin") })
+            .FirstOrDefaultAsync();
 
-        if (bag == null)
+        if (bagEntry == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu với mã barcode '{barcode}'.");
         }
+
+        var bag = bagEntry.Bag;
 
         var logs = await _context.BloodBagStatusLogs
             .AsNoTracking()
@@ -338,6 +373,7 @@ public class BloodBagsService : IBloodBagsService
             .ToListAsync();
 
         var response = bag.ToScanResponse(logs);
+        response.RowVersion = bagEntry.RowVersion;
         if (bag.Status == BagStatus.LOCKED)
         {
             var unlockContext = await LoadUnlockContextAsync(bag);
@@ -410,6 +446,16 @@ public class BloodBagsService : IBloodBagsService
         }
 
         var normalizedBarcode = request.Barcode.Trim();
+        var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? null
+            : $"bag-transition-idem:{userId}:{request.IdempotencyKey.Trim()}";
+
+        if (idempotencyKey != null && _cache != null &&
+            _cache.TryGetValue(idempotencyKey, out TransitionBagStatusResponse? cachedResult) &&
+            cachedResult != null)
+        {
+            return cachedResult;
+        }
 
         var bag = await _context.BloodBags
             .Include(b => b.ComponentType)
@@ -419,6 +465,21 @@ public class BloodBagsService : IBloodBagsService
         if (bag == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu với mã barcode '{request.Barcode}'.");
+        }
+
+        if (request.ExpectedCurrentStatus.HasValue && bag.Status != request.ExpectedCurrentStatus.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Trạng thái túi máu '{bag.Barcode}' đã thay đổi từ '{BloodBagMappings.FormatLifecycleStatusLabel(request.ExpectedCurrentStatus.Value)}' sang '{BloodBagMappings.FormatLifecycleStatusLabel(bag.Status)}' trước khi đồng bộ. Vui lòng quét lại túi máu.");
+        }
+
+        var currentRowVersion = _context.Entry(bag).Property<uint>("xmin").CurrentValue;
+        if (request.ExpectedRowVersion.HasValue && currentRowVersion != request.ExpectedRowVersion.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                $"Dữ liệu túi máu '{bag.Barcode}' đã được cập nhật bởi thao tác khác trong thời gian ngoại tuyến. Vui lòng quét lại túi máu trước khi thực hiện.");
         }
 
         var now = DateTime.UtcNow;
@@ -459,11 +520,19 @@ public class BloodBagsService : IBloodBagsService
         }
         else if (request.TargetStatus == BagStatus.LOCKED)
         {
-            if (newLocation != null && !BagRules.IsZoneCompatibleWithStatus(newLocation.Zone, BagStatus.LOCKED))
+            if (newLocation != null)
             {
-                var locName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
-                throw new HttpException(StatusCodes.Status400BadRequest,
-                    $"Vị trí '{locName}' thuộc phân khu '{BagRules.StorageZoneHint(newLocation.Zone)}' ({newLocation.Zone}). Khi chỉ định vị trí mới cho túi máu tạm khóa (LOCKED), bắt buộc chọn tủ thuộc phân khu {BagRules.StorageZoneHint(StorageZone.DISPOSAL_HOLD)} ({StorageZone.DISPOSAL_HOLD}).");
+                if (!BagRules.IsZoneCompatibleWithStatus(newLocation.Zone, BagStatus.LOCKED))
+                {
+                    var locName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
+                    throw new HttpException(StatusCodes.Status400BadRequest,
+                        $"Vị trí '{locName}' thuộc phân khu '{BagRules.StorageZoneHint(newLocation.Zone)}' ({newLocation.Zone}). Khi chỉ định vị trí mới cho túi máu tạm khóa (LOCKED), bắt buộc chọn tủ thuộc phân khu {BagRules.StorageZoneHint(StorageZone.DISPOSAL_HOLD)} ({StorageZone.DISPOSAL_HOLD}).");
+                }
+
+                if (newLocation.LocationId != bag.LocationId)
+                {
+                    await EnsureLocationHasCapacityAsync(newLocation);
+                }
             }
         }
         else if (BagRules.GetRequiredZone(request.TargetStatus) is StorageZone requiredZone)
@@ -487,6 +556,10 @@ public class BloodBagsService : IBloodBagsService
                 var componentLabel = bag.ComponentType?.TypeName ?? bag.ComponentType?.TypeCode.ToString() ?? "máu toàn phần";
                 throw new HttpException(StatusCodes.Status400BadRequest,
                     $"Vị trí '{effectiveLocName}' ({effectiveLocation.TargetTemperature:0.#}°C) không phù hợp để bảo quản {componentLabel} (cần {BagRules.StorageHint(bag.ComponentType)}).");
+            }
+            if (newLocation != null && newLocation.LocationId != bag.LocationId)
+            {
+                await EnsureLocationHasCapacityAsync(newLocation);
             }
         }
 
@@ -541,7 +614,7 @@ public class BloodBagsService : IBloodBagsService
 
         await transaction.CommitAsync();
 
-        return new TransitionBagStatusResponse
+        var response = new TransitionBagStatusResponse
         {
             Barcode = bag.Barcode,
             PreviousStatus = oldStatus.ToString(),
@@ -561,6 +634,13 @@ public class BloodBagsService : IBloodBagsService
             UpdatedAt = now,
             Message = $"Cập nhật trạng thái túi máu thành công sang '{BloodBagMappings.FormatLifecycleStatusLabel(bag.Status)}'."
         };
+
+        if (idempotencyKey != null && _cache != null)
+        {
+            _cache.Set(idempotencyKey, response, TimeSpan.FromHours(2));
+        }
+
+        return response;
     }
 
     public async Task<RecentStatusLogsResponse> GetRecentStatusLogsAsync(int limit)
@@ -582,7 +662,12 @@ public class BloodBagsService : IBloodBagsService
         };
     }
 
-    private static void ValidateIntakeLocation(StorageLocation? location, Guid locationId, BloodComponentType? componentType, string intakeLabel)
+    private async Task ValidateIntakeLocationAsync(
+        StorageLocation? location,
+        Guid locationId,
+        BloodComponentType? componentType,
+        string intakeLabel,
+        bool intendedForPlatelets = false)
     {
         if (location == null)
         {
@@ -601,10 +686,22 @@ public class BloodBagsService : IBloodBagsService
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{locationName}' hiện đã đầy.");
         }
 
+        await EnsureLocationHasCapacityAsync(location);
+
         if (!BagRules.IsZoneCompatibleWithStatus(location.Zone, BagStatus.READY_TESTING))
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Vị trí '{locationName}' thuộc phân khu '{BagRules.StorageZoneHint(location.Zone)}' ({location.Zone}). Túi máu {intakeLabel} (READY_TESTING) bắt buộc phải lưu trữ tại tủ phân khu Biệt trữ chờ xét nghiệm (QUARANTINE).");
+        }
+
+        if (intendedForPlatelets)
+        {
+            if (location.TargetTemperature < 20.0m || location.TargetTemperature > 24.0m)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Vị trí '{locationName}' ({location.TargetTemperature:0.#}°C) không phù hợp để biệt trữ túi máu chờ tách tiểu cầu (cần tủ Biệt trữ 20°C đến 24°C).");
+            }
+            return;
         }
 
         if (!BagRules.IsStorageSuitable(componentType, location.TargetTemperature))
@@ -612,6 +709,25 @@ public class BloodBagsService : IBloodBagsService
             var componentLabel = componentType?.TypeName ?? componentType?.TypeCode.ToString() ?? "máu toàn phần";
             throw new HttpException(StatusCodes.Status400BadRequest,
                 $"Vị trí '{locationName}' ({location.TargetTemperature:0.#}°C) không phù hợp để bảo quản {componentLabel} (cần {BagRules.StorageHint(componentType)}).");
+        }
+    }
+
+    private async Task EnsureLocationHasCapacityAsync(StorageLocation location, int incomingCount = 1)
+    {
+        if (!location.MaxCapacity.HasValue)
+        {
+            return;
+        }
+
+        var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+        var currentCount = await _context.BloodBags.CountAsync(b =>
+            b.LocationId == location.LocationId && activeStatuses.Contains(b.Status));
+
+        if (currentCount + incomingCount > location.MaxCapacity.Value)
+        {
+            var locationName = $"{location.RefrigeratorName} - {location.ShelfNumber}";
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Ngăn tủ '{locationName}' đã đạt sức chứa tối đa ({currentCount}/{location.MaxCapacity.Value} túi). Vui lòng chọn ngăn tủ khác.");
         }
     }
 }

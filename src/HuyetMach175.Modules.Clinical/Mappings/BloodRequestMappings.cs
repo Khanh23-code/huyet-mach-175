@@ -76,9 +76,20 @@ public static class BloodRequestMappings
         };
     }
 
-    public static AvailableBloodBagDto ToAvailableBagDto(this BloodBag bag, BloodType recipientBloodType, RhFactor recipientRh, BloodComponentType? componentType)
+    public static AvailableBloodBagDto ToAvailableBagDto(
+        this BloodBag bag,
+        BloodType recipientBloodType,
+        RhFactor recipientRh,
+        BloodComponentType? componentType,
+        bool allowEmergencyRhOverride = false)
     {
-        var isExact = BloodCompatibilityRules.IsExactMatch(recipientBloodType, recipientRh, bag.BloodType, bag.RhFactor);
+        var eval = BloodCompatibilityRules.EvaluateCompatibility(
+            componentType,
+            recipientBloodType,
+            recipientRh,
+            bag.BloodType,
+            bag.RhFactor,
+            allowEmergencyRhOverride);
         return new AvailableBloodBagDto
         {
             BagId = bag.BagId,
@@ -91,8 +102,11 @@ public static class BloodRequestMappings
             BloodType = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor),
             BloodTypeCode = bag.BloodType,
             RhFactor = bag.RhFactor,
-            IsExactMatch = isExact,
-            IsCompatible = BloodCompatibilityRules.IsCompatible(componentType, recipientBloodType, recipientRh, bag.BloodType, bag.RhFactor)
+            IsExactMatch = eval.Tier == CompatibilityTier.EXACT_MATCH,
+            IsCompatible = eval.IsCompatible,
+            CompatibilityTier = eval.Tier.ToString(),
+            RequiresAntiDProphylaxis = eval.RequiresAntiDProphylaxis,
+            CompatibilityWarning = eval.Warning
         };
     }
 

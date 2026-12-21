@@ -3,6 +3,7 @@ using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Inventory.DTOs.BloodComponentTypes;
+using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -78,6 +79,30 @@ public class BloodComponentTypesService : IBloodComponentTypesService
         if (item == null)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy loại chế phẩm máu với mã #{id}.");
+        }
+
+        if (item.MinTemp != request.MinTemp || item.MaxTemp != request.MaxTemp)
+        {
+            var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+            var conflictingLocations = await _context.BloodBags
+                .AsNoTracking()
+                .Where(b => b.ComponentTypeId == id &&
+                            b.LocationId != null &&
+                            activeStatuses.Contains(b.Status) &&
+                            b.Location != null &&
+                            b.Location.Zone != StorageZone.DISPOSAL_HOLD &&
+                            (b.Location.TargetTemperature < request.MinTemp || b.Location.TargetTemperature > request.MaxTemp))
+                .Select(b => new { b.Location!.RefrigeratorName, b.Location.ShelfNumber, b.Location.TargetTemperature })
+                .Distinct()
+                .ToListAsync();
+
+            if (conflictingLocations.Count > 0)
+            {
+                var locSummary = string.Join(", ", conflictingLocations.Select(l => $"{l.RefrigeratorName} - {l.ShelfNumber} ({l.TargetTemperature:0.#}°C)"));
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Không thể đổi dải nhiệt độ chế phẩm {item.TypeCode} sang [{request.MinTemp:0.#}°C .. {request.MaxTemp:0.#}°C] vì các ngăn tủ sau đang chứa túi máu active nằm ngoài ngưỡng mới: {locSummary}.");
+            }
         }
 
         var oldState = SerializeState(item);

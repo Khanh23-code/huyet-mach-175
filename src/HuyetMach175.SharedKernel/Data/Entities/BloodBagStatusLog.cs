@@ -30,9 +30,16 @@ public class BloodBagStatusLog
     [Column("audit_log_id")]
     public Guid? AuditLogId { get; set; }
 
-    [MaxLength(255)]
+    [MaxLength(1000)]
     [Column("notes")]
     public string? Notes { get; set; }
+
+    [MaxLength(50)]
+    [Column("reason_code")]
+    public string? ReasonCode { get; set; }
+
+    [Column("temperature", TypeName = "numeric(5,2)")]
+    public decimal? Temperature { get; set; }
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

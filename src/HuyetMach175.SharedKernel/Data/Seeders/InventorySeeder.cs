@@ -22,6 +22,7 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn A1",
                 TargetTemperature = 4.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 50,
                 IsFull = false,
                 IsActive = true
             },
@@ -31,6 +32,7 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn A2",
                 TargetTemperature = 4.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 50,
                 IsFull = false,
                 IsActive = true
             },
@@ -40,6 +42,7 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn B1",
                 TargetTemperature = 4.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 50,
                 IsFull = false,
                 IsActive = true
             },
@@ -49,6 +52,7 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn C1",
                 TargetTemperature = -25.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 60,
                 IsFull = false,
                 IsActive = true
             },
@@ -58,6 +62,7 @@ public static class InventorySeeder
                 ShelfNumber = "Kệ T1",
                 TargetTemperature = 22.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 30,
                 IsFull = false,
                 IsActive = true
             },
@@ -67,6 +72,7 @@ public static class InventorySeeder
                 ShelfNumber = "Kệ T2",
                 TargetTemperature = 22.0m,
                 Zone = StorageZone.RELEASED,
+                MaxCapacity = 30,
                 IsFull = false,
                 IsActive = false
             },
@@ -76,6 +82,17 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn BT1",
                 TargetTemperature = 4.0m,
                 Zone = StorageZone.QUARANTINE,
+                MaxCapacity = 50,
+                IsFull = false,
+                IsActive = true
+            },
+            new StorageLocation
+            {
+                RefrigeratorName = "Tủ biệt trữ chờ tách tiểu cầu 1",
+                ShelfNumber = "Ngăn BT-PLT1",
+                TargetTemperature = 22.0m,
+                Zone = StorageZone.QUARANTINE,
+                MaxCapacity = 30,
                 IsFull = false,
                 IsActive = true
             },
@@ -85,6 +102,7 @@ public static class InventorySeeder
                 ShelfNumber = "Ngăn CH1",
                 TargetTemperature = 4.0m,
                 Zone = StorageZone.DISPOSAL_HOLD,
+                MaxCapacity = 40,
                 IsFull = false,
                 IsActive = true
             }
@@ -152,7 +170,7 @@ public static class InventorySeeder
                 StorageTemperature = "-25°C hoặc thấp hơn",
                 Description = "Huyết tương tươi đông lạnh giàu yếu tố đông máu",
                 MinTemp = -40.0m,
-                MaxTemp = -18.0m,
+                MaxTemp = -25.0m,
                 AllowRestock = false,
                 MaxOutsideMinutesForRestock = (int?)null,
                 MaxRestockCount = 0,
@@ -205,6 +223,12 @@ public static class InventorySeeder
                 entity.MaxOutsideMinutesForRestock = item.MaxOutsideMinutesForRestock;
                 entity.MaxRestockCount = item.MaxRestockCount;
                 entity.CompatibilityRuleType = item.CompatibilityRuleType;
+            }
+            else if (item.TypeCode == ComponentCode.FFP && entity.MaxTemp == -18.0m)
+            {
+                // Đồng bộ chuẩn TT 26 (FFP ≤ -25°C) cho DB đã seed giá trị cũ -18°C.
+                entity.MaxTemp = item.MaxTemp;
+                entity.StorageTemperature = item.StorageTemperature;
             }
         }
 

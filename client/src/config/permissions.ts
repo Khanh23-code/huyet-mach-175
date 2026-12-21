@@ -41,6 +41,7 @@ export const PERMISSIONS = {
     USERS_EDIT: 'USERS_EDIT',
     ROLES_VIEW: 'ROLES_VIEW',
     ROLES_EDIT: 'ROLES_EDIT',
+    AUDIT_VIEW: 'AUDIT_VIEW',
 } as const
 
 /**

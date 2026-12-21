@@ -24,6 +24,7 @@ const guarded = (route: RouteItem, loader: PageLoader): RouteObject => ({
 })
 
 const usersRoute = findRouteItem('users')
+const auditLogsRoute = findRouteItem('audit-logs')
 const siteListRoute = findRouteItem('site-list')
 const proposalsRoute = findRouteItem('site-proposals')
 const queueRoute = findRouteItem('queue')
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
                     { path: '/account/profile', ...lazyPage(() => import('@/features/account/pages/ProfilePage')) },
                     { path: '/account/notifications', ...lazyPage(() => import('@/features/notifications/pages/NotificationsCenterPage')) },
                     guarded(usersRoute, () => import('@/features/users/pages/UserManagementPage')),
+                    guarded(auditLogsRoute, () => import('@/features/audit/pages/AuditLogsPage')),
                     { path: '/campaigns', element: <Navigate to={siteListRoute.path} replace /> },
                     {
                         element: <ProtectedRoute requiredPermission={siteListRoute.requiredPermission} />,

@@ -8,6 +8,9 @@ public class BloodBagScanResponse
     [JsonPropertyName("bagId")]
     public Guid BagId { get; set; }
 
+    [JsonPropertyName("rowVersion")]
+    public uint RowVersion { get; set; }
+
     [JsonPropertyName("barcode")]
     public string Barcode { get; set; } = string.Empty;
 

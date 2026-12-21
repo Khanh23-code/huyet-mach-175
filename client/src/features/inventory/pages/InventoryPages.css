@@ -119,6 +119,27 @@
     border-color: var(--c-primary);
 }
 
+.inv-pick-btn.ant-btn {
+    border-color: var(--c-primary);
+    color: var(--c-primary);
+    font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inv-pick-btn.ant-btn:not(:disabled):hover {
+    background: var(--c-primary);
+    border-color: var(--c-primary);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(15, 118, 110, 0.22);
+}
+
+.inv-pick-btn.ant-btn:disabled {
+    border-color: var(--c-border);
+    background: var(--c-surface-muted);
+    color: var(--c-text-muted);
+    cursor: not-allowed;
+}
+
 .inv-queue__item.is-active {
     border-color: var(--c-primary);
     background: var(--c-primary-soft);

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using HuyetMach175.Api.Data;
@@ -6,6 +7,7 @@ using HuyetMach175.SharedKernel.Authorization;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Services;
 
+using HuyetMach175.Modules.Audit;
 using HuyetMach175.Modules.Auth;
 using HuyetMach175.Modules.Clinical;
 using HuyetMach175.Modules.Donation;
@@ -25,6 +27,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContextAccessor, HttpAuditContextAccessor>();
 builder.Services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
 builder.Services.AddSingleton<IVietnamClock, VietnamClock>();
+builder.Services.AddAuditModule();
 builder.Services.AddAuthModule(builder.Configuration);
 builder.Services.AddClinicalModule();
 builder.Services.AddDonationModule();
@@ -137,8 +140,17 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddExceptionHandler<HuyetMach175.SharedKernel.Middlewares.GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 
 app.MapOpenApi();

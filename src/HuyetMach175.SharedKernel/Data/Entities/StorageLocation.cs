@@ -27,6 +27,9 @@ public class StorageLocation
     [Column("zone")]
     public StorageZone Zone { get; set; } = StorageZone.RELEASED;
 
+    [Column("max_capacity")]
+    public int? MaxCapacity { get; set; }
+
     [Column("is_full")]
     public bool IsFull { get; set; } = false;
 

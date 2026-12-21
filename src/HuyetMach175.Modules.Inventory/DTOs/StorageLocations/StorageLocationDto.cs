@@ -20,6 +20,9 @@ public class StorageLocationDto
     [JsonPropertyName("zone")]
     public StorageZone Zone { get; set; }
 
+    [JsonPropertyName("maxCapacity")]
+    public int? MaxCapacity { get; set; }
+
     [JsonPropertyName("isFull")]
     public bool IsFull { get; set; }
 

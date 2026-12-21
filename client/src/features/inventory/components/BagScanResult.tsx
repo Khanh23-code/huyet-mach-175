@@ -4,7 +4,7 @@ import { CheckCircleFilled, ClockCircleOutlined, SwapOutlined, WarningOutlined }
 import Can from '@/features/auth/components/Can'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
-import { useStorageLocations } from '../hooks'
+import { useComponentTypes, useStorageLocations } from '../hooks'
 import { useTransitionBag } from '../stockHooks'
 import { addOffline } from '../offlineQueue'
 import { locationOptions, storageHint } from '../format'
@@ -34,6 +34,7 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
     const { message } = App.useApp()
     const transition = useTransitionBag()
     const { data: locs } = useStorageLocations()
+    const { data: componentTypes } = useComponentTypes()
 
     const targets = useMemo(
         () =>
@@ -63,8 +64,8 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
 
     const locOptions = useMemo(() => {
         if (!targetRequiredZone) return []
-        return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone)
-    }, [locs, componentCode, targetRequiredZone])
+        return locationOptions(locs?.items ?? [], componentCode, targetRequiredZone, componentTypes)
+    }, [locs, componentCode, targetRequiredZone, componentTypes])
 
     const needsLocation = target === 'READY_TESTING' || target === 'AVAILABLE' || target === 'LOCKED'
     const locationRequired = Boolean(
@@ -100,6 +101,8 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             targetStatus: target,
             storageLocationId: needsLocation ? locationId : undefined,
             notes: notes.trim() || undefined,
+            expectedCurrentStatus: bag.currentStatus as BagStatus,
+            expectedRowVersion: bag.rowVersion,
         }
         try {
             const r = await transition.mutateAsync(body)
@@ -107,8 +110,16 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             onChanged(bag.barcode)
         } catch (e) {
             if (isNetworkError(e)) {
-                addOffline(body)
-                message.warning('Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến, sẽ gửi lại khi có mạng.')
+                const queued = addOffline(body)
+                if (queued === 'blocked') {
+                    message.error('Không thể đưa lệnh này vào hàng đợi ngoại tuyến.')
+                    return
+                }
+                message.warning(
+                    queued === 'replaced'
+                        ? 'Mất kết nối: đã cập nhật lệnh ngoại tuyến cho túi máu này (cần xác nhận gửi lại khi có mạng).'
+                        : 'Mất kết nối: đã lưu lệnh vào hàng đợi ngoại tuyến (cần xác nhận gửi lại khi có mạng).',
+                )
                 onQueued()
             } else {
                 message.error(parseApiError(e).message)
@@ -255,7 +266,7 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                                         optionFilterProp="label"
                                         placeholder={
                                             locationRequired
-                                                ? `Bắt buộc chọn tủ ${storageZoneMeta(targetRequiredZone).shortLabel} (${storageHint(componentCode)})`
+                                                ? `Bắt buộc chọn tủ ${storageZoneMeta(targetRequiredZone).shortLabel} (${storageHint(componentCode, componentTypes)})`
                                                 : 'Giữ nguyên vị trí hiện tại'
                                         }
                                         options={locOptions}
