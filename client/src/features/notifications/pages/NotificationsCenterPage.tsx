@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Button, Empty, Pagination, Segmented, Space, Spin, Tooltip } from 'antd'
+import { Button, Empty, Pagination, Segmented, Select, Space, Spin, Tag, Tooltip } from 'antd'
 import {
     ArrowRightOutlined,
     CheckCircleOutlined,
     CheckOutlined,
+    ExclamationCircleOutlined,
     ReloadOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -14,16 +15,30 @@ import {
     useUnreadNotificationCount,
 } from '../useNotificationInbox'
 import { formatFullDateTimeVi, formatRelativeTimeVi, getModuleLabelVi } from '../format'
-import type { NotificationItem } from '../types'
+import type { NotificationItem, NotificationPriority } from '../types'
 import './NotificationsCenterPage.css'
 
 type FilterTab = 'all' | 'unread'
 
 const PAGE_SIZE = 12
 
+const PRIORITY_OPTIONS = [
+    { label: 'Khẩn cấp (Critical)', value: 'Critical' },
+    { label: 'Thông thường (Normal)', value: 'Normal' },
+]
+
+const MODULE_OPTIONS = [
+    { label: 'Lâm sàng & Điều phối', value: 'Clinical' },
+    { label: 'Kho máu & Xét nghiệm', value: 'Inventory' },
+    { label: 'Tiếp nhận & Hiến máu', value: 'Donation' },
+    { label: 'Hệ thống', value: 'Notifications' },
+]
+
 export default function NotificationsCenterPage() {
     const navigate = useNavigate()
     const [filterTab, setFilterTab] = useState<FilterTab>('all')
+    const [priorityFilter, setPriorityFilter] = useState<NotificationPriority | undefined>(undefined)
+    const [moduleFilter, setModuleFilter] = useState<string | undefined>(undefined)
     const [pageNumber, setPageNumber] = useState(1)
 
     const unreadOnly = filterTab === 'unread'
@@ -36,11 +51,13 @@ export default function NotificationsCenterPage() {
         refetch,
     } = useNotificationList({
         unreadOnly,
+        priority: priorityFilter,
+        sourceModule: moduleFilter,
         pageNumber,
         pageSize: PAGE_SIZE,
     })
 
-    const { markRead, markAllRead, isMarkingAllRead } = useNotificationActions()
+    const { markRead, acknowledge, isAcknowledging, markAllRead, isMarkingAllRead } = useNotificationActions()
 
     const unreadCount = unreadData?.count ?? pageData?.unreadCount ?? 0
     const items = pageData?.items ?? []
@@ -52,7 +69,8 @@ export default function NotificationsCenterPage() {
     }
 
     const handleOpenAction = (item: NotificationItem) => {
-        if (!item.isRead) {
+        const needsAck = Boolean(item.requiresAck && !item.acknowledgedAt)
+        if (!item.isRead && !needsAck) {
             markRead(item.id)
         }
         if (item.actionPath) {
@@ -90,20 +108,46 @@ export default function NotificationsCenterPage() {
 
             <SectionCard>
                 <div className="notif-center__toolbar">
-                    <Segmented<FilterTab>
-                        value={filterTab}
-                        onChange={handleChangeTab}
-                        options={[
-                            { label: 'Tất cả thông báo', value: 'all' },
-                            {
-                                label:
-                                    unreadCount > 0
-                                        ? `Chưa đọc (${unreadCount > 99 ? '99+' : unreadCount})`
-                                        : 'Chưa đọc',
-                                value: 'unread',
-                            },
-                        ]}
-                    />
+                    <Space wrap size={10}>
+                        <Segmented<FilterTab>
+                            value={filterTab}
+                            onChange={handleChangeTab}
+                            options={[
+                                { label: 'Tất cả thông báo', value: 'all' },
+                                {
+                                    label:
+                                        unreadCount > 0
+                                            ? `Chưa đọc (${unreadCount > 99 ? '99+' : unreadCount})`
+                                            : 'Chưa đọc',
+                                    value: 'unread',
+                                },
+                            ]}
+                        />
+
+                        <Select<NotificationPriority>
+                            allowClear
+                            placeholder="Mức độ ưu tiên"
+                            value={priorityFilter}
+                            options={PRIORITY_OPTIONS}
+                            style={{ width: 185 }}
+                            onChange={(val) => {
+                                setPriorityFilter(val)
+                                setPageNumber(1)
+                            }}
+                        />
+
+                        <Select<string>
+                            allowClear
+                            placeholder="Phân hệ nguồn"
+                            value={moduleFilter}
+                            options={MODULE_OPTIONS}
+                            style={{ width: 195 }}
+                            onChange={(val) => {
+                                setModuleFilter(val)
+                                setPageNumber(1)
+                            }}
+                        />
+                    </Space>
 
                     <span className="notif-center__summary">
                         Tổng cộng <strong>{totalCount}</strong> thông báo
@@ -121,7 +165,7 @@ export default function NotificationsCenterPage() {
                             description={
                                 unreadOnly
                                     ? 'Hiện không còn thông báo nào chưa đọc.'
-                                    : 'Hộp thư thông báo của bạn đang trống.'
+                                    : 'Không có thông báo nào phù hợp bộ lọc hiện tại.'
                             }
                         />
                     </div>
@@ -130,6 +174,7 @@ export default function NotificationsCenterPage() {
                         <div className="notif-center__list">
                             {items.map((item) => {
                                 const isCritical = item.priority === 'Critical'
+                                const needsAck = Boolean(item.requiresAck && !item.acknowledgedAt)
                                 return (
                                     <div
                                         key={item.id}
@@ -160,14 +205,28 @@ export default function NotificationsCenterPage() {
                                                     </span>
                                                 )}
 
-                                                {item.isRead ? (
-                                                    <span className="notif-center__read-state">
-                                                        Đã đọc
-                                                    </span>
-                                                ) : (
-                                                    <span className="notif-center__unread-state">
-                                                        Mới
-                                                    </span>
+                                                {needsAck && (
+                                                    <Tag color="red" icon={<ExclamationCircleOutlined />}>
+                                                        Chờ xác nhận tiếp nhận
+                                                    </Tag>
+                                                )}
+
+                                                {item.requiresAck && item.acknowledgedAt && (
+                                                    <Tag color="green" icon={<CheckCircleOutlined />}>
+                                                        Đã xác nhận: {formatFullDateTimeVi(item.acknowledgedAt)}
+                                                    </Tag>
+                                                )}
+
+                                                {!needsAck && (
+                                                    item.isRead ? (
+                                                        <span className="notif-center__read-state">
+                                                            Đã đọc
+                                                        </span>
+                                                    ) : (
+                                                        <span className="notif-center__unread-state">
+                                                            Mới
+                                                        </span>
+                                                    )
                                                 )}
 
                                                 <Tooltip title={formatFullDateTimeVi(item.createdAt)}>
@@ -182,11 +241,24 @@ export default function NotificationsCenterPage() {
                                             <p className="notif-center__card-content">{item.content}</p>
 
                                             <div className="notif-center__card-actions">
+                                                {needsAck && (
+                                                    <Button
+                                                        type="primary"
+                                                        danger
+                                                        size="small"
+                                                        icon={<CheckCircleOutlined />}
+                                                        loading={isAcknowledging}
+                                                        onClick={() => acknowledge(item.id)}
+                                                    >
+                                                        Xác nhận đã tiếp nhận
+                                                    </Button>
+                                                )}
+
                                                 {item.actionPath && (
                                                     <Button
                                                         type="primary"
                                                         size="small"
-                                                        ghost={!isCritical}
+                                                        ghost={!isCritical || needsAck}
                                                         danger={isCritical}
                                                         icon={<ArrowRightOutlined />}
                                                         onClick={() => handleOpenAction(item)}
@@ -195,7 +267,7 @@ export default function NotificationsCenterPage() {
                                                     </Button>
                                                 )}
 
-                                                {!item.isRead && (
+                                                {!item.isRead && !needsAck && (
                                                     <Button
                                                         type="text"
                                                         size="small"

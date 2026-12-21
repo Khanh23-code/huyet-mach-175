@@ -193,4 +193,34 @@ public class BloodRequestsController : ControllerBase
         var result = await _bloodRequestsService.RejectBloodRequestAsync(id, request, userId, ipAddress);
         return Ok(result);
     }
+
+    [HttpPost("{id:guid}/cancel")]
+    [HasPermission("BLOOD_REQUEST_CANCEL")]
+    [EndpointSummary("Bác sĩ hủy phiếu yêu cầu máu đang ở trạng thái DRAFT hoặc PENDING")]
+    [EndpointDescription(
+        "Bác sĩ chủ phiếu hủy phiếu yêu cầu máu khi phiếu còn ở trạng thái Bản nháp (`DRAFT`) hoặc Đang chờ duyệt (`PENDING`, chưa có phiên bàn giao đang mở).\n\n" +
+        "**Quy tắc nghiệp vụ (Transaction):**\n" +
+        "- Chỉ bác sĩ tạo phiếu (`DoctorId == CurrentUserId`) mới được hủy.\n" +
+        "- Nếu phiếu `PENDING` đang giữ chỗ dở một phần túi máu (chưa mở phiên bàn giao), hệ thống tự động giải phóng túi về `AVAILABLE` (hoặc `LOCKED` nếu đã hết hạn) và ghi nhật ký kép `audit_logs`, `blood_bag_status_logs`.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_CANCEL** (vai trò Bác sĩ Lâm sàng).\n\n" +
+        "**HTTP Response:**\n" +
+        "- 200 OK: Hủy phiếu thành công.\n" +
+        "- 400 BadRequest: Mã phiếu không hợp lệ hoặc trạng thái phiếu không cho phép hủy (`READY`/`COMPLETED`/`REJECTED`).\n" +
+        "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
+        "- 403 Forbidden: Không có quyền BLOOD_REQUEST_CANCEL hoặc không phải bác sĩ tạo phiếu.\n" +
+        "- 404 NotFound: Không tìm thấy phiếu yêu cầu máu.\n" +
+        "- 409 Conflict: Phiếu đang có phiên bàn giao chưa hoàn tất.")]
+    [ProducesResponseType(typeof(RejectBloodRequestResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelBloodRequest(Guid id, [FromBody] CancelBloodRequestDto? request)
+    {
+        var doctorId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodRequestsService.CancelBloodRequestAsync(id, request, doctorId, ipAddress);
+        return Ok(result);
+    }
 }

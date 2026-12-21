@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<IBloodDisposalsService, BloodDisposalsService>();
 
         services.AddHostedService<BloodBagExpirationWorker>();
+        services.AddHostedService<BloodBagExpiringSoonWorker>();
 
         services.AddControllers()
             .AddApplicationPart(typeof(DependencyInjection).Assembly);

@@ -136,6 +136,25 @@ export function useSubmitDraftRequest() {
     })
 }
 
+/** Hook bác sĩ hủy phiếu yêu cầu máu đang ở trạng thái DRAFT hoặc PENDING */
+export function useCancelBloodRequest() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: ({ id, cancelReason }: { id: string; cancelReason?: string }) =>
+            clinicalApi.cancelRequest(id, cancelReason),
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ['clinical', 'requests'] })
+            queryClient.invalidateQueries({ queryKey: CLINICAL_QUERY_KEYS.detail(data.requestId) })
+            queryClient.invalidateQueries({ queryKey: ['coordination'] })
+            message.success(`Đã hủy phiếu yêu cầu ${data.requestCode}.`)
+        },
+        onError: (err: unknown) => {
+            message.error(parseApiError(err).message)
+        },
+    })
+}
+
 /** Hook lấy danh sách phiên bàn giao máu đang chờ xác nhận tại Lâm sàng */
 export function usePendingHandoverSessions(
     filter?: PendingHandoverSessionFilter,

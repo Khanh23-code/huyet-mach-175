@@ -8,18 +8,27 @@ using HuyetMach175.Modules.Inventory.Mappings;
 using HuyetMach175.Modules.Inventory.Processing;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Inventory.Services;
 
 public class BloodDisposalsService : IBloodDisposalsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodDisposalsService>? _logger;
 
-    public BloodDisposalsService(ApplicationDbContext context)
+    public BloodDisposalsService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodDisposalsService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<PagedResult<DisposalRecordDto>> GetDisposalsAsync(DisposalFilterDto filter)
@@ -311,6 +320,31 @@ public class BloodDisposalsService : IBloodDisposalsService
                 await _context.SaveChangesAsync();
 
                 await transaction.CommitAsync();
+
+                if (_notificationService != null)
+                {
+                    try
+                    {
+                        await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                            Title: $"Đề xuất tiêu hủy {record.DisposalCode} ({trackedBags.Count} túi) chờ phê duyệt",
+                            Content: $"Ngân hàng máu vừa lập biên bản đề xuất tiêu hủy {record.DisposalCode} gồm {trackedBags.Count} túi máu (Lý do: {BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}). Kính mời lãnh đạo kiểm tra và phê duyệt.",
+                            NotificationType: "BLOOD_DISPOSAL_PROPOSED",
+                            SourceModule: "Inventory",
+                            PermissionCode: "DISPOSAL_APPROVE",
+                            ExcludeUserId: userId,
+                            SourceEventId: record.DisposalId,
+                            DeduplicationKeyPrefix: $"blood-disposal-proposed:{record.DisposalId}",
+                            ResourceType: "BLOOD_DISPOSAL",
+                            ResourceId: record.DisposalId,
+                            ActionPath: "/inventory/disposal-approvals",
+                            Priority: NotificationPriority.Normal,
+                            RequiresAck: false));
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Không thể gửi thông báo đề xuất tiêu hủy {DisposalCode}.", record.DisposalCode);
+                    }
+                }
 
                 return new CreateDisposalResponse
                 {

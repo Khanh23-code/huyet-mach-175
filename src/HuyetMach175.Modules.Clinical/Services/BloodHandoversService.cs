@@ -7,18 +7,27 @@ using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Clinical.Services;
 
 public class BloodHandoversService : IBloodHandoversService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodHandoversService>? _logger;
 
-    public BloodHandoversService(ApplicationDbContext context)
+    public BloodHandoversService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodHandoversService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<HandoverSessionDto> CreateHandoverSessionAsync(CreateHandoverSessionRequest request, Guid userId, string? ipAddress)
@@ -40,6 +49,7 @@ public class BloodHandoversService : IBloodHandoversService
         var now = DateTime.UtcNow;
         await BloodHandoverProcessing.ExpireOverdueSessionsAndClearTrackerAsync(_context, now);
 
+        HandoverNotificationPayload? dispatchNotice = null;
         var sessionId = await PostgresExceptionHelper.ExecuteWithUniqueRetryAsync(
             _context,
             async () =>
@@ -77,17 +87,6 @@ public class BloodHandoversService : IBloodHandoversService
                 _context.BloodHandoverSessions.Add(session);
                 await _context.SaveChangesAsync();
 
-                var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
-                    session,
-                    bloodRequest,
-                    bags.Count,
-                    request.TimeoutMinutes,
-                    now);
-                if (handoverNotification != null)
-                {
-                    _context.Notifications.Add(handoverNotification);
-                }
-
                 _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
                     "blood_handover_sessions",
                     session.HandoverSessionId,
@@ -112,9 +111,27 @@ public class BloodHandoversService : IBloodHandoversService
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
 
+                dispatchNotice = new HandoverNotificationPayload(
+                    session.HandoverSessionId,
+                    session.SessionCode,
+                    bloodRequest.RequestId,
+                    bloodRequest.RequestCode,
+                    bloodRequest.PatientName,
+                    bloodRequest.UrgencyLevel,
+                    bloodRequest.DoctorId,
+                    bloodRequest.Doctor?.DepartmentId,
+                    bags.Count,
+                    request.TimeoutMinutes,
+                    expiresAt);
+
                 return session.HandoverSessionId;
             },
             "Không thể sinh mã phiên bàn giao do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
+
+        if (dispatchNotice != null)
+        {
+            await NotifyHandoverDispatchedAsync(dispatchNotice);
+        }
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, sessionId, userId, now);
     }
@@ -422,17 +439,6 @@ public class BloodHandoversService : IBloodHandoversService
             session.Notes = combinedNotes.Length <= 500 ? combinedNotes : combinedNotes[..500];
         }
 
-        var handoverNotification = BloodHandoverProcessing.BuildHandoverSessionNotification(
-            session,
-            session.Request,
-            scannedItems.Count,
-            timeoutMinutes,
-            now);
-        if (handoverNotification != null)
-        {
-            _context.Notifications.Add(handoverNotification);
-        }
-
         _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
             "blood_handover_sessions",
             session.HandoverSessionId,
@@ -456,6 +462,19 @@ public class BloodHandoversService : IBloodHandoversService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        await NotifyHandoverDispatchedAsync(new HandoverNotificationPayload(
+            session.HandoverSessionId,
+            session.SessionCode,
+            session.Request.RequestId,
+            session.Request.RequestCode,
+            session.Request.PatientName,
+            session.Request.UrgencyLevel,
+            session.Request.DoctorId,
+            session.Request.Doctor?.DepartmentId,
+            scannedItems.Count,
+            timeoutMinutes,
+            expiresAt));
 
         return await BloodHandoverProcessing.LoadSessionDtoAsync(_context, session.HandoverSessionId, userId, now);
     }
@@ -1221,4 +1240,69 @@ public class BloodHandoversService : IBloodHandoversService
             PageSize = filter.PageSize
         };
     }
+
+    private async Task NotifyHandoverDispatchedAsync(HandoverNotificationPayload payload)
+    {
+        if (_notificationService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var departmentId = payload.DepartmentId;
+            if (!departmentId.HasValue && payload.DoctorId.HasValue && payload.DoctorId.Value != Guid.Empty)
+            {
+                departmentId = await _context.Users
+                    .AsNoTracking()
+                    .Where(u => u.UserId == payload.DoctorId.Value)
+                    .Select(u => (Guid?)u.DepartmentId)
+                    .FirstOrDefaultAsync();
+            }
+
+            var isEmergency = payload.UrgencyLevel == UrgencyLevel.EMERGENCY;
+            var title = isEmergency
+                ? $"[CẤP CỨU] Lô bàn giao {payload.SessionCode} chờ nhận ngay"
+                : $"Lô bàn giao {payload.SessionCode} sẵn sàng nhận tại quầy";
+
+            var content = $"Ngân hàng máu vừa xuất lô {payload.SessionCode} gồm {payload.BagCount} túi máu cho phiếu {payload.RequestCode} (BN: {payload.PatientName}). Vui lòng cử điều dưỡng xuống quét nhận trong vòng {payload.TimeoutMinutes} phút.";
+
+            await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                Title: title,
+                Content: content,
+                NotificationType: "HANDOVER_SESSION_CREATED",
+                SourceModule: "Clinical",
+                UserIds: payload.DoctorId.HasValue && payload.DoctorId.Value != Guid.Empty ? new[] { payload.DoctorId.Value } : null,
+                PermissionCode: "BLOOD_HANDOVER_EDIT",
+                DepartmentId: departmentId,
+                SourceEventId: payload.SessionId,
+                DeduplicationKeyPrefix: $"handover-dispatched:{payload.SessionId}",
+                ResourceType: "HANDOVER_SESSION",
+                ResourceId: payload.SessionId,
+                ActionPath: $"/clinical/handovers/{payload.SessionId}",
+                Priority: isEmergency ? NotificationPriority.Critical : NotificationPriority.Normal,
+                ExpiresAtUtc: payload.ExpiresAtUtc,
+                EnqueueEmail: isEmergency,
+                EmailCategoryLabel: isEmergency ? "Bàn giao máu Cấp cứu" : "Bàn giao máu",
+                EmailCtaLabel: "Mở màn hình nhận bàn giao",
+                RequiresAck: isEmergency));
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Không thể gửi thông báo xuất lô bàn giao {SessionCode}.", payload.SessionCode);
+        }
+    }
+
+    private sealed record HandoverNotificationPayload(
+        Guid SessionId,
+        string SessionCode,
+        Guid RequestId,
+        string RequestCode,
+        string PatientName,
+        UrgencyLevel UrgencyLevel,
+        Guid? DoctorId,
+        Guid? DepartmentId,
+        int BagCount,
+        int TimeoutMinutes,
+        DateTime ExpiresAtUtc);
 }

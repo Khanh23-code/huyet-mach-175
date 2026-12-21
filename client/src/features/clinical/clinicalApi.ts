@@ -61,6 +61,15 @@ export const clinicalApi = {
             .patch<SubmitBloodRequestResponse>(`/api/blood-requests/${id}/submit`)
             .then((r) => r.data),
 
+    /** Bác sĩ chủ phiếu hủy phiếu đang ở trạng thái DRAFT hoặc PENDING */
+    cancelRequest: (id: string, cancelReason?: string) =>
+        axiosClient
+            .post<{ requestId: string; requestCode: string; status: string; releasedBagCount: number }>(
+                `/api/blood-requests/${id}/cancel`,
+                cancelReason ? { cancelReason } : {},
+            )
+            .then((r) => r.data),
+
     /** Lấy danh sách phiên bàn giao máu đang chờ xác nhận tại quầy (khoa hiện tại) */
     getPendingHandoverSessions: (params?: PendingHandoverSessionFilter) =>
         axiosClient

@@ -1,6 +1,7 @@
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.Modules.Auth.Authorization;
 using HuyetMach175.Modules.Auth.DTOs;
 using HuyetMach175.Modules.Auth.DTOs.Roles;
 using HuyetMach175.Modules.Auth.Mappings;
@@ -306,12 +307,25 @@ public class RolesService : IRolesService
 
         if (distinctPermissionIds.Count > 0)
         {
-            var existingCount = await _context.Permissions
-                .CountAsync(p => distinctPermissionIds.Contains(p.PermissionId));
+            var matchedCodes = await _context.Permissions
+                .AsNoTracking()
+                .Where(p => distinctPermissionIds.Contains(p.PermissionId))
+                .Select(p => p.PermissionCode)
+                .ToListAsync();
 
-            if (existingCount != distinctPermissionIds.Count)
+            if (matchedCodes.Count != distinctPermissionIds.Count)
             {
                 throw new HttpException(StatusCodes.Status400BadRequest, "Một hoặc nhiều mã quyền không hợp lệ.");
+            }
+
+            var sodConflicts = SodConflictRules.FindConflicts(matchedCodes);
+            if (sodConflicts.Count > 0)
+            {
+                var detail = string.Join(" ", sodConflicts.Select(c =>
+                    $"[{c.MakerPermission} + {c.CheckerPermission}]: {c.Reason}"));
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Vi phạm quy tắc phân tách nhiệm vụ (SoD), không thể gán đồng thời cặp quyền Maker - Checker cho cùng một vai trò. {detail}");
             }
         }
 

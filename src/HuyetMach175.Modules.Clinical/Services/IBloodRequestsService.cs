@@ -11,4 +11,5 @@ public interface IBloodRequestsService
     Task<PagedResult<ClinicalBloodRequestDto>> GetClinicalBloodRequestsAsync(ClinicalBloodRequestFilterDto filter, Guid doctorId);
     Task<BloodRequestDetailDto> GetBloodRequestByIdAsync(Guid id, Guid currentUserId);
     Task<RejectBloodRequestResponse> RejectBloodRequestAsync(Guid id, RejectBloodRequestDto request, Guid userId, string? ipAddress);
+    Task<RejectBloodRequestResponse> CancelBloodRequestAsync(Guid id, CancelBloodRequestDto? request, Guid doctorId, string? ipAddress);
 }

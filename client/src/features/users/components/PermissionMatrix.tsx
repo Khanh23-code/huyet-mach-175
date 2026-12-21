@@ -1,8 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Alert, App, Button, Checkbox, Input, Tooltip } from 'antd'
-import { ArrowRightOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Checkbox, Input, Space, Tooltip } from 'antd'
+import {
+    ArrowRightOutlined,
+    CheckCircleOutlined,
+    PauseCircleOutlined,
+    PlusOutlined,
+    SearchOutlined,
+} from '@ant-design/icons'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { ACTIONS, SYSTEM_ROLE_CODES } from '@/config/rbac'
+import { ACTIONS, SYSTEM_ROLE_CODES, findSodConflicts } from '@/config/rbac'
 import { PERMISSIONS } from '@/config/permissions'
 import { usePermission } from '@/features/auth/usePermission'
 import Can from '@/features/auth/components/Can'
@@ -14,10 +21,10 @@ import {
     useUpdateRolePermissions,
 } from '../permissionsHooks'
 import type { PermissionDto } from '../permissionsApi'
+import { rolesApi } from '../rolesApi'
 import CreateRoleModal from './CreateRoleModal'
-import CreatePermissionModal from './CreatePermissionModal'
 import { parseApiError } from '@/services/apiError'
-import { SectionCard } from '@/shared/components'
+import { SectionCard, StatusPill } from '@/shared/components'
 
 /** Vai trò hệ thống: BE chặn sửa quyền (RolesService.UpdateRolePermissionsAsync). Xem SYSTEM_ROLE_CODES. */
 
@@ -81,13 +88,13 @@ interface PermissionMatrixProps {
 export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrixProps = {}) {
     const { message, modal } = App.useApp()
     const { can } = usePermission()
+    const queryClient = useQueryClient()
 
     const [roleId, setRoleId] = useState<string>()
     // Bản nháp gắn với 1 role cụ thể; đổi role thì bản nháp cũ tự bị bỏ qua.
     const [draft, setDraft] = useState<{ roleId: string; ids: Set<string> } | null>(null)
     const [filter, setFilter] = useState('')
     const [creatingRole, setCreatingRole] = useState(false)
-    const [creatingPermission, setCreatingPermission] = useState(false)
 
     const rolesQuery = useRoles()
     const roles = rolesQuery.data
@@ -95,6 +102,22 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
 
     const permissionsQuery = useRolePermissions(selectedRole?.id)
     const updatePermissions = useUpdateRolePermissions()
+    const toggleRoleStatus = useMutation({
+        mutationFn: ({ id, isActive, force }: { id: string; isActive: boolean; force?: boolean }) =>
+            rolesApi.updateStatus(id, isActive, force),
+        onSuccess: async (updated) => {
+            await queryClient.invalidateQueries({ queryKey: ['roles'] })
+            await queryClient.invalidateQueries({ queryKey: ['role-permissions', updated.roleId] })
+            message.success(
+                updated.isActive
+                    ? `Đã kích hoạt lại vai trò ${updated.roleCode}`
+                    : `Đã tạm ngưng vai trò ${updated.roleCode}`,
+            )
+        },
+        onError: (err) => {
+            message.error(parseApiError(err).message)
+        },
+    })
 
     const data = permissionsQuery.data
     const permissions = useMemo(() => data?.permissions ?? [], [data])
@@ -102,6 +125,7 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
     const columns = useMemo(() => buildColumns(permissions), [permissions])
 
     const locked = !!selectedRole && SYSTEM_ROLE_CODES.includes(selectedRole.code)
+    const roleIsActive = data?.isActive ?? selectedRole?.isActive ?? true
 
     const savedIds = useMemo(
         () => new Set(data?.assignedPermissionIds ?? []),
@@ -113,6 +137,15 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
     const currentIds = activeDraft ?? savedIds
     const dirty =
         !locked && activeDraft !== null && !sameSet(activeDraft, savedIds)
+
+    const sodConflicts = useMemo(() => {
+        const selectedCodes = permissions
+            .filter((p) => currentIds.has(p.permissionId))
+            .map((p) => p.permissionCode)
+        return findSodConflicts(selectedCodes)
+    }, [permissions, currentIds])
+
+    const hasSodConflict = sodConflicts.length > 0
 
     const readOnly =
         locked ||
@@ -178,8 +211,46 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
         message.info('Đã áp dụng mẫu mặc định. Kiểm tra lại rồi bấm "Lưu thay đổi".')
     }
 
+    const handleToggleRoleStatus = () => {
+        if (!selectedRole || locked) return
+        const nextActive = !roleIsActive
+        const usersCount = data?.usersCount ?? 0
+
+        if (nextActive) {
+            modal.confirm({
+                title: `Kích hoạt lại vai trò ${selectedRole.code}?`,
+                content: `Vai trò "${selectedRole.name}" sẽ hoạt động trở lại và có thể được gán cho tài khoản nhân viên.`,
+                okText: 'Kích hoạt lại',
+                cancelText: 'Hủy',
+                onOk: () =>
+                    toggleRoleStatus.mutateAsync({
+                        id: selectedRole.id,
+                        isActive: true,
+                    }),
+            })
+            return
+        }
+
+        modal.confirm({
+            title: `Tạm ngưng vai trò ${selectedRole.code}?`,
+            content:
+                usersCount > 0
+                    ? `Vai trò "${selectedRole.name}" đang được gán cho ${usersCount} tài khoản. Khi tạm ngưng, toàn bộ phiên đăng nhập của các tài khoản này sẽ bị thu hồi để đảm bảo an toàn phân quyền.`
+                    : `Vai trò "${selectedRole.name}" sẽ chuyển sang trạng thái tạm ngưng và không thể gán cho tài khoản mới.`,
+            okText: usersCount > 0 ? 'Xác nhận tạm ngưng' : 'Tạm ngưng',
+            okButtonProps: { danger: true },
+            cancelText: 'Hủy',
+            onOk: () =>
+                toggleRoleStatus.mutateAsync({
+                    id: selectedRole.id,
+                    isActive: false,
+                    force: usersCount > 0,
+                }),
+        })
+    }
+
     const save = async () => {
-        if (!selectedRole || !dirty) return
+        if (!selectedRole || !dirty || hasSodConflict) return
 
         try {
             await updatePermissions.mutateAsync({
@@ -208,10 +279,11 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                         <button
                             key={r.id}
                             type="button"
-                            className={`um-chip ${r.id === selectedRole?.id ? 'is-active' : ''}`}
+                            className={`um-chip ${r.id === selectedRole?.id ? 'is-active' : ''} ${!r.isActive ? 'is-inactive' : ''}`}
                             onClick={() => selectRole(r.id)}
                         >
-                            {r.code}
+                            <span>{r.code}</span>
+                            {!r.isActive && <span className="um-chip__tag">Tạm ngưng</span>}
                         </button>
                     ))}
                 </div>
@@ -230,7 +302,14 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
 
             <SectionCard
                 eyebrow="RBAC theo phân hệ"
-                title={`Chi tiết quyền hạn của vai trò: ${roleLabel}`}
+                title={
+                    <Space size={8} wrap>
+                        <span>Chi tiết quyền hạn của vai trò: {roleLabel}</span>
+                        {selectedRole && !roleIsActive && (
+                            <StatusPill tone="danger">Đang tạm ngưng</StatusPill>
+                        )}
+                    </Space>
+                }
                 subtitle={
                     <Tooltip title={selectedRole ? `Xem danh sách tài khoản thuộc vai trò ${roleLabel}` : undefined}>
                         <button
@@ -248,14 +327,29 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     </Tooltip>
                 }
                 extra={
-                    <Input
-                        allowClear
-                        prefix={<SearchOutlined />}
-                        placeholder="Lọc phân hệ..."
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                        style={{ width: 280 }}
-                    />
+                    <Space wrap size={8}>
+                        {selectedRole && !locked && (
+                            <Can do={PERMISSIONS.ROLES_EDIT}>
+                                <Button
+                                    danger={roleIsActive}
+                                    type={roleIsActive ? 'default' : 'primary'}
+                                    icon={roleIsActive ? <PauseCircleOutlined /> : <CheckCircleOutlined />}
+                                    loading={toggleRoleStatus.isPending}
+                                    onClick={handleToggleRoleStatus}
+                                >
+                                    {roleIsActive ? 'Tạm ngưng vai trò' : 'Kích hoạt lại vai trò'}
+                                </Button>
+                            </Can>
+                        )}
+                        <Input
+                            allowClear
+                            prefix={<SearchOutlined />}
+                            placeholder="Lọc phân hệ..."
+                            value={filter}
+                            onChange={(e) => setFilter(e.target.value)}
+                            style={{ width: 240 }}
+                        />
+                    </Space>
                 }
                 noPadding
             >
@@ -265,6 +359,37 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                         showIcon
                         className="um-matrix-alert"
                         message="Đây là vai trò hệ thống, quyền hạn bị khóa và không thể chỉnh sửa."
+                    />
+                )}
+
+                {!locked && selectedRole && !roleIsActive && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        className="um-matrix-alert"
+                        message="Vai trò này đang tạm ngưng hoạt động"
+                        description="Tài khoản không thể được gán vai trò đang tạm ngưng và mọi quyền thuộc vai trò này tạm thời không có hiệu lực. Bấm 'Kích hoạt lại vai trò' để mở lại."
+                    />
+                )}
+
+                {hasSodConflict && (
+                    <Alert
+                        type="error"
+                        showIcon
+                        className="um-matrix-alert"
+                        message="Vi phạm quy tắc Phân tách nhiệm vụ (SoD - Maker & Checker)"
+                        description={
+                            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                                {sodConflicts.map((c) => (
+                                    <li key={`${c.maker}-${c.checker}`}>
+                                        <strong>
+                                            {c.maker} + {c.checker}
+                                        </strong>
+                                        : {c.reason}
+                                    </li>
+                                ))}
+                            </ul>
+                        }
                     />
                 )}
 
@@ -365,19 +490,6 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     </table>
                 </div>
 
-                <Can do={PERMISSIONS.ROLES_EDIT}>
-                    <div className="um-matrix-add">
-                        <Button
-                            type="dashed"
-                            icon={<PlusOutlined />}
-                            disabled={!data}
-                            onClick={() => setCreatingPermission(true)}
-                        >
-                            Thêm quyền mới
-                        </Button>
-                    </div>
-                </Can>
-
                 <footer className="um-legend">
                     <span>
                         <i className="um-dot um-dot--on" /> Cho phép
@@ -406,7 +518,7 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     <Button
                         type="primary"
                         size="large"
-                        disabled={!dirty || readOnly}
+                        disabled={!dirty || readOnly || hasSodConflict}
                         loading={updatePermissions.isPending}
                         onClick={save}
                     >
@@ -423,14 +535,6 @@ export default function PermissionMatrix({ onNavigateToUsers }: PermissionMatrix
                     // Không tự chuyển role nếu đang có thay đổi chưa lưu.
                     if (!dirty) setRoleId(r.roleId)
                 }}
-            />
-
-            <CreatePermissionModal
-                open={creatingPermission}
-                onClose={() => setCreatingPermission(false)}
-                permissions={permissions}
-                roleLabel={locked ? undefined : (selectedRole?.code ?? undefined)}
-                onCreated={(created) => mutateDraft((next) => { created.forEach((p) => next.add(p.permissionId)) })}
             />
         </>
     )

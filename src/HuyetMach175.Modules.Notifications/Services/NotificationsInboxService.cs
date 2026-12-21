@@ -1,4 +1,5 @@
 using HuyetMach175.Api.Data;
+using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Notifications.DTOs;
 using HuyetMach175.SharedKernel.Exceptions;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +14,9 @@ public interface INotificationsInboxService
         bool unreadOnly,
         int pageNumber,
         int pageSize,
+        NotificationPriority? priority = null,
+        string? sourceModule = null,
+        bool unacknowledgedOnly = false,
         CancellationToken cancellationToken = default);
 
     Task<UnreadCountResponse> GetUnreadCountAsync(
@@ -24,8 +28,23 @@ public interface INotificationsInboxService
         Guid notificationId,
         CancellationToken cancellationToken = default);
 
+    Task<AcknowledgeNotificationResponse> AcknowledgeAsync(
+        Guid currentUserId,
+        Guid notificationId,
+        CancellationToken cancellationToken = default);
+
     Task<MarkAllNotificationsReadResponse> MarkAllAsReadAsync(
         Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<EmailDeliveryPageDto> GetEmailDeliveriesAsync(
+        NotificationDeliveryStatus? status,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<RetryEmailDeliveryResponse> RetryEmailDeliveryAsync(
+        Guid deliveryId,
         CancellationToken cancellationToken = default);
 }
 
@@ -43,30 +62,54 @@ public sealed class NotificationsInboxService : INotificationsInboxService
         bool unreadOnly,
         int pageNumber,
         int pageSize,
+        NotificationPriority? priority = null,
+        string? sourceModule = null,
+        bool unacknowledgedOnly = false,
         CancellationToken cancellationToken = default)
     {
         var safePageNumber = Math.Max(1, pageNumber);
         var safePageSize = Math.Clamp(pageSize, 1, 50);
         var nowUtc = DateTime.UtcNow;
 
-        var baseQuery = _context.Notifications
+        var activeQuery = _context.Notifications
             .AsNoTracking()
             .Where(n => n.RecipientUserId == currentUserId &&
                         (n.ExpiresAt == null || n.ExpiresAt > nowUtc));
 
-        var unreadCount = await baseQuery
+        var unreadCount = await activeQuery
             .CountAsync(n => !n.IsRead, cancellationToken);
 
-        var filteredQuery = unreadOnly
-            ? baseQuery.Where(n => !n.IsRead)
-            : baseQuery;
+        var unacknowledgedCriticalCount = await activeQuery
+            .CountAsync(n => n.RequiresAck && n.AcknowledgedAt == null, cancellationToken);
 
-        var totalCount = unreadOnly
-            ? unreadCount
-            : await baseQuery.CountAsync(cancellationToken);
+        var filteredQuery = activeQuery;
+
+        if (unreadOnly)
+        {
+            filteredQuery = filteredQuery.Where(n => !n.IsRead);
+        }
+
+        if (unacknowledgedOnly)
+        {
+            filteredQuery = filteredQuery.Where(n => n.RequiresAck && n.AcknowledgedAt == null);
+        }
+
+        if (priority.HasValue)
+        {
+            filteredQuery = filteredQuery.Where(n => n.Priority == priority.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(sourceModule))
+        {
+            var normalizedModule = sourceModule.Trim();
+            filteredQuery = filteredQuery.Where(n => EF.Functions.ILike(n.SourceModule, normalizedModule));
+        }
+
+        var totalCount = await filteredQuery.CountAsync(cancellationToken);
 
         var items = await filteredQuery
-            .OrderByDescending(n => n.CreatedAt)
+            .OrderByDescending(n => n.RequiresAck && n.AcknowledgedAt == null)
+            .ThenByDescending(n => n.CreatedAt)
             .ThenByDescending(n => n.NotificationId)
             .Skip((safePageNumber - 1) * safePageSize)
             .Take(safePageSize)
@@ -83,7 +126,10 @@ public sealed class NotificationsInboxService : INotificationsInboxService
                 n.IsRead,
                 n.CreatedAt,
                 n.ReadAt,
-                n.ExpiresAt))
+                n.ExpiresAt,
+                n.RequiresAck,
+                n.AcknowledgedAt,
+                n.AcknowledgedBy))
             .ToListAsync(cancellationToken);
 
         return new NotificationInboxPageDto(
@@ -91,7 +137,8 @@ public sealed class NotificationsInboxService : INotificationsInboxService
             TotalCount: totalCount,
             UnreadCount: unreadCount,
             PageNumber: safePageNumber,
-            PageSize: safePageSize);
+            PageSize: safePageSize,
+            UnacknowledgedCriticalCount: unacknowledgedCriticalCount);
     }
 
     public async Task<UnreadCountResponse> GetUnreadCountAsync(
@@ -99,15 +146,17 @@ public sealed class NotificationsInboxService : INotificationsInboxService
         CancellationToken cancellationToken = default)
     {
         var nowUtc = DateTime.UtcNow;
-        var count = await _context.Notifications
+        var activeQuery = _context.Notifications
             .AsNoTracking()
-            .CountAsync(
-                n => n.RecipientUserId == currentUserId &&
-                     !n.IsRead &&
-                     (n.ExpiresAt == null || n.ExpiresAt > nowUtc),
-                cancellationToken);
+            .Where(n => n.RecipientUserId == currentUserId &&
+                        (n.ExpiresAt == null || n.ExpiresAt > nowUtc));
 
-        return new UnreadCountResponse(count);
+        var count = await activeQuery.CountAsync(n => !n.IsRead, cancellationToken);
+        var unackedCriticalCount = await activeQuery.CountAsync(
+            n => n.RequiresAck && n.AcknowledgedAt == null,
+            cancellationToken);
+
+        return new UnreadCountResponse(count, unackedCriticalCount);
     }
 
     public async Task<MarkNotificationReadResponse> MarkAsReadAsync(
@@ -125,6 +174,13 @@ public sealed class NotificationsInboxService : INotificationsInboxService
             throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy thông báo.");
         }
 
+        if (notification.RequiresAck && notification.AcknowledgedAt is null)
+        {
+            throw new HttpException(
+                StatusCodes.Status409Conflict,
+                "Cảnh báo khẩn bắt buộc xác nhận tiếp nhận (Acknowledge) trước khi đánh dấu đã đọc.");
+        }
+
         if (!notification.IsRead)
         {
             notification.IsRead = true;
@@ -138,13 +194,62 @@ public sealed class NotificationsInboxService : INotificationsInboxService
             notification.ReadAt);
     }
 
+    public async Task<AcknowledgeNotificationResponse> AcknowledgeAsync(
+        Guid currentUserId,
+        Guid notificationId,
+        CancellationToken cancellationToken = default)
+    {
+        var notification = await _context.Notifications
+            .FirstOrDefaultAsync(
+                n => n.NotificationId == notificationId && n.RecipientUserId == currentUserId,
+                cancellationToken);
+
+        if (notification is null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy thông báo.");
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        var changed = false;
+
+        if (notification.AcknowledgedAt is null)
+        {
+            notification.AcknowledgedAt = nowUtc;
+            notification.AcknowledgedBy = currentUserId;
+            changed = true;
+        }
+
+        if (!notification.IsRead)
+        {
+            notification.IsRead = true;
+            notification.ReadAt ??= nowUtc;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return new AcknowledgeNotificationResponse(
+            notification.NotificationId,
+            notification.IsRead,
+            notification.ReadAt,
+            notification.AcknowledgedAt!.Value,
+            notification.AcknowledgedBy ?? currentUserId);
+    }
+
     public async Task<MarkAllNotificationsReadResponse> MarkAllAsReadAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
         var nowUtc = DateTime.UtcNow;
+
+        // Tuyệt đối không nuốt cảnh báo khẩn buộc xác nhận (RequiresAck && AcknowledgedAt == null)
         var updatedCount = await _context.Notifications
-            .Where(n => n.RecipientUserId == currentUserId && !n.IsRead)
+            .Where(n => n.RecipientUserId == currentUserId &&
+                        !n.IsRead &&
+                        (!n.RequiresAck || n.AcknowledgedAt != null))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(n => n.IsRead, true)
@@ -152,5 +257,78 @@ public sealed class NotificationsInboxService : INotificationsInboxService
                 cancellationToken);
 
         return new MarkAllNotificationsReadResponse(updatedCount);
+    }
+
+    public async Task<EmailDeliveryPageDto> GetEmailDeliveriesAsync(
+        NotificationDeliveryStatus? status,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var safePageNumber = Math.Max(1, pageNumber);
+        var safePageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _context.NotificationDeliveries
+            .AsNoTracking()
+            .Where(d => d.Channel == NotificationChannel.Email);
+
+        if (status.HasValue)
+        {
+            query = query.Where(d => d.Status == status.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderByDescending(d => d.CreatedAt)
+            .ThenByDescending(d => d.DeliveryId)
+            .Skip((safePageNumber - 1) * safePageSize)
+            .Take(safePageSize)
+            .Select(d => new EmailDeliveryJobDto(
+                d.DeliveryId,
+                d.NotificationId,
+                d.Destination,
+                d.Status,
+                d.AttemptCount,
+                d.NextAttemptAt,
+                d.SentAt,
+                d.LastErrorCode,
+                d.LastErrorMessage,
+                d.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return new EmailDeliveryPageDto(items, totalCount, safePageNumber, safePageSize);
+    }
+
+    public async Task<RetryEmailDeliveryResponse> RetryEmailDeliveryAsync(
+        Guid deliveryId,
+        CancellationToken cancellationToken = default)
+    {
+        var delivery = await _context.NotificationDeliveries
+            .FirstOrDefaultAsync(d => d.DeliveryId == deliveryId, cancellationToken);
+
+        if (delivery is null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, "Không tìm thấy lệnh gửi email.");
+        }
+
+        if (delivery.Status != NotificationDeliveryStatus.FailedPermanent &&
+            delivery.Status != NotificationDeliveryStatus.RetryScheduled)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Chỉ có thể thử gửi lại các lệnh email ở trạng thái FailedPermanent hoặc RetryScheduled (hiện tại: {delivery.Status}).");
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        delivery.Status = NotificationDeliveryStatus.Pending;
+        delivery.AttemptCount = 0;
+        delivery.NextAttemptAt = nowUtc;
+        delivery.LastErrorCode = null;
+        delivery.LastErrorMessage = null;
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return new RetryEmailDeliveryResponse(delivery.DeliveryId, delivery.Status, delivery.NextAttemptAt);
     }
 }

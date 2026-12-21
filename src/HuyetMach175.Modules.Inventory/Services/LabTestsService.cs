@@ -7,18 +7,27 @@ using HuyetMach175.Modules.Inventory.DTOs.LabTests;
 using HuyetMach175.Modules.Inventory.Mappings;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Inventory.Services;
 
 public class LabTestsService : ILabTestsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<LabTestsService>? _logger;
 
-    public LabTestsService(ApplicationDbContext context)
+    public LabTestsService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<LabTestsService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<PagedResult<LabTestQueueItemDto>> GetLabTestQueueAsync(LabTestQueueFilterDto filter)
@@ -264,6 +273,38 @@ public class LabTestsService : ILabTestsService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        if (!isPassed && _notificationService != null)
+        {
+            try
+            {
+                var locationText = bloodBag.Location != null
+                    ? $"{bloodBag.Location.RefrigeratorName} - {bloodBag.Location.ShelfNumber} (phân khu {bloodBag.Location.Zone})"
+                    : "Chưa gán vị trí tủ";
+
+                await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"[KHẨN TTI+] Túi máu {bloodBag.Barcode} dương tính - Cần cách ly ngay",
+                    Content: $"Túi máu {bloodBag.Barcode} có kết quả xét nghiệm KHÔNG ĐẠT ({bloodBag.DiscardReason}). Vị trí hiện tại: {locationText}. Túi đã bị khóa LOCKED trên hệ thống; đề nghị rút vật lý sang tủ cách ly chờ hủy (DISPOSAL_HOLD) ngay lập tức.",
+                    NotificationType: "LAB_TEST_TTI_POSITIVE",
+                    SourceModule: "Inventory",
+                    RoleCodes: new[] { "INVENTORY_TECH", "BB_HEAD" },
+                    PermissionCode: "INVENTORY_EDIT",
+                    SourceEventId: testResult.TestId,
+                    DeduplicationKeyPrefix: $"lab-tti-positive:{bloodBag.BagId}:{testResult.TestId}",
+                    ResourceType: "BLOOD_BAG",
+                    ResourceId: bloodBag.BagId,
+                    ActionPath: "/inventory/stock",
+                    Priority: NotificationPriority.Critical,
+                    EnqueueEmail: true,
+                    EmailCategoryLabel: "Cảnh báo an toàn truyền máu (TTI+)",
+                    EmailCtaLabel: "Kiểm tra tồn kho & cách ly túi",
+                    RequiresAck: true));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể gửi cảnh báo TTI+ cho túi máu {Barcode}.", bloodBag.Barcode);
+            }
+        }
 
         var technician = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
         var technicianName = technician?.FullName ?? $"KTV #{userId}";

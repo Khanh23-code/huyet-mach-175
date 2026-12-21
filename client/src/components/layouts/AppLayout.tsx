@@ -3,6 +3,8 @@ import { Layout, Spin } from 'antd'
 import { Outlet, useNavigation } from 'react-router-dom'
 import Header from './Header'
 import Sidebar from './Sidebar'
+import CriticalAlertModal from '@/features/notifications/components/CriticalAlertModal'
+import { useNotificationRealtime } from '@/features/notifications/useNotificationInbox'
 import './AppLayout.css'
 
 const { Content } = Layout
@@ -34,6 +36,7 @@ function getIsMobileSnapshot(): boolean {
 }
 
 export default function AppLayout() {
+    useNotificationRealtime()
     const navigation = useNavigation()
     const isMobile = useSyncExternalStore(
         subscribeMobileBreakpoint,
@@ -87,6 +90,8 @@ export default function AppLayout() {
                     </Spin>
                 </Content>
             </Layout>
+
+            <CriticalAlertModal />
         </Layout>
     )
 }

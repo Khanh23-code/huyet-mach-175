@@ -46,9 +46,18 @@ export default function ClinicalHandoverScanPage() {
     const { displayName, roleLabel } = useCurrentUser()
     const { can } = usePermission()
     const canView = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
-    const canEdit = can(PERMISSIONS.BLOOD_REQUEST_EDIT)
+    const canEdit = can(PERMISSIONS.BLOOD_HANDOVER_EDIT)
+    const canTransfuse = can(PERMISSIONS.TRANSFUSION_EDIT)
 
-    const initialTab: HandoverPageTab = searchParams.get('tab') === 'transfuse' ? 'transfuse' : 'receive'
+    const requestedTab: HandoverPageTab = searchParams.get('tab') === 'transfuse' ? 'transfuse' : 'receive'
+    const initialTab: HandoverPageTab =
+        requestedTab === 'transfuse'
+            ? canTransfuse
+                ? 'transfuse'
+                : 'receive'
+            : canEdit
+              ? 'receive'
+              : 'transfuse'
     const [activeTab, setActiveTab] = useState<HandoverPageTab>(initialTab)
 
     const {
@@ -56,7 +65,7 @@ export default function ClinicalHandoverScanPage() {
         isLoading: isPendingLoading,
         isFetching: isPendingFetching,
         refetch: refetchPending,
-    } = usePendingHandoverSessions(undefined, { enabled: canView, refetchInterval: 5000 })
+    } = usePendingHandoverSessions(undefined, { enabled: canView && canEdit, refetchInterval: 5000 })
 
     const confirmReceiveMutation = useConfirmReceiveHandoverBatch()
 
@@ -319,8 +328,10 @@ export default function ClinicalHandoverScanPage() {
                     activeKey={activeTab}
                     onChange={handleTabChange}
                     items={[
-                        {
-                            key: 'receive',
+                        ...(canEdit
+                            ? [
+                                  {
+                                      key: 'receive',
                             label: (
                                 <span>
                                     <ScanOutlined /> Quét mã Lô nhận máu
@@ -573,9 +584,13 @@ export default function ClinicalHandoverScanPage() {
                                     )}
                                 </div>
                             ),
-                        },
-                        {
-                            key: 'transfuse',
+                                  },
+                              ]
+                            : []),
+                        ...(canTransfuse
+                            ? [
+                                  {
+                                      key: 'transfuse',
                             label: (
                                 <span>
                                     <HeartOutlined /> Truyền máu tại giường
@@ -629,7 +644,9 @@ export default function ClinicalHandoverScanPage() {
                                     />
                                 </div>
                             ),
-                        },
+                                  },
+                              ]
+                            : []),
                     ]}
                 />
             </section>

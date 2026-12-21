@@ -13,6 +13,7 @@ using HuyetMach175.Modules.Clinical;
 using HuyetMach175.Modules.Donation;
 using HuyetMach175.Modules.Inventory;
 using HuyetMach175.Modules.Notifications;
+using HuyetMach175.Modules.Notifications.Hubs;
 
 using Scalar.AspNetCore;
 using Microsoft.OpenApi;
@@ -73,7 +74,8 @@ builder.Services.AddCors(options =>
             return false;
         })
         .AllowAnyHeader()
-        .AllowAnyMethod();
+        .AllowAnyMethod()
+        .AllowCredentials();
     });
 });
 
@@ -194,5 +196,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();

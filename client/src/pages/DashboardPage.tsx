@@ -10,7 +10,7 @@ import BbnkDashboard from '@/features/dashboard/components/BbnkDashboard'
 
 export default function DashboardPage() {
     const user = useAuthStore((s) => s.user)
-    const { can } = usePermission()
+    const { can, canAny } = usePermission()
 
     // Dashboard tiếp đón & sàng lọc cho nhân sự Tiếp nhận/Hiến máu & Quản lý (DON, MGT)
     if (can(PERMISSIONS.APPOINTMENTS_VIEW)) return <ReceptionDashboard />
@@ -29,14 +29,14 @@ export default function DashboardPage() {
                     subtitle="Truy cập nhanh các nghiệp vụ yêu cầu và truyền máu lâm sàng"
                 >
                     <Space wrap size="middle">
-                        {can(PERMISSIONS.BLOOD_REQUEST_EDIT) && (
+                        {can(PERMISSIONS.BLOOD_REQUEST_VIEW) && (
                             <Link to="/clinical/requests">
                                 <Button type="primary" size="large" icon={<FileTextOutlined />}>
                                     Lập phiếu &amp; Theo dõi
                                 </Button>
                             </Link>
                         )}
-                        {can(PERMISSIONS.BLOOD_REQUEST_EDIT) && (
+                        {canAny([PERMISSIONS.BLOOD_HANDOVER_EDIT, PERMISSIONS.TRANSFUSION_EDIT]) && (
                             <Link to="/clinical/handovers">
                                 <Button size="large" icon={<MedicineBoxOutlined />}>
                                     Nhận &amp; truyền túi máu

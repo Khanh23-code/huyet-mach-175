@@ -7,18 +7,27 @@ using HuyetMach175.Modules.Clinical.Mappings;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HuyetMach175.Modules.Clinical.Services;
 
 public class BloodReturnsService : IBloodReturnsService
 {
     private readonly ApplicationDbContext _context;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodReturnsService>? _logger;
 
-    public BloodReturnsService(ApplicationDbContext context)
+    public BloodReturnsService(
+        ApplicationDbContext context,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodReturnsService>? logger = null)
     {
         _context = context;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<CreateBloodReturnResponse> CreateBloodReturnAsync(CreateBloodReturnRequest request, Guid userId, string? ipAddress)
@@ -118,7 +127,34 @@ public class BloodReturnsService : IBloodReturnsService
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return bloodReturn.ToCreateResponse(allocation, currentUser, isEligibleForRestockEvaluation, failedChecklistFlags);
+        var createdResponse = bloodReturn.ToCreateResponse(allocation, currentUser, isEligibleForRestockEvaluation, failedChecklistFlags);
+
+        if (_notificationService != null)
+        {
+            try
+            {
+                await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"Phiếu hoàn trả {bloodReturn.ReturnCode} chờ kiểm định kho",
+                    Content: $"Khoa lâm sàng vừa lập phiếu hoàn trả {bloodReturn.ReturnCode} cho túi máu {bag.Barcode}. Vui lòng tiếp nhận và kiểm định dây chuyền lạnh trong giới hạn 30 phút.",
+                    NotificationType: "BLOOD_RETURN_CREATED",
+                    SourceModule: "Clinical",
+                    PermissionCode: "BLOOD_RETURN_APPROVE",
+                    ExcludeUserId: userId,
+                    SourceEventId: bloodReturn.ReturnId,
+                    DeduplicationKeyPrefix: $"blood-return-created:{bloodReturn.ReturnId}",
+                    ResourceType: "BLOOD_RETURN",
+                    ResourceId: bloodReturn.ReturnId,
+                    ActionPath: $"/inventory/returns/{Uri.EscapeDataString(bag.Barcode)}",
+                    Priority: NotificationPriority.Normal,
+                    RequiresAck: false));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu hoàn trả {ReturnCode}.", bloodReturn.ReturnCode);
+            }
+        }
+
+        return createdResponse;
             },
             "Không thể sinh mã phiếu hoàn trả máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
     }
@@ -430,7 +466,34 @@ public class BloodReturnsService : IBloodReturnsService
             },
             "Không thể sinh mã lô hoặc phiếu hoàn trả máu do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
 
-        return await LoadReturnBatchDtoAsync(createdBatchId, createdAt);
+        var batchDto = await LoadReturnBatchDtoAsync(createdBatchId, createdAt);
+
+        if (_notificationService != null)
+        {
+            try
+            {
+                await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"Lô hoàn trả {batchDto.BatchCode} ({batchDto.TotalItems} túi) chờ tiếp nhận",
+                    Content: $"Khoa lâm sàng vừa đóng và gửi lô hoàn trả {batchDto.BatchCode} gồm {batchDto.TotalItems} túi máu. Vui lòng quét tiếp nhận và kiểm định dây chuyền lạnh kịp thời.",
+                    NotificationType: "BLOOD_RETURN_CREATED",
+                    SourceModule: "Clinical",
+                    PermissionCode: "BLOOD_RETURN_APPROVE",
+                    ExcludeUserId: userId,
+                    SourceEventId: createdBatchId,
+                    DeduplicationKeyPrefix: $"blood-return-batch-created:{createdBatchId}",
+                    ResourceType: "BLOOD_RETURN_BATCH",
+                    ResourceId: createdBatchId,
+                    ActionPath: "/inventory/returns",
+                    Priority: NotificationPriority.Normal,
+                    RequiresAck: false));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể gửi thông báo lô hoàn trả {BatchCode}.", batchDto.BatchCode);
+            }
+        }
+
+        return batchDto;
     }
 
     public async Task<ReturnBatchDto> GetReturnBatchByCodeAsync(string batchCode, Guid userId)

@@ -18,15 +18,18 @@ public sealed class NotificationIngestionService : INotificationIngestionService
 
     private readonly ApplicationDbContext _context;
     private readonly IOptionsMonitor<NotificationDeliveryOptions> _deliveryOptions;
+    private readonly INotificationRealtimePusher _realtimePusher;
     private readonly ILogger<NotificationIngestionService> _logger;
 
     public NotificationIngestionService(
         ApplicationDbContext context,
         IOptionsMonitor<NotificationDeliveryOptions> deliveryOptions,
+        INotificationRealtimePusher realtimePusher,
         ILogger<NotificationIngestionService> logger)
     {
         _context = context;
         _deliveryOptions = deliveryOptions;
+        _realtimePusher = realtimePusher;
         _logger = logger;
     }
 
@@ -70,6 +73,7 @@ public sealed class NotificationIngestionService : INotificationIngestionService
             ActionPath = NormalizeOptional(request.ActionPath),
             Priority = request.Priority,
             ExpiresAt = request.ExpiresAtUtc,
+            RequiresAck = request.RequiresAck ?? (request.Priority == NotificationPriority.Critical),
             IsRead = false,
             CreatedAt = nowUtc
         };
@@ -148,7 +152,16 @@ public sealed class NotificationIngestionService : INotificationIngestionService
 
         try
         {
+            var stagedEntity = _context.Notifications.Local
+                .FirstOrDefault(n => n.NotificationId == staged.NotificationId);
+
             await _context.SaveChangesAsync(cancellationToken);
+
+            if (stagedEntity is not null)
+            {
+                await _realtimePusher.PushAsync([stagedEntity], cancellationToken);
+            }
+
             return staged;
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
@@ -198,7 +211,8 @@ public sealed class NotificationIngestionService : INotificationIngestionService
                 EmailCategoryLabel: request.EmailCategoryLabel,
                 EmailCtaLabel: request.EmailCtaLabel,
                 EmailNotice: request.EmailNotice,
-                EmailMetadata: request.EmailMetadata);
+                EmailMetadata: request.EmailMetadata,
+                RequiresAck: request.RequiresAck);
 
             results.Add(await StageAsync(singleRequest, cancellationToken));
         }
@@ -213,9 +227,22 @@ public sealed class NotificationIngestionService : INotificationIngestionService
         var results = await StageForGroupAsync(request, cancellationToken);
         if (results.Any(r => !r.Deduplicated))
         {
+            var savedIds = results
+                .Where(r => !r.Deduplicated && r.NotificationId.HasValue)
+                .Select(r => r.NotificationId!.Value)
+                .ToHashSet();
+
+            var stagedEntities = _context.Notifications.Local
+                .Where(n => savedIds.Contains(n.NotificationId))
+                .ToList();
+
             try
             {
                 await _context.SaveChangesAsync(cancellationToken);
+                if (stagedEntities.Count > 0)
+                {
+                    await _realtimePusher.PushAsync(stagedEntities, cancellationToken);
+                }
             }
             catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
             {

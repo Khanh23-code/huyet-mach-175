@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { App, Drawer, Spin, Descriptions, Table, Alert, Button, Space } from 'antd'
-import { EditOutlined, HeartOutlined, SendOutlined } from '@ant-design/icons'
+import { App, Drawer, Spin, Descriptions, Table, Alert, Button, Popconfirm, Space } from 'antd'
+import { CloseCircleOutlined, EditOutlined, HeartOutlined, SendOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { BloodGroupTag, StatusPill, UrgencyTag, type StatusPillTone } from '@/shared/components'
 import { parseApiError } from '@/services/apiError'
 import { clinicalApi } from '../clinicalApi'
-import { useClinicalRequestDetail } from '../hooks'
+import { useCancelBloodRequest, useClinicalRequestDetail } from '../hooks'
 import { ConfirmTransfusionModal } from './ConfirmTransfusionModal'
 import { RequestStatusStepper } from './RequestStatusStepper'
 import { getStatusMeta, getStatusTone } from '../format'
@@ -58,6 +58,9 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
     const { data: detail, isLoading } = useClinicalRequestDetail(requestId)
     const { can } = usePermission()
     const canEdit = can(PERMISSIONS.BLOOD_REQUEST_EDIT)
+    const canCancel = can(PERMISSIONS.BLOOD_REQUEST_CANCEL)
+    const canTransfuse = can(PERMISSIONS.TRANSFUSION_EDIT)
+    const cancelMutation = useCancelBloodRequest()
 
     const [loadingTransfusionId, setLoadingTransfusionId] = useState<string | null>(null)
     const [transfusionBag, setTransfusionBag] = useState<TransfusionScanDto | null>(null)
@@ -170,7 +173,7 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                 </div>
             ),
         },
-        ...(canEdit
+        ...(canTransfuse
             ? [
                   {
                       title: 'Thao tác',
@@ -217,18 +220,41 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
             destroyOnClose
             className="clinical-detail-drawer"
             footer={
-                detail?.status === 'DRAFT' && canEdit ? (
+                detail &&
+                ((detail.status === 'DRAFT' && (canEdit || canCancel)) ||
+                    (detail.status === 'PENDING' && canCancel)) ? (
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-                        <Button onClick={() => onEditDraft?.(detail)} icon={<EditOutlined />}>
-                            Tiếp tục chỉnh sửa
-                        </Button>
-                        <Button
-                            type="primary"
-                            icon={<SendOutlined />}
-                            onClick={() => onSubmitDraft?.(detail)}
-                        >
-                            Gửi phiếu yêu cầu
-                        </Button>
+                        {canCancel && (detail.status === 'DRAFT' || detail.status === 'PENDING') && (
+                            <Popconfirm
+                                title={`Hủy phiếu yêu cầu ${detail.requestCode}?`}
+                                description="Nếu phiếu đang giữ chỗ túi máu, hệ thống sẽ tự động hoàn trả về kho."
+                                okText="Xác nhận hủy"
+                                cancelText="Đóng"
+                                okButtonProps={{ danger: true, loading: cancelMutation.isPending }}
+                                onConfirm={async () => {
+                                    await cancelMutation.mutateAsync({ id: detail.requestId })
+                                    onClose()
+                                }}
+                            >
+                                <Button danger icon={<CloseCircleOutlined />} loading={cancelMutation.isPending}>
+                                    Hủy phiếu
+                                </Button>
+                            </Popconfirm>
+                        )}
+                        {detail.status === 'DRAFT' && canEdit && (
+                            <>
+                                <Button onClick={() => onEditDraft?.(detail)} icon={<EditOutlined />}>
+                                    Tiếp tục chỉnh sửa
+                                </Button>
+                                <Button
+                                    type="primary"
+                                    icon={<SendOutlined />}
+                                    onClick={() => onSubmitDraft?.(detail)}
+                                >
+                                    Gửi phiếu yêu cầu
+                                </Button>
+                            </>
+                        )}
                     </div>
                 ) : undefined
             }

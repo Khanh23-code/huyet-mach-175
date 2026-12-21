@@ -77,7 +77,12 @@ export const ROUTE_GROUPS: RouteGroup[] = [
         defaultOpen: true,
         children: [
             { key: 'clinical-requests', label: 'Lập phiếu & Theo dõi', path: '/clinical/requests', requiredPermission: PERMISSIONS.BLOOD_REQUEST_VIEW },
-            { key: 'clinical-handovers', label: 'Nhận & truyền túi máu', path: '/clinical/handovers', requiredPermission: PERMISSIONS.BLOOD_REQUEST_VIEW },
+            {
+                key: 'clinical-handovers',
+                label: 'Nhận & truyền túi máu',
+                path: '/clinical/handovers',
+                requiredPermission: [PERMISSIONS.BLOOD_HANDOVER_EDIT, PERMISSIONS.TRANSFUSION_EDIT],
+            },
             { key: 'clinical-returns', label: 'Hoàn trả túi máu', path: '/clinical/returns', requiredPermission: PERMISSIONS.BLOOD_RETURN_EDIT },
         ],
     },

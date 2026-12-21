@@ -1,5 +1,6 @@
 import { axiosClient } from '@/services/axiosClient'
 import type {
+    AcknowledgeNotificationResponse,
     ListNotificationsParams,
     MarkAllNotificationsReadResponse,
     MarkNotificationReadResponse,
@@ -13,6 +14,9 @@ export const notificationsApi = {
             .get<NotificationInboxPage>('/api/notifications', {
                 params: {
                     unreadOnly: params.unreadOnly ?? false,
+                    unacknowledgedOnly: params.unacknowledgedOnly ?? false,
+                    priority: params.priority || undefined,
+                    sourceModule: params.sourceModule || undefined,
                     pageNumber: params.pageNumber ?? 1,
                     pageSize: params.pageSize ?? 12,
                 },
@@ -27,6 +31,11 @@ export const notificationsApi = {
     markRead: (id: string) =>
         axiosClient
             .patch<MarkNotificationReadResponse>(`/api/notifications/${id}/read`)
+            .then((r) => r.data),
+
+    acknowledge: (id: string) =>
+        axiosClient
+            .post<AcknowledgeNotificationResponse>(`/api/notifications/${id}/acknowledge`)
             .then((r) => r.data),
 
     markAllRead: () =>

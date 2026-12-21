@@ -2,6 +2,7 @@ using System.Text.Json;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -61,7 +62,13 @@ public class HandoverSessionExpirationWorker : BackgroundService
     {
         using var scope = _serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var expiredCount = await ExpireOverdueSessionsAsync(context, DateTime.UtcNow, stoppingToken);
+        var notificationService = scope.ServiceProvider.GetService<INotificationIngestionService>();
+        var expiredCount = await ExpireOverdueSessionsAsync(
+            context,
+            DateTime.UtcNow,
+            stoppingToken,
+            notificationService,
+            _logger);
 
         if (expiredCount > 0)
         {
@@ -72,11 +79,15 @@ public class HandoverSessionExpirationWorker : BackgroundService
     public static async Task<int> ExpireOverdueSessionsAsync(
         ApplicationDbContext context,
         DateTime nowUtc,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        INotificationIngestionService? notificationService = null,
+        ILogger? logger = null)
     {
         var overdueSessions = await context.BloodHandoverSessions
             .Include(s => s.Items)
                 .ThenInclude(i => i.Bag)
+            .Include(s => s.Request)
+                .ThenInclude(r => r!.Doctor)
             .Where(s =>
                 (s.Status == HandoverSessionStatus.PREPARING || s.Status == HandoverSessionStatus.DISPATCHED) &&
                 s.ExpiresAt <= nowUtc)
@@ -87,10 +98,23 @@ public class HandoverSessionExpirationWorker : BackgroundService
             return 0;
         }
 
+        var expiredSummaries = new List<(Guid SessionId, string SessionCode, HandoverSessionStatus OldStatus, Guid RequestId, string RequestCode, string PatientName, Guid? DoctorId, Guid? DepartmentId, int BagCount)>();
+
         foreach (var session in overdueSessions)
         {
             var oldStatus = session.Status;
             session.Status = HandoverSessionStatus.EXPIRED;
+
+            expiredSummaries.Add((
+                session.HandoverSessionId,
+                session.SessionCode,
+                oldStatus,
+                session.RequestId,
+                session.Request?.RequestCode ?? string.Empty,
+                session.Request?.PatientName ?? string.Empty,
+                session.Request?.DoctorId,
+                session.Request?.Doctor?.DepartmentId,
+                session.Items.Count));
 
             context.AuditLogs.Add(new AuditLog
             {
@@ -117,7 +141,6 @@ public class HandoverSessionExpirationWorker : BackgroundService
         try
         {
             await context.SaveChangesAsync(cancellationToken);
-            return overdueSessions.Count;
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -125,5 +148,58 @@ public class HandoverSessionExpirationWorker : BackgroundService
             context.ChangeTracker.Clear();
             return 0;
         }
+
+        if (notificationService != null)
+        {
+            foreach (var item in expiredSummaries)
+            {
+                try
+                {
+                    var title = $"Phiên bàn giao {item.SessionCode} đã quá hạn chờ xác nhận";
+                    var content = $"Lô bàn giao {item.SessionCode} ({item.BagCount} túi máu cho phiếu {item.RequestCode} - BN {item.PatientName}) đã tự động đóng do quá thời gian chờ. Các túi máu vẫn được giữ chỗ (RESERVED) tại kho, vui lòng mở lại lô xuất mới khi sẵn sàng tiếp nhận.";
+
+                    // 1. Báo cho khoa Lâm sàng (Bác sĩ + toàn bộ Điều dưỡng cùng khoa)
+                    if (item.DepartmentId.HasValue || item.DoctorId.HasValue)
+                    {
+                        await notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                            Title: title,
+                            Content: content,
+                            NotificationType: "HANDOVER_SESSION_EXPIRED",
+                            SourceModule: "Clinical",
+                            UserIds: item.DoctorId.HasValue ? new[] { item.DoctorId.Value } : null,
+                            PermissionCode: "BLOOD_HANDOVER_EDIT",
+                            DepartmentId: item.DepartmentId,
+                            SourceEventId: item.SessionId,
+                            DeduplicationKeyPrefix: $"handover-expired:clin:{item.SessionId}",
+                            ResourceType: "HANDOVER_SESSION",
+                            ResourceId: item.SessionId,
+                            ActionPath: "/clinical/handovers",
+                            Priority: NotificationPriority.Normal,
+                            RequiresAck: false), cancellationToken);
+                    }
+
+                    // 2. Báo cho KTV Kho & Điều phối Ngân hàng máu
+                    await notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                        Title: title,
+                        Content: content,
+                        NotificationType: "HANDOVER_SESSION_EXPIRED",
+                        SourceModule: "Clinical",
+                        PermissionCode: "BLOOD_REQUEST_APPROVE",
+                        SourceEventId: item.SessionId,
+                        DeduplicationKeyPrefix: $"handover-expired:bbnk:{item.SessionId}",
+                        ResourceType: "HANDOVER_SESSION",
+                        ResourceId: item.SessionId,
+                        ActionPath: "/coordination/handover",
+                        Priority: NotificationPriority.Normal,
+                        RequiresAck: false), cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogWarning(ex, "Không thể gửi thông báo hết hạn phiên bàn giao {SessionCode}.", item.SessionCode);
+                }
+            }
+        }
+
+        return overdueSessions.Count;
     }
 }

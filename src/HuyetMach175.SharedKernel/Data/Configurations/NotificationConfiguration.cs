@@ -14,10 +14,18 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
             .HasMaxLength(20)
             .HasDefaultValue(NotificationPriority.Normal);
 
+        builder.Property(n => n.RequiresAck)
+            .HasDefaultValue(false);
+
         builder.HasOne(n => n.RecipientUser)
             .WithMany(u => u.ReceivedNotifications)
             .HasForeignKey(n => n.RecipientUserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(n => n.AcknowledgedByUser)
+            .WithMany()
+            .HasForeignKey(n => n.AcknowledgedBy)
+            .OnDelete(DeleteBehavior.SetNull);
 
         // 1. Phân trang hộp thư ổn định (recipient_user_id, created_at DESC, notification_id DESC)
         builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt, n.NotificationId })
@@ -35,5 +43,11 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
             .IsUnique()
             .HasDatabaseName("uq_notification_recipient_dedup")
             .HasFilter("deduplication_key IS NOT NULL");
+
+        // 4. Lọc nhanh các cảnh báo khẩn bắt buộc xác nhận (RequiresAck) chưa được xác nhận
+        builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt })
+            .IsDescending(false, true)
+            .HasDatabaseName("idx_notification_recipient_unacked")
+            .HasFilter("requires_ack = TRUE AND acknowledged_at IS NULL");
     }
 }
