@@ -346,6 +346,20 @@ public static class BloodReturnProcessing
             throw new HttpException(StatusCodes.Status400BadRequest, $"Vị trí lưu trữ '{targetLocationName}' hiện đã đầy.");
         }
 
+        if (targetLocation.MaxCapacity.HasValue)
+        {
+            var activeStatuses = BloodComponentStorageRules.ActiveStorageStatuses;
+            var currentCount = await context.BloodBags.CountAsync(b =>
+                b.LocationId == targetLocation.LocationId &&
+                b.BagId != bag.BagId &&
+                activeStatuses.Contains(b.Status));
+            if (currentCount >= targetLocation.MaxCapacity.Value)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"Ngăn tủ '{targetLocationName}' đã đạt sức chứa tối đa ({currentCount}/{targetLocation.MaxCapacity.Value} túi). Vui lòng chọn ngăn tủ khác.");
+            }
+        }
+
         if (!BloodComponentStorageRules.IsZoneCompatibleWithStatus(targetLocation.Zone, BagStatus.AVAILABLE))
         {
             throw new HttpException(StatusCodes.Status400BadRequest,
