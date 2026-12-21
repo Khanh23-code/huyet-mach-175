@@ -53,7 +53,7 @@ public class OpenHandoverBatchRequest
 
     public List<string>? Barcodes { get; set; }
 
-    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    [Range(3, 15, ErrorMessage = "Thời gian chuẩn bị lô bàn giao (timeoutMinutes) phải nằm trong khoảng 3 đến 15 phút.")]
     public int TimeoutMinutes { get; set; } = 5;
 
     [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
@@ -73,7 +73,7 @@ public class DispatchHandoverBatchRequest
     [MaxLength(255, ErrorMessage = "Lý do chốt xuất một phần tối đa 255 ký tự.")]
     public string? PartialDispatchReason { get; set; }
 
-    [Range(3, 60, ErrorMessage = "Thời gian chờ xác nhận (timeoutMinutes) phải nằm trong khoảng 3 đến 60 phút.")]
+    [Range(3, 5, ErrorMessage = "Thời gian chờ xác nhận lô bàn giao (timeoutMinutes) phải nằm trong khoảng 3 đến 5 phút.")]
     public int TimeoutMinutes { get; set; } = 5;
 
     [MaxLength(500, ErrorMessage = "Ghi chú tối đa 500 ký tự.")]
