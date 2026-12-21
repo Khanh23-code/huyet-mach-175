@@ -62,7 +62,7 @@ public class BloodProcessingController : ControllerBase
         "- Các túi con được chuyển sang trạng thái `AVAILABLE` (Sẵn sàng cấp phát/lưu kho).\n" +
         "- Túi máu mẹ chuyển sang trạng thái `PROCESSED` (Đã hoàn tất điều chế) và giải phóng vị trí lưu trữ.\n" +
         "- Tự động ghi nhật ký hệ thống `audit_logs` để theo dõi truy xuất nguồn gốc.\n" +
-        "- Từ chối (400) nếu: tổng thể tích con vượt thể tích túi mẹ, túi mẹ hoặc chế phẩm đã quá hạn, loại chế phẩm khai trùng, hoặc tủ lưu trữ sai nhiệt độ (PRBC 1 đến 10°C, FFP từ -18°C trở xuống, PLT 20 đến 24°C).\n" +
+        "- Từ chối (400) nếu: tổng thể tích con vượt thể tích túi mẹ, túi mẹ hoặc chế phẩm đã quá hạn, loại chế phẩm khai trùng, hoặc tủ lưu trữ sai nhiệt độ (PRBC 2 đến 6°C, FFP từ -25°C trở xuống, PLT 20 đến 24°C).\n" +
         "- Trả 409 nếu túi mẹ vừa được điều chế bởi người khác.\n\n" +
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **PROCESSING_EDIT**.\n\n" +
         "**HTTP Response:**\n" +

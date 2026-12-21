@@ -520,11 +520,19 @@ public class BloodBagsService : IBloodBagsService
         }
         else if (request.TargetStatus == BagStatus.LOCKED)
         {
-            if (newLocation != null && !BagRules.IsZoneCompatibleWithStatus(newLocation.Zone, BagStatus.LOCKED))
+            if (newLocation != null)
             {
-                var locName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
-                throw new HttpException(StatusCodes.Status400BadRequest,
-                    $"Vị trí '{locName}' thuộc phân khu '{BagRules.StorageZoneHint(newLocation.Zone)}' ({newLocation.Zone}). Khi chỉ định vị trí mới cho túi máu tạm khóa (LOCKED), bắt buộc chọn tủ thuộc phân khu {BagRules.StorageZoneHint(StorageZone.DISPOSAL_HOLD)} ({StorageZone.DISPOSAL_HOLD}).");
+                if (!BagRules.IsZoneCompatibleWithStatus(newLocation.Zone, BagStatus.LOCKED))
+                {
+                    var locName = $"{newLocation.RefrigeratorName} - {newLocation.ShelfNumber}";
+                    throw new HttpException(StatusCodes.Status400BadRequest,
+                        $"Vị trí '{locName}' thuộc phân khu '{BagRules.StorageZoneHint(newLocation.Zone)}' ({newLocation.Zone}). Khi chỉ định vị trí mới cho túi máu tạm khóa (LOCKED), bắt buộc chọn tủ thuộc phân khu {BagRules.StorageZoneHint(StorageZone.DISPOSAL_HOLD)} ({StorageZone.DISPOSAL_HOLD}).");
+                }
+
+                if (newLocation.LocationId != bag.LocationId)
+                {
+                    await EnsureLocationHasCapacityAsync(newLocation);
+                }
             }
         }
         else if (BagRules.GetRequiredZone(request.TargetStatus) is StorageZone requiredZone)
