@@ -43,9 +43,12 @@ export interface SupplyDemandResponse {
     details: SupplyDemandDetailDto[]
 }
 
+export type CoordinationQueueSortBy = 'newest' | 'oldest' | 'urgency'
+
 export interface BloodCoordinationQueueFilter {
     search?: string
     urgencyLevel?: string
+    sortBy?: CoordinationQueueSortBy
     pageNumber?: number
     pageSize?: number
 }

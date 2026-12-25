@@ -153,10 +153,22 @@ public class BloodCoordinationService : IBloodCoordinationService
 
         var totalCount = await query.CountAsync();
 
-        var records = await query
-            .OrderBy(r => r.UrgencyLevel == UrgencyLevel.EMERGENCY ? 0 : r.UrgencyLevel == UrgencyLevel.URGENT ? 1 : 2)
-            .ThenBy(r => r.CreatedAt)
-            .ThenBy(r => r.RequestId)
+        var sortBy = filter.SortBy?.Trim().ToLowerInvariant();
+        IOrderedQueryable<BloodRequest> orderedQuery = sortBy switch
+        {
+            "oldest" => query
+                .OrderBy(r => r.CreatedAt)
+                .ThenBy(r => r.RequestId),
+            "urgency" => query
+                .OrderBy(r => r.UrgencyLevel == UrgencyLevel.EMERGENCY ? 0 : r.UrgencyLevel == UrgencyLevel.URGENT ? 1 : 2)
+                .ThenByDescending(r => r.CreatedAt)
+                .ThenByDescending(r => r.RequestId),
+            _ => query
+                .OrderByDescending(r => r.CreatedAt)
+                .ThenByDescending(r => r.RequestId)
+        };
+
+        var records = await orderedQuery
             .Skip((filter.PageNumber - 1) * filter.PageSize)
             .Take(filter.PageSize)
             .ToListAsync();

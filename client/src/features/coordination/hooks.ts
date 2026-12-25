@@ -126,6 +126,7 @@ export function useCoordinationQueue(initialFilter?: BloodCoordinationQueueFilte
         pageSize: 10,
         search: '',
         urgencyLevel: undefined,
+        sortBy: 'newest',
         ...initialFilter,
     })
 
@@ -134,6 +135,7 @@ export function useCoordinationQueue(initialFilter?: BloodCoordinationQueueFilte
             ...filter,
             search: filter.search?.trim() || undefined,
             urgencyLevel: filter.urgencyLevel || undefined,
+            sortBy: filter.sortBy || 'newest',
         }),
         [filter],
     )

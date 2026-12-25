@@ -87,7 +87,7 @@ public class BloodHandoversService : IBloodHandoversService
                 _context.BloodHandoverSessions.Add(session);
                 await _context.SaveChangesAsync();
 
-                _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+                var dispatchAuditLog = BloodHandoverProcessing.BuildAuditLog(
                     "blood_handover_sessions",
                     session.HandoverSessionId,
                     ActionType.INSERT,
@@ -106,7 +106,24 @@ public class BloodHandoversService : IBloodHandoversService
                     userId,
                     ipAddress,
                     $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
-                    now));
+                    now);
+                _context.AuditLogs.Add(dispatchAuditLog);
+                await _context.SaveChangesAsync();
+
+                var dispatchNote = AuditLogHelper.TruncateSafe(
+                    $"KTV chốt xuất lô bàn giao {session.SessionCode} cho phiếu {bloodRequest.RequestCode}.");
+                foreach (var bag in bags)
+                {
+                    _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                        bag.BagId,
+                        BagStatus.RESERVED,
+                        BagStatus.RESERVED,
+                        userId,
+                        dispatchAuditLog.LogId,
+                        dispatchNote,
+                        now,
+                        reasonCode: "HANDOVER_DISPATCHED"));
+                }
 
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
@@ -439,7 +456,7 @@ public class BloodHandoversService : IBloodHandoversService
             session.Notes = combinedNotes.Length <= 500 ? combinedNotes : combinedNotes[..500];
         }
 
-        _context.AuditLogs.Add(BloodHandoverProcessing.BuildAuditLog(
+        var dispatchAuditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_handover_sessions",
             session.HandoverSessionId,
             ActionType.STATUS_CHANGE,
@@ -458,7 +475,24 @@ public class BloodHandoversService : IBloodHandoversService
             userId,
             ipAddress,
             $"BBNK chốt xuất kho lô {session.SessionCode} ({scannedItems.Count} túi) cho phiếu {session.Request.RequestCode}.",
-            now));
+            now);
+        _context.AuditLogs.Add(dispatchAuditLog);
+        await _context.SaveChangesAsync();
+
+        var dispatchNote = AuditLogHelper.TruncateSafe(
+            $"KTV chốt xuất lô bàn giao {session.SessionCode} cho phiếu {session.Request.RequestCode}.");
+        foreach (var item in scannedItems)
+        {
+            _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+                item.BagId,
+                BagStatus.RESERVED,
+                BagStatus.RESERVED,
+                userId,
+                dispatchAuditLog.LogId,
+                dispatchNote,
+                now,
+                reasonCode: "HANDOVER_DISPATCHED"));
+        }
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -818,13 +852,15 @@ public class BloodHandoversService : IBloodHandoversService
         await _context.SaveChangesAsync();
 
         var issuerId = session.DispatchedBy ?? session.InitiatedBy;
-        var receiverName = await _context.Users
-            .AsNoTracking()
-            .Where(u => u.UserId == userId)
-            .Select(u => u.FullName)
-            .FirstOrDefaultAsync();
+        var issuerName = issuerId != Guid.Empty
+            ? await _context.Users
+                .AsNoTracking()
+                .Where(u => u.UserId == issuerId)
+                .Select(u => u.FullName)
+                .FirstOrDefaultAsync()
+            : null;
         var handoverNote = AuditLogHelper.TruncateSafe(
-            $"Xuất kho và bàn giao theo lô {session.SessionCode} (phiếu {session.Request.RequestCode}). Người nhận Lâm sàng: {receiverName ?? userId.ToString()}");
+            $"Tiếp nhận bàn giao lô {session.SessionCode} (phiếu {session.Request.RequestCode}). KTV xuất kho: {issuerName ?? issuerId.ToString()}");
 
         foreach (var (bag, _) in bagChanges)
         {
@@ -832,10 +868,11 @@ public class BloodHandoversService : IBloodHandoversService
                 bag.BagId,
                 BagStatus.RESERVED,
                 BagStatus.ISSUED,
-                issuerId,
+                userId,
                 auditLog.LogId,
                 handoverNote,
-                now));
+                now,
+                reasonCode: "HANDOVER_RECEIVED"));
         }
 
         await _context.SaveChangesAsync();
