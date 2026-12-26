@@ -12,6 +12,7 @@ public class BloodDisposalRecordConfiguration : IEntityTypeConfiguration<BloodDi
 
         builder.Property(b => b.Reason).HasConversion<string>();
         builder.Property(b => b.Status).HasConversion<string>();
+        builder.Property(b => b.DisposalMethod).HasConversion<string>();
 
         builder.HasOne(b => b.RequestedByUser)
             .WithMany()
@@ -21,6 +22,11 @@ public class BloodDisposalRecordConfiguration : IEntityTypeConfiguration<BloodDi
         builder.HasOne(b => b.ApprovedByUser)
             .WithMany()
             .HasForeignKey(b => b.ApprovedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(b => b.DisposedByUser)
+            .WithMany()
+            .HasForeignKey(b => b.DisposedBy)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasMany(b => b.Items)

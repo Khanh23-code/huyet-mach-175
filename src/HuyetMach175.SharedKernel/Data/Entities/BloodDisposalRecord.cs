@@ -45,11 +45,35 @@ public class BloodDisposalRecord
     [Column("rejection_reason")]
     public string? RejectionReason { get; set; }
 
+    [Column("disposed_by")]
+    public Guid? DisposedBy { get; set; }
+
+    [Column("disposed_at")]
+    public DateTime? DisposedAt { get; set; }
+
+    [Column("disposal_method")]
+    public DisposalMethod? DisposalMethod { get; set; }
+
+    [MaxLength(150)]
+    [Column("witness_name")]
+    public string? WitnessName { get; set; }
+
+    [MaxLength(100)]
+    [Column("waste_handover_doc_no")]
+    public string? WasteHandoverDocNo { get; set; }
+
+    [MaxLength(500)]
+    [Column("execution_notes")]
+    public string? ExecutionNotes { get; set; }
+
     [ForeignKey(nameof(RequestedBy))]
     public User? RequestedByUser { get; set; }
 
     [ForeignKey(nameof(ApprovedBy))]
     public User? ApprovedByUser { get; set; }
+
+    [ForeignKey(nameof(DisposedBy))]
+    public User? DisposedByUser { get; set; }
 
     public ICollection<BloodDisposalItem> Items { get; set; } = new List<BloodDisposalItem>();
 }

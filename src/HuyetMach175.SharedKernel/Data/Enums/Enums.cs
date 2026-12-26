@@ -140,14 +140,16 @@ public enum BagStatus
 public enum TestResult
 {
     NEGATIVE,
-    POSITIVE
+    POSITIVE,
+    GRAYZONE
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum OverallConclusion
 {
     PASSED,
-    FAILED
+    FAILED,
+    INCONCLUSIVE
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -284,4 +286,44 @@ public enum StorageZone
     QUARANTINE,
     RELEASED,
     DISPOSAL_HOLD
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum LabelStage
+{
+    QUARANTINE,
+    FINAL
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DisposalMethod
+{
+    AUTOCLAVE,
+    INCINERATION,
+    LICENSED_CONTRACTOR,
+    OTHER
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StockCountStatus
+{
+    IN_PROGRESS,
+    COMPLETED,
+    CANCELLED
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StockCountItemMatchStatus
+{
+    MATCHED,
+    MISSING,
+    UNEXPECTED,
+    WRONG_LOCATION
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ColdChainIncidentStatus
+{
+    OPEN,
+    RESOLVED
 }

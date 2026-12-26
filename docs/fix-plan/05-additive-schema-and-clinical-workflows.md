@@ -6,7 +6,7 @@
 
 ---
 
-## NHÓM 5A — MỞ RỘNG PHÂN HỆ HIẾN MÁU (`DONATION`): LÔ TÚI, TẠM HOÃN, MỐC RÚT KIM & BƯỚC 1.7–1.8
+## [x] NHÓM 5A — MỞ RỘNG PHÂN HỆ HIẾN MÁU (`DONATION`): LÔ TÚI, TẠM HOÃN, MỐC RÚT KIM & BƯỚC 1.7–1.8
 
 | Thứ tự | Mã Audit | Entity / Module đích | Việc cần làm cụ thể | Tương thích ngược |
 | :---: | :--- | :--- | :--- | :--- |

@@ -19,5 +19,8 @@ public class DonorConfiguration : IEntityTypeConfiguration<Donor>
 
         builder.Property(d => d.IsPermanentlyDeferred)
             .HasDefaultValue(false);
+
+        builder.Property(d => d.IsLabConfirmedBloodGroup)
+            .HasDefaultValue(false);
     }
 }

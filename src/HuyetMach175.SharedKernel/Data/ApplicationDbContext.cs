@@ -29,11 +29,17 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<BloodComponentType> BloodComponentTypes => Set<BloodComponentType>();
     public DbSet<StorageLocation> StorageLocations => Set<StorageLocation>();
+    public DbSet<StorageTemperatureLog> StorageTemperatureLogs => Set<StorageTemperatureLog>();
+    public DbSet<ColdChainExcursionIncident> ColdChainExcursionIncidents => Set<ColdChainExcursionIncident>();
     public DbSet<BloodBag> BloodBags => Set<BloodBag>();
     public DbSet<BloodTestResult> BloodTestResults => Set<BloodTestResult>();
     public DbSet<BloodDisposalRecord> BloodDisposalRecords => Set<BloodDisposalRecord>();
     public DbSet<BloodDisposalItem> BloodDisposalItems => Set<BloodDisposalItem>();
     public DbSet<BloodBagStatusLog> BloodBagStatusLogs => Set<BloodBagStatusLog>();
+    public DbSet<StockCountSession> StockCountSessions => Set<StockCountSession>();
+    public DbSet<StockCountItem> StockCountItems => Set<StockCountItem>();
+    public DbSet<ComponentPoolMapping> ComponentPoolMappings => Set<ComponentPoolMapping>();
+    public DbSet<LabelPrintLog> LabelPrintLogs => Set<LabelPrintLog>();
 
     public DbSet<BloodRequest> BloodRequests => Set<BloodRequest>();
     public DbSet<BloodRequestItem> BloodRequestItems => Set<BloodRequestItem>();

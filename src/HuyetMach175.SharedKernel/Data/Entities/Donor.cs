@@ -44,6 +44,9 @@ public class Donor
     [Column("rh_factor")]
     public RhFactor? RhFactor { get; set; }
 
+    [Column("is_lab_confirmed_blood_group")]
+    public bool IsLabConfirmedBloodGroup { get; set; } = false;
+
     [Column("total_donations")]
     public int TotalDonations { get; set; } = 0;
 
