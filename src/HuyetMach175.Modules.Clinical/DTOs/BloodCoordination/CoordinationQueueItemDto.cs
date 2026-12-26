@@ -17,6 +17,8 @@ public class CoordinationQueueItemDto
     public RequestStatus Status { get; set; }
     public int TotalRequestedUnits { get; set; }
     public int TotalAllocatedUnits { get; set; }
+    public int TotalRequestedVolumeMl { get; set; }
+    public int TotalAllocatedVolumeMl { get; set; }
     public DateTime CreatedAt { get; set; }
     public List<BloodRequestItemDetailDto> Items { get; set; } = new List<BloodRequestItemDetailDto>();
 }

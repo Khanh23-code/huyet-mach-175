@@ -141,6 +141,11 @@ public class HandoverSessionDto
     public int CurrentStep { get; set; }
     public int TotalItemsCount { get; set; }
     public int ScannedItemsCount { get; set; }
+    public int TotalVolumeMl { get; set; }
+    public int ScannedVolumeMl { get; set; }
+    public int RequestTotalRequestedVolumeMl { get; set; }
+    public bool IsExcessVolumeDispatchWarning { get; set; }
+    public string? ExcessVolumeDispatchWarning { get; set; }
     public List<HandoverSessionItemDto> Items { get; set; } = new List<HandoverSessionItemDto>();
 }
 
@@ -230,6 +235,8 @@ public class ReservedHandoverRequestDto
     public string? DoctorName { get; set; }
     public DateTime CreatedAt { get; set; }
     public int TotalReservedBags { get; set; }
+    public int TotalReservedVolumeMl { get; set; }
+    public int TotalRequestedVolumeMl { get; set; }
     public int ReadyForSessionCount { get; set; }
     public int InPendingSessionCount { get; set; }
     public List<ReservedHandoverBagDto> Bags { get; set; } = new List<ReservedHandoverBagDto>();

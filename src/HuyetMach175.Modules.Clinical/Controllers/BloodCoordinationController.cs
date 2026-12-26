@@ -49,7 +49,7 @@ public class BloodCoordinationController : ControllerBase
     [HasPermission("BLOOD_REQUEST_VIEW")]
     [EndpointSummary("Danh sách hàng đợi yêu cầu máu chờ thẩm định & cấp phát")]
     [EndpointDescription(
-        "Trả về danh sách các phiếu yêu cầu đang ở trạng thái `PENDING`, sắp xếp ưu tiên theo mức độ khẩn cấp (`EMERGENCY` -> `URGENT` -> `ROUTINE`) và thời gian tạo tăng dần (`CreatedAt ASC`).\n\n" +
+        "Trả về danh sách các phiếu yêu cầu đang ở trạng thái `PENDING`, mặc định sắp xếp theo thời gian tạo mới nhất (`sortBy = newest`), hỗ trợ đổi sang `oldest` hoặc ưu tiên mức khẩn cấp (`urgency`).\n\n" +
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_VIEW** (vai trò BBNK, MGT).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Trả về danh sách hàng đợi phân trang.\n" +
@@ -100,13 +100,14 @@ public class BloodCoordinationController : ControllerBase
     [HasPermission("BLOOD_REQUEST_APPROVE")]
     [EndpointSummary("Xác nhận giữ chỗ túi máu cho dòng y lệnh")]
     [EndpointDescription(
-        "Ngân hàng máu xác nhận giữ chỗ các túi máu đã chọn cho một dòng chế phẩm trong phiếu yêu cầu.\n\n" +
+        "Ngân hàng máu xác nhận giữ chỗ các túi máu đã chọn cho một dòng chế phẩm trong phiếu yêu cầu theo **thể tích (ml)** với bộ ràng buộc 3 tầng.\n\n" +
         "**Quy tắc nghiệp vụ (Transaction):**\n" +
-        "- Kiểm tra số túi chọn không vượt quá phần còn thiếu (`requested_units - allocated_units`).\n" +
-        "- Kiểm tra các túi đều ở trạng thái `AVAILABLE`, chưa hết hạn, đúng loại chế phẩm và tương thích miễn dịch `ABO/Rh`.\n" +
-        "- Chuyển trạng thái túi máu sang `RESERVED`, tạo bản ghi `blood_allocations` (`RESERVED`), tăng `allocated_units`.\n" +
-        "- Nếu toàn bộ dòng y lệnh trong phiếu đã đủ số lượng yêu cầu, chuyển trạng thái phiếu sang `READY`.\n" +
-        "- Ghi vết đầy đủ vào `audit_logs` và `blood_bag_status_logs`.\n\n" +
+        "- **Đạt chuẩn (90%–115%, riêng PLT 85%–120%):** Cho giữ chỗ ngay; nếu đạt 90%–99% (PLT 85%–99%) có thể gửi `markAsFulfilledWithinTolerance = true` để chốt đủ theo quy cách túi kín.\n" +
+        "- **Tầng 1 (Chặn cứng):** Chặn chọn dư nguyên 1 túi vô ích hoặc chọn túi cỡ người lớn (≥ 250 ml) cho yêu cầu nhỏ (≤ 150 ml — nghi ngờ nhi khoa).\n" +
+        "- **Tầng 2 (Cảnh báo mềm):** Vượt biên độ chuẩn hoặc giữ chỗ từng phần (< 90%, PLT < 85%) yêu cầu truyền `varianceReason` (tối thiểu 3 ký tự) để lưu Audit Log.\n" +
+        "- **Tầng 3 (Ngoại lệ Cấp cứu):** Phiếu `EMERGENCY` được phép vượt Tầng 1 khi gửi `allowEmergencyVolumeOverride = true` kèm `emergencyVolumeOverrideReason` (tối thiểu 5 ký tự).\n" +
+        "- Chuyển trạng thái túi máu sang `RESERVED`, tạo bản ghi `blood_allocations` (`RESERVED`), cộng dồn `allocated_volume_ml` & `allocated_units`. Khi toàn bộ dòng y lệnh đạt chuẩn, phiếu chuyển sang `READY`.\n" +
+        "- Ghi vết đầy đủ thể tích (`ml`) vào `audit_logs` và `blood_bag_status_logs`.\n\n" +
         "**Yêu cầu quyền truy cập:** Bearer Token với quyền **BLOOD_REQUEST_APPROVE** (vai trò BBNK).\n\n" +
         "**HTTP Response:**\n" +
         "- 200 OK: Giữ chỗ thành công, trả về kết quả giữ chỗ và trạng thái mới của phiếu.\n" +

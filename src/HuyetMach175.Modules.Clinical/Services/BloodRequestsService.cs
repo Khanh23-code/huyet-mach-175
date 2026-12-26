@@ -38,17 +38,26 @@ public class BloodRequestsService : IBloodRequestsService
         var (patientCode, patientName) = BloodRequestProcessing.ValidateCreateBloodRequest(request);
 
         var componentTypeIds = request.Items.Select(i => i.ComponentTypeId).Distinct().ToList();
-        var existingComponentIds = await _context.BloodComponentTypes
+        var componentTypesById = await _context.BloodComponentTypes
             .AsNoTracking()
             .Where(c => componentTypeIds.Contains(c.ComponentTypeId))
-            .Select(c => c.ComponentTypeId)
-            .ToHashSetAsync();
+            .ToDictionaryAsync(c => c.ComponentTypeId);
 
-        var missingComponentIds = componentTypeIds.Where(id => !existingComponentIds.Contains(id)).ToList();
+        var missingComponentIds = componentTypeIds.Where(id => !componentTypesById.ContainsKey(id)).ToList();
         if (missingComponentIds.Count > 0)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy loại chế phẩm máu với ID: {string.Join(", ", missingComponentIds)}.");
         }
+
+        var resolvedItems = request.Items.Select(item =>
+        {
+            var compCode = componentTypesById[item.ComponentTypeId].TypeCode;
+            var volumeMl = item.RequestedVolumeMl > 0
+                ? item.RequestedVolumeMl
+                : item.RequestedUnits * BloodVolumeAllocationPolicy.ResolveStandardBagVolumeMl(compCode);
+            var estimatedUnits = BloodVolumeAllocationPolicy.EstimateUnits(volumeMl, compCode);
+            return (item.ComponentTypeId, ComponentCode: compCode, RequestedVolumeMl: volumeMl, RequestedUnits: estimatedUnits);
+        }).ToList();
 
         var now = DateTime.UtcNow;
 
@@ -78,17 +87,21 @@ public class BloodRequestsService : IBloodRequestsService
                 _context.BloodRequests.Add(entity);
                 await _context.SaveChangesAsync();
 
-                foreach (var item in request.Items)
+                foreach (var item in resolvedItems)
                 {
                     _context.BloodRequestItems.Add(new BloodRequestItem
                     {
                         RequestId = entity.RequestId,
                         ComponentTypeId = item.ComponentTypeId,
                         RequestedUnits = item.RequestedUnits,
-                        AllocatedUnits = 0
+                        AllocatedUnits = 0,
+                        RequestedVolumeMl = item.RequestedVolumeMl,
+                        AllocatedVolumeMl = 0,
+                        IsFulfilledWithinTolerance = false
                     });
                 }
 
+                var totalRequestedVolumeMl = resolvedItems.Sum(i => i.RequestedVolumeMl);
                 var auditLog = new AuditLog
                 {
                     TableName = "blood_requests",
@@ -106,13 +119,21 @@ public class BloodRequestsService : IBloodRequestsService
                         patientRh = entity.PatientRh.ToString(),
                         urgencyLevel = entity.UrgencyLevel.ToString(),
                         status = entity.Status.ToString(),
-                        totalRequestedUnits = request.Items.Sum(i => i.RequestedUnits)
+                        totalRequestedVolumeMl,
+                        totalRequestedUnits = resolvedItems.Sum(i => i.RequestedUnits),
+                        items = resolvedItems.Select(i => new
+                        {
+                            componentTypeId = i.ComponentTypeId,
+                            componentCode = i.ComponentCode.ToString(),
+                            requestedVolumeMl = i.RequestedVolumeMl,
+                            estimatedUnits = i.RequestedUnits
+                        }).ToList()
                     }),
                     PerformedBy = doctorId,
                     IpAddress = ipAddress,
                     ChangeReason = request.IsDraft
-                        ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode})."
-                        : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
+                        ? $"Lưu nháp phiếu yêu cầu máu {entity.RequestCode} ({totalRequestedVolumeMl} ml) cho người bệnh {entity.PatientName} ({entity.PatientCode})."
+                        : $"Tạo và gửi phiếu yêu cầu máu {entity.RequestCode} ({totalRequestedVolumeMl} ml) cho người bệnh {entity.PatientName} ({entity.PatientCode}).",
                     CreatedAt = now
                 };
 
@@ -156,17 +177,26 @@ public class BloodRequestsService : IBloodRequestsService
         var (patientCode, patientName) = BloodRequestProcessing.ValidateUpdateBloodRequest(request);
 
         var componentTypeIds = request.Items.Select(i => i.ComponentTypeId).Distinct().ToList();
-        var existingComponentIds = await _context.BloodComponentTypes
+        var componentTypesById = await _context.BloodComponentTypes
             .AsNoTracking()
             .Where(c => componentTypeIds.Contains(c.ComponentTypeId))
-            .Select(c => c.ComponentTypeId)
-            .ToHashSetAsync();
+            .ToDictionaryAsync(c => c.ComponentTypeId);
 
-        var missingComponentIds = componentTypeIds.Where(cid => !existingComponentIds.Contains(cid)).ToList();
+        var missingComponentIds = componentTypeIds.Where(cid => !componentTypesById.ContainsKey(cid)).ToList();
         if (missingComponentIds.Count > 0)
         {
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy loại chế phẩm máu với ID: {string.Join(", ", missingComponentIds)}.");
         }
+
+        var resolvedItems = request.Items.Select(item =>
+        {
+            var compCode = componentTypesById[item.ComponentTypeId].TypeCode;
+            var volumeMl = item.RequestedVolumeMl > 0
+                ? item.RequestedVolumeMl
+                : item.RequestedUnits * BloodVolumeAllocationPolicy.ResolveStandardBagVolumeMl(compCode);
+            var estimatedUnits = BloodVolumeAllocationPolicy.EstimateUnits(volumeMl, compCode);
+            return (item.ComponentTypeId, ComponentCode: compCode, RequestedVolumeMl: volumeMl, RequestedUnits: estimatedUnits);
+        }).ToList();
 
         var now = DateTime.UtcNow;
         var diagnosisTrimmed = request.Diagnosis?.Trim();
@@ -212,17 +242,21 @@ public class BloodRequestsService : IBloodRequestsService
             .Where(i => i.RequestId == id)
             .ExecuteDeleteAsync();
 
-        foreach (var item in request.Items)
+        foreach (var item in resolvedItems)
         {
             _context.BloodRequestItems.Add(new BloodRequestItem
             {
                 RequestId = id,
                 ComponentTypeId = item.ComponentTypeId,
                 RequestedUnits = item.RequestedUnits,
-                AllocatedUnits = 0
+                AllocatedUnits = 0,
+                RequestedVolumeMl = item.RequestedVolumeMl,
+                AllocatedVolumeMl = 0,
+                IsFulfilledWithinTolerance = false
             });
         }
 
+        var totalRequestedVolumeMl = resolvedItems.Sum(i => i.RequestedVolumeMl);
         _context.AuditLogs.Add(new AuditLog
         {
             TableName = "blood_requests",
@@ -237,7 +271,8 @@ public class BloodRequestsService : IBloodRequestsService
                 urgencyLevel = existingRequest.UrgencyLevel.ToString(),
                 diagnosis = existingRequest.Diagnosis,
                 status = existingRequest.Status.ToString(),
-                items = existingRequest.Items.Select(i => new { i.ComponentTypeId, i.RequestedUnits }).ToList()
+                totalRequestedVolumeMl = existingRequest.Items.Sum(i => i.RequestedVolumeMl),
+                items = existingRequest.Items.Select(i => new { i.ComponentTypeId, i.RequestedVolumeMl, i.RequestedUnits }).ToList()
             }),
             NewState = JsonSerializer.Serialize(new
             {
@@ -248,11 +283,12 @@ public class BloodRequestsService : IBloodRequestsService
                 urgencyLevel = request.UrgencyLevel.ToString(),
                 diagnosis = diagnosisTrimmed,
                 status = RequestStatus.DRAFT.ToString(),
-                items = request.Items.Select(i => new { i.ComponentTypeId, i.RequestedUnits }).ToList()
+                totalRequestedVolumeMl,
+                items = resolvedItems.Select(i => new { i.ComponentTypeId, i.RequestedVolumeMl, i.RequestedUnits }).ToList()
             }),
             PerformedBy = doctorId,
             IpAddress = ipAddress,
-            ChangeReason = $"Cập nhật nội dung phiếu nháp {existingRequest.RequestCode}.",
+            ChangeReason = $"Cập nhật nội dung phiếu nháp {existingRequest.RequestCode} ({totalRequestedVolumeMl} ml).",
             CreatedAt = now
         });
 
@@ -295,7 +331,7 @@ public class BloodRequestsService : IBloodRequestsService
             throw new HttpException(StatusCodes.Status409Conflict, $"Phiếu yêu cầu {existingRequest.RequestCode} đang ở trạng thái '{existingRequest.Status}', chỉ có thể gửi phiếu đang ở trạng thái Bản nháp (DRAFT).");
         }
 
-        if (existingRequest.Items.Count == 0 || existingRequest.Items.Any(i => i.RequestedUnits <= 0))
+        if (existingRequest.Items.Count == 0 || existingRequest.Items.Any(i => i.RequestedVolumeMl <= 0))
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Phiếu yêu cầu nháp {existingRequest.RequestCode} chưa có chế phẩm máu hợp lệ để gửi.");
         }

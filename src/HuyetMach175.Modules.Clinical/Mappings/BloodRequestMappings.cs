@@ -3,6 +3,7 @@ using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodCoordination;
 using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 
 namespace HuyetMach175.Modules.Clinical.Mappings;
 
@@ -31,6 +32,8 @@ public static class BloodRequestMappings
             PatientRh = request.PatientRh,
             TotalRequestedUnits = request.Items.Sum(i => i.RequestedUnits),
             TotalAllocatedUnits = request.Items.Sum(i => i.AllocatedUnits),
+            TotalRequestedVolumeMl = request.Items.Sum(i => i.RequestedVolumeMl),
+            TotalAllocatedVolumeMl = request.Items.Sum(i => i.AllocatedVolumeMl),
             UrgencyLevel = request.UrgencyLevel,
             Status = request.Status,
             CurrentStep = ResolveCurrentStep(request.Status),
@@ -55,6 +58,8 @@ public static class BloodRequestMappings
             Status = request.Status,
             TotalRequestedUnits = request.Items.Sum(i => i.RequestedUnits),
             TotalAllocatedUnits = request.Items.Sum(i => i.AllocatedUnits),
+            TotalRequestedVolumeMl = request.Items.Sum(i => i.RequestedVolumeMl),
+            TotalAllocatedVolumeMl = request.Items.Sum(i => i.AllocatedVolumeMl),
             CreatedAt = request.CreatedAt,
             Items = request.Items
                 .OrderBy(i => i.RequestItemId)
@@ -65,6 +70,7 @@ public static class BloodRequestMappings
 
     public static BloodRequestItemDetailDto ToItemDetailDto(this BloodRequestItem item)
     {
+        var isFulfilled = BloodVolumeAllocationPolicy.IsItemFulfilled(item, item.ComponentType?.TypeCode);
         return new BloodRequestItemDetailDto
         {
             RequestItemId = item.RequestItemId,
@@ -72,7 +78,12 @@ public static class BloodRequestMappings
             ComponentCode = item.ComponentType?.TypeCode ?? ComponentCode.WB,
             ComponentName = item.ComponentType?.TypeName ?? string.Empty,
             RequestedUnits = item.RequestedUnits,
-            AllocatedUnits = item.AllocatedUnits
+            AllocatedUnits = item.AllocatedUnits,
+            RequestedVolumeMl = item.RequestedVolumeMl,
+            AllocatedVolumeMl = item.AllocatedVolumeMl,
+            RemainingVolumeMl = isFulfilled ? 0 : Math.Max(0, item.RequestedVolumeMl - item.AllocatedVolumeMl),
+            IsFulfilledWithinTolerance = item.IsFulfilledWithinTolerance,
+            IsFulfilled = isFulfilled
         };
     }
 
@@ -144,6 +155,8 @@ public static class BloodRequestMappings
             RejectionReason = request.RejectionReason,
             TotalRequestedUnits = request.Items.Sum(i => i.RequestedUnits),
             TotalAllocatedUnits = request.Items.Sum(i => i.AllocatedUnits),
+            TotalRequestedVolumeMl = request.Items.Sum(i => i.RequestedVolumeMl),
+            TotalAllocatedVolumeMl = request.Items.Sum(i => i.AllocatedVolumeMl),
             CreatedAt = request.CreatedAt,
             Items = request.Items
                 .OrderBy(i => i.RequestItemId)

@@ -95,9 +95,24 @@ public static class BloodRequestProcessing
             throw new HttpException(StatusCodes.Status400BadRequest, "Không được chọn trùng loại chế phẩm máu trong cùng một phiếu yêu cầu.");
         }
 
-        if (items.Any(i => i.RequestedUnits <= 0))
+        foreach (var item in items)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Số lượng đơn vị yêu cầu cho mỗi chế phẩm phải lớn hơn 0.");
+            if (item.RequestedVolumeMl > 0)
+            {
+                if (item.RequestedVolumeMl < BloodVolumeAllocationPolicy.MinRequestedVolumeMl ||
+                    item.RequestedVolumeMl > BloodVolumeAllocationPolicy.MaxRequestedVolumeMl)
+                {
+                    throw new HttpException(
+                        StatusCodes.Status400BadRequest,
+                        $"Thể tích yêu cầu cho mỗi chế phẩm phải từ {BloodVolumeAllocationPolicy.MinRequestedVolumeMl} ml đến {BloodVolumeAllocationPolicy.MaxRequestedVolumeMl} ml.");
+                }
+            }
+            else if (item.RequestedUnits <= 0 || item.RequestedUnits > 100)
+            {
+                throw new HttpException(
+                    StatusCodes.Status400BadRequest,
+                    $"Vui lòng nhập thể tích yêu cầu hợp lệ ({BloodVolumeAllocationPolicy.MinRequestedVolumeMl}–{BloodVolumeAllocationPolicy.MaxRequestedVolumeMl} ml) cho mỗi chế phẩm.");
+            }
         }
 
         return (patientCode, patientName);

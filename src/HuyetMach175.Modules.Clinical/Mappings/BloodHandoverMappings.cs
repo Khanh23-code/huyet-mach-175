@@ -2,6 +2,7 @@ using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
 using HuyetMach175.Modules.Clinical.Processing;
+using HuyetMach175.SharedKernel.Common;
 
 namespace HuyetMach175.Modules.Clinical.Mappings;
 
@@ -12,6 +13,24 @@ public static class BloodHandoverMappings
         var remainingSeconds = session.Status == HandoverSessionStatus.DISPATCHED
             ? Math.Max(0, (int)Math.Ceiling((session.ExpiresAt - nowUtc).TotalSeconds))
             : 0;
+
+        var totalVolumeMl = session.Items.Sum(i => i.Bag?.VolumeMl ?? 0);
+        var scannedItems = session.Items.Where(i => i.IsScannedAtDispatch).ToList();
+        var scannedVolumeMl = scannedItems.Sum(i => i.Bag?.VolumeMl ?? 0);
+        var requestTotalRequestedVolumeMl = session.Request?.Items?.Sum(i => i.RequestedVolumeMl) ?? 0;
+
+        var evaluatedDispatchVolumeMl = session.Status == HandoverSessionStatus.PREPARING
+            ? (scannedVolumeMl > 0 ? scannedVolumeMl : totalVolumeMl)
+            : totalVolumeMl;
+        var evaluatedBagCount = session.Status == HandoverSessionStatus.PREPARING
+            ? (scannedItems.Count > 0 ? scannedItems.Count : session.Items.Count)
+            : session.Items.Count;
+
+        var (isExcessVolumeDispatchWarning, excessVolumeDispatchWarning) =
+            BloodVolumeAllocationPolicy.EvaluateHandoverDispatchVolume(
+                evaluatedDispatchVolumeMl,
+                requestTotalRequestedVolumeMl,
+                evaluatedBagCount);
 
         return new HandoverSessionDto
         {
@@ -50,7 +69,12 @@ public static class BloodHandoverMappings
             RequestStatus = session.Request?.Status ?? RequestStatus.PENDING,
             CurrentStep = session.Request != null ? BloodRequestMappings.ResolveCurrentStep(session.Request.Status) : 0,
             TotalItemsCount = session.Items.Count,
-            ScannedItemsCount = session.Items.Count(i => i.IsScannedAtDispatch),
+            ScannedItemsCount = scannedItems.Count,
+            TotalVolumeMl = totalVolumeMl,
+            ScannedVolumeMl = scannedVolumeMl,
+            RequestTotalRequestedVolumeMl = requestTotalRequestedVolumeMl,
+            IsExcessVolumeDispatchWarning = isExcessVolumeDispatchWarning,
+            ExcessVolumeDispatchWarning = excessVolumeDispatchWarning,
             Items = session.Items
                 .OrderBy(i => i.ItemId)
                 .Select(i => new HandoverSessionItemDto

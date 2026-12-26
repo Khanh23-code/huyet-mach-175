@@ -78,8 +78,8 @@ public class BloodReturnsService : IBloodReturnsService
         await _context.SaveChangesAsync();
 
         var changeReason = isEligibleForRestockEvaluation
-            ? $"Lâm sàng lập phiếu hoàn trả {bloodReturn.ReturnCode} cho túi máu {bag.Barcode}."
-            : $"Lâm sàng lập phiếu hoàn trả {bloodReturn.ReturnCode} cho túi máu {bag.Barcode} (Cảnh báo không đạt điều kiện tái nhập: {string.Join("; ", failedChecklistFlags)}).";
+            ? $"Lâm sàng lập phiếu hoàn trả {bloodReturn.ReturnCode} cho túi máu {bag.Barcode} ({bag.VolumeMl} ml)."
+            : $"Lâm sàng lập phiếu hoàn trả {bloodReturn.ReturnCode} cho túi máu {bag.Barcode} ({bag.VolumeMl} ml) (Cảnh báo không đạt điều kiện tái nhập: {string.Join("; ", failedChecklistFlags)}).";
 
         var auditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_returns",
@@ -93,6 +93,7 @@ public class BloodReturnsService : IBloodReturnsService
                 allocationId = allocation.AllocationId,
                 bagId = bag.BagId,
                 barcode = bag.Barcode,
+                volumeMl = bag.VolumeMl,
                 bagStatus = bag.Status.ToString(),
                 finalAction = bloodReturn.FinalAction.ToString(),
                 qualified = bloodReturn.Qualified,
@@ -376,6 +377,7 @@ public class BloodReturnsService : IBloodReturnsService
 
         await _context.SaveChangesAsync();
 
+        var batchTotalVolumeMl = createdEntries.Sum(e => e.Bag.VolumeMl);
         var batchAuditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_return_batches",
             batch.Id,
@@ -392,11 +394,12 @@ public class BloodReturnsService : IBloodReturnsService
                 dispatchedAt = batch.DispatchedAt,
                 notes = batch.Notes,
                 itemCount = createdEntries.Count,
+                totalVolumeMl = batchTotalVolumeMl,
                 bagBarcodes = createdEntries.Select(e => e.Bag.Barcode).ToList()
             },
             userId,
             ipAddress,
-            BloodReturnProcessing.Truncate255($"Khoa {department.DepartmentName} đóng và xuất lô hoàn trả {batch.BatchCode} gồm {createdEntries.Count} túi máu."),
+            BloodReturnProcessing.Truncate255($"Khoa {department.DepartmentName} đóng và xuất lô hoàn trả {batch.BatchCode} gồm {createdEntries.Count} túi máu ({batchTotalVolumeMl} ml)."),
             now);
 
         _context.AuditLogs.Add(batchAuditLog);
@@ -405,8 +408,8 @@ public class BloodReturnsService : IBloodReturnsService
         foreach (var entry in createdEntries)
         {
             var reasonText = entry.IsEligible
-                ? $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode}."
-                : $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode} (Cảnh báo: {string.Join("; ", entry.Warnings)}).";
+                ? $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode} ({entry.Bag.VolumeMl} ml)."
+                : $"Lâm sàng lập phiếu hoàn trả {entry.Return.ReturnCode} (lô {batch.BatchCode}) cho túi máu {entry.Bag.Barcode} ({entry.Bag.VolumeMl} ml) (Cảnh báo: {string.Join("; ", entry.Warnings)}).";
 
             var itemAuditLog = BloodHandoverProcessing.BuildAuditLog(
                 "blood_returns",
@@ -422,6 +425,7 @@ public class BloodReturnsService : IBloodReturnsService
                     allocationId = entry.Allocation.AllocationId,
                     bagId = entry.Bag.BagId,
                     barcode = entry.Bag.Barcode,
+                    volumeMl = entry.Bag.VolumeMl,
                     bagStatus = entry.Bag.Status.ToString(),
                     finalAction = entry.Return.FinalAction.ToString(),
                     qualified = entry.Return.Qualified,
@@ -1132,6 +1136,7 @@ public class BloodReturnsService : IBloodReturnsService
                 finalAction = bloodReturn.FinalAction.ToString(),
                 qualified = bloodReturn.Qualified,
                 bagStatus = bag.Status.ToString(),
+                volumeMl = bag.VolumeMl,
                 locationId = bag.LocationId,
                 allocationStatus = bloodReturn.Allocation.Status.ToString(),
                 discardReason = appliedDiscardReason,
@@ -1139,7 +1144,7 @@ public class BloodReturnsService : IBloodReturnsService
             },
             userId,
             ipAddress,
-            BloodReturnProcessing.Truncate255(responseMessage),
+            BloodReturnProcessing.Truncate255($"{responseMessage} (Thể tích túi: {bag.VolumeMl} ml)"),
             now);
 
         _context.AuditLogs.Add(auditLog);

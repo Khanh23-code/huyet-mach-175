@@ -292,6 +292,7 @@ public class BloodDisposalsService : IBloodDisposalsService
 
                 await _context.SaveChangesAsync();
 
+                var totalVolumeMl = trackedBags.Sum(b => b.VolumeMl);
                 var auditLog = new AuditLog
                 {
                     TableName = "blood_disposal_records",
@@ -303,13 +304,14 @@ public class BloodDisposalsService : IBloodDisposalsService
                         disposalId = record.DisposalId,
                         disposalCode = record.DisposalCode,
                         totalBags = trackedBags.Count,
+                        totalVolumeMl,
                         barcodes = trackedBags.Select(b => b.Barcode).ToList(),
                         reason = record.Reason.ToString(),
                         status = record.Status.ToString()
                     }),
                     PerformedBy = userId,
                     IpAddress = ipAddress,
-                    ChangeReason = $"Lập biên bản đề xuất tiêu hủy {disposalCode} cho lô {trackedBags.Count} túi máu (Lý do: {BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}).",
+                    ChangeReason = $"Lập biên bản đề xuất tiêu hủy {disposalCode} cho lô {trackedBags.Count} túi máu ({totalVolumeMl} ml) (Lý do: {BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}).",
                     CreatedAt = now
                 };
 
@@ -351,12 +353,13 @@ public class BloodDisposalsService : IBloodDisposalsService
                     DisposalId = record.DisposalId,
                     DisposalCode = record.DisposalCode,
                     TotalBags = trackedBags.Count,
+                    TotalVolumeMl = totalVolumeMl,
                     Reason = record.Reason.ToString(),
                     ReasonText = BloodDisposalMappings.FormatDisposalReasonText(record.Reason),
                     Status = record.Status.ToString(),
                     StatusText = BloodDisposalMappings.FormatDisposalStatusText(record.Status),
                     RequestedAt = record.RequestedAt,
-                    Message = $"Lập biên bản đề xuất tiêu hủy thành công cho lô {trackedBags.Count} túi máu."
+                    Message = $"Lập biên bản đề xuất tiêu hủy thành công cho lô {trackedBags.Count} túi máu ({totalVolumeMl} ml)."
                 };
             },
             "Không thể sinh mã biên bản tiêu hủy do có nhiều yêu cầu đồng thời. Vui lòng thử lại.");
@@ -477,6 +480,7 @@ public class BloodDisposalsService : IBloodDisposalsService
             record.ApprovedAt = now;
             record.RejectionReason = null;
 
+            var approvedVolumeMl = record.Items.Sum(i => i.BloodBag?.VolumeMl ?? 0);
             var auditLog = new AuditLog
             {
                 TableName = "blood_disposal_records",
@@ -487,11 +491,12 @@ public class BloodDisposalsService : IBloodDisposalsService
                 {
                     status = record.Status.ToString(),
                     approvedBy = userId,
-                    totalBags = record.Items.Count
+                    totalBags = record.Items.Count,
+                    totalVolumeMl = approvedVolumeMl
                 }),
                 PerformedBy = userId,
                 IpAddress = ipAddress,
-                ChangeReason = $"Lãnh đạo phê duyệt biên bản tiêu hủy {record.DisposalCode} cho lô {record.Items.Count} túi máu. Chuyển sang chờ tiêu hủy vật lý.",
+                ChangeReason = $"Lãnh đạo phê duyệt biên bản tiêu hủy {record.DisposalCode} cho lô {record.Items.Count} túi máu ({approvedVolumeMl} ml). Chuyển sang chờ tiêu hủy vật lý.",
                 CreatedAt = now
             };
             _context.AuditLogs.Add(auditLog);
@@ -740,6 +745,7 @@ public class BloodDisposalsService : IBloodDisposalsService
             bagTransitions.Add((item.BloodBag, prevStatus, BagStatus.DISCARDED));
         }
 
+        var disposedVolumeMl = record.Items.Sum(i => i.BloodBag?.VolumeMl ?? 0);
         var auditLog = new AuditLog
         {
             TableName = "blood_disposal_records",
@@ -750,11 +756,12 @@ public class BloodDisposalsService : IBloodDisposalsService
             {
                 status = record.Status.ToString(),
                 disposedBy = userId,
-                totalBags = record.Items.Count
+                totalBags = record.Items.Count,
+                totalVolumeMl = disposedVolumeMl
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Xác nhận đã tiêu hủy vật lý biên bản {record.DisposalCode}. {record.Items.Count} túi máu chuyển sang DISCARDED.",
+            ChangeReason = $"Xác nhận đã tiêu hủy vật lý biên bản {record.DisposalCode}. {record.Items.Count} túi máu ({disposedVolumeMl} ml) chuyển sang DISCARDED.",
             CreatedAt = now
         };
 

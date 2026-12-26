@@ -87,6 +87,7 @@ public class BloodHandoversService : IBloodHandoversService
                 _context.BloodHandoverSessions.Add(session);
                 await _context.SaveChangesAsync();
 
+                var dispatchVolumeMl = bags.Sum(b => b.VolumeMl);
                 var dispatchAuditLog = BloodHandoverProcessing.BuildAuditLog(
                     "blood_handover_sessions",
                     session.HandoverSessionId,
@@ -100,12 +101,13 @@ public class BloodHandoversService : IBloodHandoversService
                         requestCode = bloodRequest.RequestCode,
                         timeoutMinutes = request.TimeoutMinutes,
                         expiresAt,
+                        totalVolumeMl = dispatchVolumeMl,
                         bagIds = bags.Select(b => b.BagId).ToList(),
                         barcodes = bags.Select(b => b.Barcode).ToList()
                     },
                     userId,
                     ipAddress,
-                    $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi) cho phiếu {bloodRequest.RequestCode}.",
+                    $"Khởi tạo phiên bàn giao {session.SessionCode} ({bags.Count} túi, {dispatchVolumeMl} ml) cho phiếu {bloodRequest.RequestCode}.",
                     now);
                 _context.AuditLogs.Add(dispatchAuditLog);
                 await _context.SaveChangesAsync();
@@ -456,6 +458,7 @@ public class BloodHandoversService : IBloodHandoversService
             session.Notes = combinedNotes.Length <= 500 ? combinedNotes : combinedNotes[..500];
         }
 
+        var dispatchedVolumeMl = scannedItems.Sum(i => i.Bag?.VolumeMl ?? 0);
         var dispatchAuditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_handover_sessions",
             session.HandoverSessionId,
@@ -468,13 +471,14 @@ public class BloodHandoversService : IBloodHandoversService
                 dispatchedBy = userId,
                 dispatchedAt = now,
                 expiresAt,
+                totalVolumeMl = dispatchedVolumeMl,
                 dispatchedBarcodes = scannedItems.Select(i => i.Bag!.Barcode).ToList(),
                 removedUnscannedBarcodes = unscannedItems.Select(i => i.Bag?.Barcode).ToList(),
                 partialDispatchReason = partialReason
             },
             userId,
             ipAddress,
-            $"BBNK chốt xuất kho lô {session.SessionCode} ({scannedItems.Count} túi) cho phiếu {session.Request.RequestCode}.",
+            $"BBNK chốt xuất kho lô {session.SessionCode} ({scannedItems.Count} túi, {dispatchedVolumeMl} ml) cho phiếu {session.Request.RequestCode}.",
             now);
         _context.AuditLogs.Add(dispatchAuditLog);
         await _context.SaveChangesAsync();
@@ -807,7 +811,7 @@ public class BloodHandoversService : IBloodHandoversService
         }
 
         var allItemsAllocated = session.Request.Items.Count > 0 &&
-                                session.Request.Items.All(i => i.AllocatedUnits >= i.RequestedUnits);
+                                session.Request.Items.All(i => BloodVolumeAllocationPolicy.IsItemFulfilled(i, i.ComponentType?.TypeCode));
         var allAllocationsDone = session.Request.Allocations
             .All(a => a.Status == AllocationStatus.COMPLETED ||
                       a.Status == AllocationStatus.RETURNED ||
@@ -818,6 +822,7 @@ public class BloodHandoversService : IBloodHandoversService
             session.Request.Status = RequestStatus.COMPLETED;
         }
 
+        var receivedVolumeMl = session.Items.Sum(i => i.Bag?.VolumeMl ?? 0);
         var auditLog = BloodHandoverProcessing.BuildAuditLog(
             "blood_handover_sessions",
             session.HandoverSessionId,
@@ -840,12 +845,13 @@ public class BloodHandoversService : IBloodHandoversService
                 requestStatus = session.Request.Status.ToString(),
                 confirmedBy = userId,
                 confirmedAt = now,
+                totalVolumeMl = receivedVolumeMl,
                 barcodes = session.Items.Select(i => i.Bag!.Barcode).ToList(),
                 patientCode = session.Request.PatientCode
             },
             userId,
             ipAddress,
-            auditReason,
+            AuditLogHelper.TruncateSafe($"{auditReason} Tổng thể tích: {receivedVolumeMl} ml.") ?? auditReason,
             now);
 
         _context.AuditLogs.Add(auditLog);
@@ -1069,6 +1075,8 @@ public class BloodHandoversService : IBloodHandoversService
             .Include(a => a.Request)
                 .ThenInclude(r => r!.Doctor)
                     .ThenInclude(d => d!.Department)
+            .Include(a => a.Request)
+                .ThenInclude(r => r!.Items)
             .Where(a =>
                 a.Status == AllocationStatus.RESERVED &&
                 a.Bag != null &&
@@ -1129,6 +1137,8 @@ public class BloodHandoversService : IBloodHandoversService
                     DoctorName = req.Doctor?.FullName,
                     CreatedAt = req.CreatedAt,
                     TotalReservedBags = bags.Count,
+                    TotalReservedVolumeMl = bags.Sum(b => b.VolumeMl),
+                    TotalRequestedVolumeMl = req.Items.Sum(i => i.RequestedVolumeMl),
                     ReadyForSessionCount = bags.Count - inPendingCount,
                     InPendingSessionCount = inPendingCount,
                     Bags = bags

@@ -41,6 +41,7 @@ public class CreateBloodReturnResponse
     public string Barcode { get; set; } = string.Empty;
     public string ComponentName { get; set; } = string.Empty;
     public string BloodType { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
     public string ReturnReason { get; set; } = string.Empty;
     public bool Qualified { get; set; }
     public ReturnFinalAction FinalAction { get; set; }
@@ -204,6 +205,7 @@ public class ProcessBloodReturnResponse
     public string Barcode { get; set; } = string.Empty;
     public string ComponentName { get; set; } = string.Empty;
     public string BloodType { get; set; } = string.Empty;
+    public int VolumeMl { get; set; }
     public bool Qualified { get; set; }
     public ReturnFinalAction FinalAction { get; set; }
     public BagStatus BagStatus { get; set; }
@@ -315,6 +317,7 @@ public class ReturnBatchDto
     public DateTime? CompletedAt { get; set; }
     public string? Notes { get; set; }
     public int TotalItems { get; set; }
+    public int TotalVolumeMl { get; set; }
     public int PendingInspectionCount { get; set; }
     public int RestockedCount { get; set; }
     public int DiscardedCount { get; set; }

@@ -10,4 +10,9 @@ public class BloodRequestItemDetailDto
     public string ComponentName { get; set; } = string.Empty;
     public int RequestedUnits { get; set; }
     public int AllocatedUnits { get; set; }
+    public int RequestedVolumeMl { get; set; }
+    public int AllocatedVolumeMl { get; set; }
+    public int RemainingVolumeMl { get; set; }
+    public bool IsFulfilledWithinTolerance { get; set; }
+    public bool IsFulfilled { get; set; }
 }
