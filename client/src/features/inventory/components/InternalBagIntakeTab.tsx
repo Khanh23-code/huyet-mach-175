@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Select, Table, message } from 'antd'
-import { BarcodeOutlined, CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import type { ColumnsType } from 'antd/es/table'
+import { BarcodeOutlined, CheckCircleOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons'
+import { useQueryClient } from '@tanstack/react-query'
 import { parseApiError } from '@/services/apiError'
 import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import { formatDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { useComponentTypes, useReceiveBloodBag, useStorageLocations } from '../hooks'
 import { useBags } from '../stockHooks'
 import { isLocationAtCapacity, locationOptions, storageHint } from '../format'
@@ -17,16 +20,103 @@ interface InternalFormValues {
     storageLocationId: string
 }
 
+interface TransportBoxGroup {
+    handoverId: string
+    handoverCode: string
+    boxCode: string
+    temperatureMode: string
+    dispatchedTemperatureCelsius?: number | null
+    dispatchedAt?: string | null
+    bags: BloodBag[]
+    totalVolumeMl: number
+}
+
+const EXPAND_COLLAPSE_MS = 240
+
 export default function InternalBagIntakeTab() {
     const [form] = Form.useForm<InternalFormValues>()
     const [result, setResult] = useState<ReceiveBloodBagResponse | null>(null)
+    const [mountedExpandedKeys, setMountedExpandedKeys] = useState<string[]>([])
+    const [openExpandedKeys, setOpenExpandedKeys] = useState<string[]>([])
+    const collapseTimersRef = useRef<Record<string, number>>({})
+    const queryClient = useQueryClient()
+
     const intendedForPlatelets = Form.useWatch('intendedForPlatelets', form) ?? false
     const selectedBarcode = (Form.useWatch('barcode', form) ?? '').trim()
 
     const receive = useReceiveBloodBag()
     const { data: locData, isLoading: locLoading } = useStorageLocations()
     const { data: componentTypes } = useComponentTypes()
-    const waitingQuery = useBags({ status: 'NEWLY_COLLECTED', pageNumber: 1, pageSize: 20 })
+    const waitingQuery = useBags({
+        status: 'NEWLY_COLLECTED',
+        onlyTransportDispatched: true,
+        pageNumber: 1,
+        pageSize: 100,
+    })
+
+    useEffect(() => {
+        const timers = collapseTimersRef.current
+        return () => {
+            Object.values(timers).forEach((id) => window.clearTimeout(id))
+        }
+    }, [])
+
+    const toggleBoxRow = useCallback(
+        (key: string) => {
+            const existingTimer = collapseTimersRef.current[key]
+            if (existingTimer) {
+                window.clearTimeout(existingTimer)
+                delete collapseTimersRef.current[key]
+            }
+
+            if (openExpandedKeys.includes(key)) {
+                setOpenExpandedKeys((prev) => prev.filter((k) => k !== key))
+                collapseTimersRef.current[key] = window.setTimeout(() => {
+                    setMountedExpandedKeys((prev) => prev.filter((k) => k !== key))
+                    delete collapseTimersRef.current[key]
+                }, EXPAND_COLLAPSE_MS)
+            } else {
+                setMountedExpandedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]))
+                window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(() => {
+                        setOpenExpandedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]))
+                    })
+                })
+            }
+        },
+        [openExpandedKeys],
+    )
+
+    const boxGroups = useMemo<TransportBoxGroup[]>(() => {
+        const map = new Map<string, TransportBoxGroup>()
+        for (const bag of waitingQuery.data?.items ?? []) {
+            const handoverId = bag.transportHandoverId
+            if (!handoverId) continue
+
+            let group = map.get(handoverId)
+            if (!group) {
+                group = {
+                    handoverId,
+                    handoverCode: bag.transportHandoverCode || '—',
+                    boxCode: bag.transportBoxCode || 'Chưa rõ mã thùng',
+                    temperatureMode: bag.transportTemperatureMode || 'COLD_2_TO_6',
+                    dispatchedTemperatureCelsius: bag.transportDispatchedTemperatureCelsius,
+                    dispatchedAt: bag.transportDispatchedAt,
+                    bags: [],
+                    totalVolumeMl: 0,
+                }
+                map.set(handoverId, group)
+            }
+            group.bags.push(bag)
+            group.totalVolumeMl += bag.volumeMl
+        }
+
+        return Array.from(map.values()).sort((a, b) => {
+            const ta = a.dispatchedAt ? new Date(a.dispatchedAt).getTime() : 0
+            const tb = b.dispatchedAt ? new Date(b.dispatchedAt).getTime() : 0
+            return tb - ta
+        })
+    }, [waitingQuery.data])
 
     const quarantineLocations = useMemo(() => {
         const all = locData?.items ?? []
@@ -45,7 +135,7 @@ export default function InternalBagIntakeTab() {
                     const cap = l.maxCapacity != null ? ` - ${l.currentBagsCount}/${l.maxCapacity} túi` : ''
                     return {
                         value: l.locationId,
-                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - Biệt trữ tách PLT${cap})`,
+                        label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - Biệt trữ tách tiểu cầu${cap})`,
                     }
                 })
         }
@@ -60,10 +150,27 @@ export default function InternalBagIntakeTab() {
         })
     }
 
-    const handlePickWaitingBag = (bag: BloodBag) => {
-        setResult(null)
-        form.setFieldValue('barcode', bag.barcode)
-    }
+    const handlePickWaitingBag = useCallback(
+        (bag: BloodBag) => {
+            setResult(null)
+            const isPltBox = bag.transportTemperatureMode === 'AMBIENT_20_TO_24_PLT'
+            const currentPlt = Boolean(form.getFieldValue('intendedForPlatelets'))
+            const suggestedTemp =
+                bag.transportDispatchedTemperatureCelsius != null
+                    ? bag.transportDispatchedTemperatureCelsius
+                    : isPltBox
+                      ? 22.0
+                      : 4.0
+
+            form.setFieldsValue({
+                barcode: bag.barcode,
+                intendedForPlatelets: isPltBox,
+                receivedTemperature: suggestedTemp,
+                ...(currentPlt !== isPltBox ? { storageLocationId: undefined } : {}),
+            })
+        },
+        [form],
+    )
 
     const onFinish = async (v: InternalFormValues) => {
         try {
@@ -76,11 +183,143 @@ export default function InternalBagIntakeTab() {
             setResult(res)
             message.success(res.message || `Đã tiếp nhận túi máu ${res.barcode} vào kho biệt trữ.`)
             form.resetFields(['barcode'])
-            void waitingQuery.refetch()
+            await Promise.all([
+                waitingQuery.refetch(),
+                queryClient.invalidateQueries({ queryKey: ['donation', 'transport-handovers'] }),
+            ])
         } catch (e) {
             message.error(parseApiError(e).message)
         }
     }
+
+    const bagColumns: ColumnsType<BloodBag> = useMemo(
+        () => [
+            {
+                title: 'Mã túi',
+                dataIndex: 'barcode',
+                render: (v: string) => <span className="inv-mono">{v}</span>,
+            },
+            {
+                title: 'Nhóm',
+                dataIndex: 'bloodGroup',
+                width: 72,
+                align: 'center',
+                render: (g: string) => <BloodGroupTag value={g} size="sm" />,
+            },
+            {
+                title: 'Thể tích / Giờ lấy',
+                key: 'meta',
+                render: (_, row) => (
+                    <div style={{ fontSize: 'var(--text-xs)' }}>
+                        <div>
+                            <strong>{row.volumeMl} ml</strong> -{' '}
+                            <StatusPill tone="info" dot={false}>
+                                {row.componentTypeName || row.componentTypeCode}
+                            </StatusPill>
+                        </div>
+                        <div style={{ color: 'var(--c-text-muted)' }}>Lấy: {formatDateTime(row.collectedAt)}</div>
+                    </div>
+                ),
+            },
+            {
+                title: '',
+                key: 'pick',
+                width: 100,
+                align: 'right',
+                render: (_, row) => {
+                    const isSelected = selectedBarcode.toLowerCase() === row.barcode.trim().toLowerCase()
+                    return (
+                        <Button
+                            size="small"
+                            className="inv-pick-btn"
+                            disabled={isSelected}
+                            onClick={(e) => {
+                                e.stopPropagation()
+                                handlePickWaitingBag(row)
+                            }}
+                        >
+                            {isSelected ? 'Đang chọn' : 'Chọn'}
+                        </Button>
+                    )
+                },
+            },
+        ],
+        [handlePickWaitingBag, selectedBarcode],
+    )
+
+    const boxColumns: ColumnsType<TransportBoxGroup> = useMemo(
+        () => [
+            {
+                title: 'Thùng / Biên bản',
+                key: 'box',
+                render: (_, g) => (
+                    <div style={{ display: 'grid', gap: 2 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--c-text)' }}>{g.boxCode}</div>
+                        <span className="inv-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)' }}>
+                            {g.handoverCode}
+                        </span>
+                    </div>
+                ),
+            },
+            {
+                title: 'Chế độ & Nhiệt xuất',
+                key: 'temp',
+                render: (_, g) => (
+                    <div style={{ fontSize: 'var(--text-xs)' }}>
+                        <div style={{ fontWeight: 600 }}>
+                            {g.temperatureMode === 'AMBIENT_20_TO_24_PLT'
+                                ? '20–24°C (Tách tiểu cầu)'
+                                : '2–6°C (Bảo quản lạnh)'}
+                        </div>
+                        <div style={{ color: 'var(--c-text-muted)' }}>
+                            {g.dispatchedTemperatureCelsius != null ? `Xuất: ${g.dispatchedTemperatureCelsius}°C` : '—'}
+                            {g.dispatchedAt ? ` - ${formatDateTime(g.dispatchedAt)}` : ''}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                title: 'Chờ tiếp nhận',
+                key: 'count',
+                width: 135,
+                align: 'right',
+                render: (_, g) => (
+                    <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+                        <StatusPill tone="warning" dot={false}>
+                            {g.bags.length} túi
+                        </StatusPill>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)' }}>
+                            {formatMl(g.totalVolumeMl)}
+                        </span>
+                    </div>
+                ),
+            },
+        ],
+        [],
+    )
+
+    const renderExpandedBoxBags = useCallback(
+        (group: TransportBoxGroup) => (
+            <div
+                className={`inv-expand-collapse ${
+                    openExpandedKeys.includes(group.handoverId) ? 'is-open' : ''
+                }`}
+            >
+                <div className="inv-expand-collapse__inner">
+                    <div className="inv-expand-collapse__content">
+                        <Table<BloodBag>
+                            size="small"
+                            rowKey="bagId"
+                            columns={bagColumns}
+                            dataSource={group.bags}
+                            pagination={false}
+                        />
+                    </div>
+                </div>
+            </div>
+        ),
+        [bagColumns, openExpandedKeys],
+    )
 
     const tempMin = intendedForPlatelets ? 20 : 2
     const tempMax = intendedForPlatelets ? 24 : 10
@@ -91,11 +330,13 @@ export default function InternalBagIntakeTab() {
         ? 'Chỉ hiển thị tủ Biệt trữ chờ xét nghiệm nhiệt độ 20°C đến 24°C'
         : `Chỉ hiển thị tủ Biệt trữ chờ xét nghiệm phù hợp máu toàn phần (${storageHint('WB', componentTypes)})`
 
+    const totalWaitingBags = waitingQuery.data?.totalCount ?? 0
+
     return (
         <div className="inv-grid">
             <SectionCard
                 title="Tiếp nhận túi máu nội viện"
-                subtitle="Kiểm tra nhiệt độ bàn giao chuỗi lạnh và cất túi vào tủ Biệt trữ chờ xét nghiệm."
+                subtitle="Kiểm tra nhiệt độ bàn giao chuỗi lạnh và cất từng túi vào tủ Biệt trữ chờ xét nghiệm."
             >
                 <Form
                     form={form}
@@ -112,7 +353,7 @@ export default function InternalBagIntakeTab() {
                     >
                         <Input
                             prefix={<BarcodeOutlined />}
-                            placeholder="Quét barcode hoặc chọn túi ở bảng bên phải..."
+                            placeholder="Quét barcode hoặc mở thùng bên phải để chọn túi..."
                             autoComplete="off"
                             allowClear
                         />
@@ -198,8 +439,8 @@ export default function InternalBagIntakeTab() {
             </SectionCard>
 
             <SectionCard
-                title={`Túi máu nội viện chờ tiếp nhận (${waitingQuery.data?.totalCount ?? 0})`}
-                subtitle="Bấm vào túi máu mới thu gom để điền nhanh mã barcode vào biểu mẫu."
+                title={`Thùng vận chuyển & túi máu chờ tiếp nhận (${boxGroups.length} thùng - ${totalWaitingBags} túi)`}
+                subtitle="Chỉ hiển thị các túi máu đã được điểm hiến đóng thùng và lập biên bản vận chuyển. Bấm vào hàng thùng để mở danh sách túi."
                 extra={
                     <Button
                         size="small"
@@ -210,65 +451,53 @@ export default function InternalBagIntakeTab() {
                     </Button>
                 }
             >
-                <Table<BloodBag>
+                <Table<TransportBoxGroup>
+                    className="inv-expand-table"
                     size="small"
-                    rowKey="bagId"
+                    rowKey="handoverId"
                     loading={waitingQuery.isLoading}
-                    dataSource={waitingQuery.data?.items ?? []}
+                    columns={boxColumns}
+                    dataSource={boxGroups}
                     pagination={{ pageSize: 8, hideOnSinglePage: true }}
+                    onRow={(record) => ({
+                        onClick: () => toggleBoxRow(record.handoverId),
+                        style: { cursor: 'pointer' },
+                    })}
+                    expandable={{
+                        expandedRowKeys: mountedExpandedKeys,
+                        expandIcon: ({ record }) => {
+                            const isOpen = openExpandedKeys.includes(record.handoverId)
+                            return (
+                                <Button
+                                    type="text"
+                                    size="small"
+                                    aria-label={isOpen ? 'Thu gọn danh sách túi máu' : 'Mở danh sách túi máu'}
+                                    icon={
+                                        <RightOutlined
+                                            style={{
+                                                fontSize: 11,
+                                                transition: 'transform 0.24s ease',
+                                                transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                                            }}
+                                        />
+                                    }
+                                    onClick={(e) => {
+                                        e.stopPropagation()
+                                        toggleBoxRow(record.handoverId)
+                                    }}
+                                />
+                            )
+                        },
+                        expandedRowRender: renderExpandedBoxBags,
+                    }}
                     locale={{
                         emptyText: (
                             <Empty
                                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                description="Hiện không có túi máu nội viện nào đang chờ tiếp nhận."
+                                description="Hiện chưa có thùng vận chuyển nào chờ tiếp nhận từ điểm hiến máu."
                             />
                         ),
                     }}
-                    columns={[
-                        {
-                            title: 'Mã túi',
-                            dataIndex: 'barcode',
-                            render: (v: string) => <span className="inv-mono">{v}</span>,
-                        },
-                        {
-                            title: 'Nhóm',
-                            dataIndex: 'bloodGroup',
-                            width: 75,
-                            align: 'center',
-                            render: (g: string) => <BloodGroupTag value={g} size="sm" />,
-                        },
-                        {
-                            title: 'Thể tích / Giờ lấy',
-                            key: 'meta',
-                            render: (_, row) => (
-                                <div style={{ fontSize: 'var(--text-xs)' }}>
-                                    <div>
-                                        <strong>{row.volumeMl} ml</strong> - <StatusPill tone="info" dot={false}>{row.componentTypeCode}</StatusPill>
-                                    </div>
-                                    <div style={{ color: 'var(--c-text-muted)' }}>Lấy: {formatDateTime(row.collectedAt)}</div>
-                                </div>
-                            ),
-                        },
-                        {
-                            title: '',
-                            key: 'pick',
-                            width: 105,
-                            align: 'right',
-                            render: (_, row) => {
-                                const isSelected = selectedBarcode.toLowerCase() === row.barcode.trim().toLowerCase()
-                                return (
-                                    <Button
-                                        size="small"
-                                        className="inv-pick-btn"
-                                        disabled={isSelected}
-                                        onClick={() => handlePickWaitingBag(row)}
-                                    >
-                                        {isSelected ? 'Đang chọn' : 'Chọn'}
-                                    </Button>
-                                )
-                            },
-                        },
-                    ]}
                 />
             </SectionCard>
         </div>

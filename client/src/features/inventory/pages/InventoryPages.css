@@ -265,3 +265,29 @@
     text-align: center;
     letter-spacing: 0.03em;
 }
+
+/* Bảng gom nhóm thùng vận chuyển tại Tiếp nhận túi máu */
+.inv-expand-table .ant-table-expanded-row > td {
+    padding: 0 !important;
+    background: var(--c-surface-muted) !important;
+}
+
+.inv-expand-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 0.24s ease, opacity 0.2s ease;
+}
+
+.inv-expand-collapse.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.inv-expand-collapse__inner {
+    overflow: hidden;
+}
+
+.inv-expand-collapse__content {
+    padding: 10px 12px 12px 24px;
+}

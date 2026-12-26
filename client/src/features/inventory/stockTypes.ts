@@ -25,6 +25,12 @@ export interface BloodBag {
     collectedAt: string
     expiredAt: string
     createdAt: string
+    transportHandoverId?: string | null
+    transportHandoverCode?: string | null
+    transportBoxCode?: string | null
+    transportTemperatureMode?: 'COLD_2_TO_6' | 'AMBIENT_20_TO_24_PLT' | string | null
+    transportDispatchedTemperatureCelsius?: number | null
+    transportDispatchedAt?: string | null
 }
 
 export interface BagQuery {
@@ -35,6 +41,7 @@ export interface BagQuery {
     search?: string
     locationId?: string
     requiresZoneRelocation?: boolean
+    onlyTransportDispatched?: boolean
     pageNumber?: number
     pageSize?: number
 }

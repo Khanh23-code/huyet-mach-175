@@ -76,7 +76,13 @@ public static class BloodBagMappings
         RequiresZoneRelocation = b.RequiresZoneRelocation(),
         CollectedAt = b.CollectedAt,
         ExpiredAt = b.ExpiredAt,
-        CreatedAt = b.CreatedAt
+        CreatedAt = b.CreatedAt,
+        TransportHandoverId = b.Session?.TransportHandoverId,
+        TransportHandoverCode = b.Session?.TransportHandover?.HandoverCode,
+        TransportBoxCode = b.Session?.TransportHandover?.BoxCode,
+        TransportTemperatureMode = b.Session?.TransportHandover?.TemperatureMode.ToString(),
+        TransportDispatchedTemperatureCelsius = b.Session?.TransportHandover?.DispatchedTemperatureCelsius,
+        TransportDispatchedAt = b.Session?.TransportHandover?.DispatchedAt
     };
 
     public static ReceiveBloodBagResponse ToReceiveResponse(
@@ -101,7 +107,7 @@ public static class BloodBagMappings
         ExpiredAt = bloodBag.ExpiredAt,
         ReceivedAt = receivedAt,
         ReceivedBy = receivedBy,
-        Message = $"Tiếp nhận túi máu {bloodBag.Barcode} thành công. Trạng thái chuyển sang READY_TESTING sẵn sàng xét nghiệm."
+        Message = $"Tiếp nhận túi máu {bloodBag.Barcode} thành công. Túi đã chuyển sang trạng thái Chờ xét nghiệm."
     };
 
     public static BloodBagScanResponse ToScanResponse(this BloodBag bag, List<BloodBagStatusLog> logs)

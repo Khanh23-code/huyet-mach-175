@@ -103,6 +103,11 @@ public static class BloodBagFilterExtensions
                      b.Status == BagStatus.LOCKED));
         }
 
+        if (filter.OnlyTransportDispatched == true)
+        {
+            query = query.Where(b => b.Session != null && b.Session.TransportHandoverId != null);
+        }
+
         return query;
     }
 }

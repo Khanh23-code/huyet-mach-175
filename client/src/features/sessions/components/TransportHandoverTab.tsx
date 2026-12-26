@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Alert, App, Button, Empty, Input, InputNumber, Modal, Radio, Table, Tag } from 'antd'
-import { CheckCircleOutlined, InboxOutlined, ReloadOutlined } from '@ant-design/icons'
+import { App, Button, Empty, Input, InputNumber, Radio, Table, Tag } from 'antd'
+import { InboxOutlined, ReloadOutlined } from '@ant-design/icons'
 import { parseApiError } from '@/services/apiError'
 import { fmtDateTime } from '@/shared/formatters/date'
 import { formatMl } from '@/shared/utils/volumePolicy'
@@ -8,7 +8,6 @@ import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import {
     useCreateTransportHandover,
     useEligibleTransportSessions,
-    useReceiveTransportHandover,
     useTransportHandovers,
 } from '../hooks'
 import type {
@@ -21,14 +20,12 @@ interface Props {
     campaignId?: string
     date?: string
     canDispatch: boolean
-    canReceiveAtBbnk: boolean
 }
 
 export default function TransportHandoverTab({
     campaignId,
     date,
     canDispatch,
-    canReceiveAtBbnk,
 }: Props) {
     const { message } = App.useApp()
     const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([])
@@ -37,14 +34,9 @@ export default function TransportHandoverTab({
     const [dispatchTemp, setDispatchTemp] = useState<number | null>(4.0)
     const [notes, setNotes] = useState('')
 
-    const [receiveTarget, setReceiveTarget] = useState<TransportHandover | null>(null)
-    const [receiveTemp, setReceiveTemp] = useState<number | null>(4.5)
-    const [receiveNotes, setReceiveNotes] = useState('')
-
     const eligibleQuery = useEligibleTransportSessions({ campaignId, date })
     const handoversQuery = useTransportHandovers({ campaignId, date })
     const createM = useCreateTransportHandover()
-    const receiveM = useReceiveTransportHandover()
 
     const eligible = eligibleQuery.data ?? []
     const handovers = handoversQuery.data ?? []
@@ -80,24 +72,6 @@ export default function TransportHandoverTab({
             setSelectedSessionIds([])
             setBoxCode('')
             setNotes('')
-        } catch (err) {
-            message.error(parseApiError(err).message)
-        }
-    }
-
-    const handleConfirmReceive = async () => {
-        if (!receiveTarget || receiveTemp === null) return
-        try {
-            const res = await receiveM.mutateAsync({
-                handoverId: receiveTarget.transportHandoverId,
-                body: {
-                    receivedTemperatureCelsius: receiveTemp,
-                    notes: receiveNotes.trim() || undefined,
-                },
-            })
-            message.success(`BBNK đã xác nhận tiếp nhận thùng ${res.handoverCode}.`)
-            setReceiveTarget(null)
-            setReceiveNotes('')
         } catch (err) {
             message.error(parseApiError(err).message)
         }
@@ -269,7 +243,7 @@ export default function TransportHandoverTab({
 
             <SectionCard
                 title="Lịch sử Biên bản vận chuyển về Ngân hàng máu"
-                subtitle="Theo dõi các thùng máu đã đóng xuất từ điểm hiến và xác nhận tiếp nhận tại BBNK."
+                subtitle="Theo dõi các thùng máu đã đóng xuất từ điểm hiến. Trạng thái tự động cập nhật khi Kho hoàn tất tiếp nhận các túi máu trong thùng."
             >
                 <Table<TransportHandover>
                     size="small"
@@ -335,80 +309,26 @@ export default function TransportHandoverTab({
                             ),
                         },
                         {
-                            title: 'Thao tác',
-                            key: 'act',
+                            title: 'Tiếp nhận tại kho',
+                            key: 'received',
                             align: 'right',
                             render: (_, r) =>
-                                r.status !== 'RECEIVED' && canReceiveAtBbnk ? (
-                                    <Button
-                                        size="small"
-                                        type="primary"
-                                        icon={<CheckCircleOutlined />}
-                                        onClick={() => {
-                                            setReceiveTarget(r)
-                                            setReceiveTemp(
-                                                r.temperatureMode === 'AMBIENT_20_TO_24_PLT' ? 22.0 : 4.5,
-                                            )
-                                            setReceiveNotes('')
-                                        }}
-                                    >
-                                        BBNK nhận thùng
-                                    </Button>
+                                r.receivedByName ? (
+                                    <div style={{ fontSize: 12 }}>
+                                        <div>{r.receivedByName}</div>
+                                        <div style={{ color: 'var(--c-text-muted)' }}>
+                                            {fmtDateTime(r.receivedAt)}
+                                        </div>
+                                    </div>
                                 ) : (
                                     <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>
-                                        {r.receivedByName ? `Nhận: ${r.receivedByName}` : '—'}
+                                        Chờ tiếp nhận tại Kho
                                     </span>
                                 ),
                         },
                     ]}
                 />
             </SectionCard>
-
-            <Modal
-                open={receiveTarget !== null}
-                title={receiveTarget ? `BBNK xác nhận tiếp nhận thùng ${receiveTarget.handoverCode}` : ''}
-                okText="Xác nhận nhận thùng"
-                cancelText="Đóng"
-                style={{ top: 24, paddingBottom: 24 }}
-                okButtonProps={{ loading: receiveM.isPending, disabled: receiveTemp === null }}
-                onCancel={() => setReceiveTarget(null)}
-                onOk={() => void handleConfirmReceive()}
-                destroyOnHidden
-            >
-                {receiveTarget && (
-                    <div style={{ display: 'grid', gap: 12 }}>
-                        <Alert
-                            type="info"
-                            showIcon
-                            title={`Thùng ${receiveTarget.boxCode} - ${receiveTarget.totalBags} túi (${formatMl(receiveTarget.totalVolumeMl)})`}
-                            description={
-                                receiveTarget.temperatureMode === 'AMBIENT_20_TO_24_PLT'
-                                    ? 'Dải nhiệt độ tiếp nhận hợp lệ: 20.0°C – 24.0°C (tách tiểu cầu).'
-                                    : 'Dải nhiệt độ tiếp nhận hợp lệ: 2.0°C – 10.0°C (vận chuyển máu toàn phần).'
-                            }
-                        />
-                        <div>
-                            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                                Nhiệt độ đo lúc tiếp nhận (°C) *
-                            </label>
-                            <InputNumber
-                                style={{ width: '100%' }}
-                                step={0.5}
-                                addonAfter="°C"
-                                value={receiveTemp}
-                                onChange={(v) => setReceiveTemp(typeof v === 'number' ? v : null)}
-                            />
-                        </div>
-                        <Input.TextArea
-                            rows={2}
-                            maxLength={500}
-                            value={receiveNotes}
-                            onChange={(e) => setReceiveNotes(e.target.value)}
-                            placeholder="Ghi chú tình trạng thùng khi tiếp nhận..."
-                        />
-                    </div>
-                )}
-            </Modal>
         </div>
     )
 }

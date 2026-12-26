@@ -167,7 +167,6 @@ export default function SessionPage() {
                                 campaignId={wc.campaignId}
                                 date={today}
                                 canDispatch={can(PERMISSIONS.SESSION_EDIT)}
-                                canReceiveAtBbnk={can(PERMISSIONS.INVENTORY_EDIT)}
                             />
                         ),
                     },

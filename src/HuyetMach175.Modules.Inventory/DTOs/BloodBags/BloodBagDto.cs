@@ -61,5 +61,23 @@ public class BloodBagDto
 
     [JsonPropertyName("createdAt")]
     public DateTime CreatedAt { get; set; }
+
+    [JsonPropertyName("transportHandoverId")]
+    public Guid? TransportHandoverId { get; set; }
+
+    [JsonPropertyName("transportHandoverCode")]
+    public string? TransportHandoverCode { get; set; }
+
+    [JsonPropertyName("transportBoxCode")]
+    public string? TransportBoxCode { get; set; }
+
+    [JsonPropertyName("transportTemperatureMode")]
+    public string? TransportTemperatureMode { get; set; }
+
+    [JsonPropertyName("transportDispatchedTemperatureCelsius")]
+    public decimal? TransportDispatchedTemperatureCelsius { get; set; }
+
+    [JsonPropertyName("transportDispatchedAt")]
+    public DateTime? TransportDispatchedAt { get; set; }
 }
 

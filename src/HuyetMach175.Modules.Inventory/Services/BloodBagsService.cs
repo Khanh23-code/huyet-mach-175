@@ -52,6 +52,7 @@ public class BloodBagsService : IBloodBagsService
             .Include(b => b.ComponentType)
             .Include(b => b.Location)
             .Include(b => b.Session)
+                .ThenInclude(s => s!.TransportHandover)
             .FirstOrDefaultAsync(b => b.Barcode == normalizedBarcode);
 
         if (bloodBag == null)
@@ -82,6 +83,13 @@ public class BloodBagsService : IBloodBagsService
         if (bloodBag.Session != null && bloodBag.Session.Status != SessionStatus.COMPLETED)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Túi máu thuộc phiên lấy máu chưa hoàn tất, chưa thể tiếp nhận vào Viện.");
+        }
+
+        if (bloodBag.Session == null || bloodBag.Session.TransportHandoverId == null)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Túi máu '{bloodBag.Barcode}' chưa được đóng thùng và lập biên bản bàn giao vận chuyển từ điểm hiến, chưa thể tiếp nhận vào kho.");
         }
 
         var location = await _context.StorageLocations
@@ -136,6 +144,44 @@ public class BloodBagsService : IBloodBagsService
         };
         _context.BloodBagStatusLogs.Add(statusLog);
         await _context.SaveChangesAsync();
+
+        var transportHandover = bloodBag.Session.TransportHandover;
+        if (transportHandover != null && transportHandover.Status != TransportHandoverStatus.RECEIVED)
+        {
+            var handoverId = transportHandover.TransportHandoverId;
+            var hasRemainingUnreceivedBags = await _context.BloodBags.AnyAsync(b =>
+                b.BagId != bloodBag.BagId &&
+                b.Status == BagStatus.NEWLY_COLLECTED &&
+                b.Session != null &&
+                b.Session.TransportHandoverId == handoverId);
+
+            if (!hasRemainingUnreceivedBags)
+            {
+                transportHandover.Status = TransportHandoverStatus.RECEIVED;
+                transportHandover.ReceivedBy = userId;
+                transportHandover.ReceivedAt = now;
+                transportHandover.ReceivedTemperatureCelsius = request.ReceivedTemperature;
+
+                _context.AuditLogs.Add(AuditLogHelper.CreateAuditLog(
+                    "transport_handover_records",
+                    handoverId,
+                    ActionType.STATUS_CHANGE,
+                    new { status = TransportHandoverStatus.DISPATCHED.ToString() },
+                    new
+                    {
+                        status = TransportHandoverStatus.RECEIVED.ToString(),
+                        receivedBy = userId,
+                        receivedAt = now,
+                        receivedTemperatureCelsius = request.ReceivedTemperature
+                    },
+                    userId,
+                    $"BBNK đã hoàn tất tiếp nhận toàn bộ túi máu trong thùng vận chuyển {transportHandover.HandoverCode} ({transportHandover.BoxCode}) vào kho biệt trữ.",
+                    ipAddress,
+                    now));
+
+                await _context.SaveChangesAsync();
+            }
+        }
 
         await transaction.CommitAsync();
 
@@ -322,6 +368,8 @@ public class BloodBagsService : IBloodBagsService
             .Include(b => b.ComponentType)
             .Include(b => b.Location)
             .Include(b => b.ParentBag)
+            .Include(b => b.Session)
+                .ThenInclude(s => s!.TransportHandover)
             .ApplyFilter(filter);
 
         var totalCount = await query.CountAsync();

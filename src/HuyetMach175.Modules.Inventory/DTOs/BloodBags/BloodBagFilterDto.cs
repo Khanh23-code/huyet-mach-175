@@ -25,6 +25,9 @@ public class BloodBagFilterDto
     [FromQuery(Name = "requiresZoneRelocation")]
     public bool? RequiresZoneRelocation { get; set; }
 
+    [FromQuery(Name = "onlyTransportDispatched")]
+    public bool? OnlyTransportDispatched { get; set; }
+
     [FromQuery(Name = "pageNumber")]
     public int PageNumber { get; set; } = 1;
 
