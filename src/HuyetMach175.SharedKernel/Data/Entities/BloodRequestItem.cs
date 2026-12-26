@@ -22,6 +22,15 @@ public class BloodRequestItem
     [Column("allocated_units")]
     public int AllocatedUnits { get; set; } = 0;
 
+    [Column("requested_volume_ml")]
+    public int RequestedVolumeMl { get; set; } = 250;
+
+    [Column("allocated_volume_ml")]
+    public int AllocatedVolumeMl { get; set; } = 0;
+
+    [Column("is_fulfilled_within_tolerance")]
+    public bool IsFulfilledWithinTolerance { get; set; } = false;
+
     [ForeignKey(nameof(RequestId))]
     public BloodRequest? Request { get; set; }
 

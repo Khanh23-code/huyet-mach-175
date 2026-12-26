@@ -64,7 +64,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddHours(-2),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0, RequestedVolumeMl = 250, AllocatedVolumeMl = 0 }
             }
         };
 
@@ -83,7 +83,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddMinutes(-25),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 0 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 0, RequestedVolumeMl = 500, AllocatedVolumeMl = 0 }
             }
         };
 
@@ -102,8 +102,8 @@ public static class ClinicalSeeder
             CreatedAt = now.AddMinutes(-45),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0 },
-                new() { ComponentTypeId = ffp.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0, RequestedVolumeMl = 250, AllocatedVolumeMl = 0 },
+                new() { ComponentTypeId = ffp.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0, RequestedVolumeMl = 200, AllocatedVolumeMl = 0 }
             }
         };
 
@@ -123,7 +123,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddDays(-1),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 0, RequestedVolumeMl = 250, AllocatedVolumeMl = 0 }
             }
         };
 
@@ -169,7 +169,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddHours(-3),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2, RequestedVolumeMl = 500, AllocatedVolumeMl = 500 }
             }
         };
 
@@ -202,7 +202,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddHours(-2),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 1 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 1, RequestedVolumeMl = 250, AllocatedVolumeMl = 250 }
             }
         };
 
@@ -249,7 +249,7 @@ public static class ClinicalSeeder
             CreatedAt = now.AddHours(-4),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2, RequestedVolumeMl = 500, AllocatedVolumeMl = 500 }
             }
         };
 
@@ -310,8 +310,8 @@ public static class ClinicalSeeder
             CreatedAt = now.AddHours(-6),
             Items = new List<BloodRequestItem>
             {
-                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2 },
-                new() { ComponentTypeId = plt.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 1 }
+                new() { ComponentTypeId = prbc.ComponentTypeId, RequestedUnits = 2, AllocatedUnits = 2, RequestedVolumeMl = 500, AllocatedVolumeMl = 500 },
+                new() { ComponentTypeId = plt.ComponentTypeId, RequestedUnits = 1, AllocatedUnits = 1, RequestedVolumeMl = 150, AllocatedVolumeMl = 150 }
             }
         };
 
