@@ -13,6 +13,9 @@ public class DisposalRecordDto
     [JsonPropertyName("totalBags")]
     public int TotalBags { get; set; }
 
+    [JsonPropertyName("totalVolumeMl")]
+    public int TotalVolumeMl { get; set; }
+
     [JsonPropertyName("barcodesSummary")]
     public string BarcodesSummary { get; set; } = string.Empty;
 

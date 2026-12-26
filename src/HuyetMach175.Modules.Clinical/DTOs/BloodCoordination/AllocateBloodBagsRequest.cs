@@ -15,4 +15,23 @@ public class AllocateBloodBagsRequest
 
     [MaxLength(255, ErrorMessage = "Lý do xác nhận ngoại lệ Rh(D) tối đa 255 ký tự.")]
     public string? EmergencyOverrideReason { get; set; }
+
+    /// <summary>
+    /// Lý do xác nhận bắt buộc khi tổng thể tích giữ chỗ rơi vào Tầng 2 (thừa ngoài biên độ chuẩn hoặc giữ chỗ từng phần).
+    /// </summary>
+    [MaxLength(255, ErrorMessage = "Lý do chênh lệch thể tích tối đa 255 ký tự.")]
+    public string? VarianceReason { get; set; }
+
+    /// <summary>
+    /// Ngoại lệ Cấp cứu (Tầng 3): cho phép vượt giới hạn cứng Tầng 1 đối với phiếu EMERGENCY.
+    /// </summary>
+    public bool AllowEmergencyVolumeOverride { get; set; } = false;
+
+    [MaxLength(255, ErrorMessage = "Lý do vượt ngưỡng thể tích cấp cứu tối đa 255 ký tự.")]
+    public string? EmergencyVolumeOverrideReason { get; set; }
+
+    /// <summary>
+    /// KTV xác nhận chốt đủ dòng y lệnh khi tổng thể tích đạt biên độ chấp nhận theo quy cách túi kín (90%–99%, riêng PLT 85%–99%).
+    /// </summary>
+    public bool MarkAsFulfilledWithinTolerance { get; set; } = false;
 }

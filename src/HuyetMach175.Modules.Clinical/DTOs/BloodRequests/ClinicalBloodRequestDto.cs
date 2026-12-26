@@ -13,6 +13,8 @@ public class ClinicalBloodRequestDto
     public RhFactor PatientRh { get; set; }
     public int TotalRequestedUnits { get; set; }
     public int TotalAllocatedUnits { get; set; }
+    public int TotalRequestedVolumeMl { get; set; }
+    public int TotalAllocatedVolumeMl { get; set; }
     public UrgencyLevel UrgencyLevel { get; set; }
     public RequestStatus Status { get; set; }
     public int CurrentStep { get; set; }

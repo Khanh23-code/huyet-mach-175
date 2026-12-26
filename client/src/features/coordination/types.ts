@@ -29,8 +29,11 @@ export interface SupplyDemandDetailDto {
     bloodType: string // "O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"
     stockUnits: number
     demandUnits: number
+    stockVolumeMl: number
+    demandVolumeMl: number
     isShortage: boolean
     shortageUnits: number
+    shortageVolumeMl: number
 }
 
 export interface SupplyDemandResponse {
@@ -39,13 +42,18 @@ export interface SupplyDemandResponse {
     componentName: string
     totalAvailableStock: number
     totalPendingDemand: number
+    totalAvailableVolumeMl: number
+    totalPendingDemandVolumeMl: number
     criticalShortages: string[]
     details: SupplyDemandDetailDto[]
 }
 
+export type CoordinationQueueSortBy = 'newest' | 'oldest' | 'urgency'
+
 export interface BloodCoordinationQueueFilter {
     search?: string
     urgencyLevel?: string
+    sortBy?: CoordinationQueueSortBy
     pageNumber?: number
     pageSize?: number
 }
@@ -57,6 +65,11 @@ export interface BloodRequestItemDetailDto {
     componentName: string
     requestedUnits: number
     allocatedUnits: number
+    requestedVolumeMl: number
+    allocatedVolumeMl: number
+    remainingVolumeMl: number
+    isFulfilledWithinTolerance: boolean
+    isFulfilled: boolean
 }
 
 export interface CoordinationQueueItemDto {
@@ -72,6 +85,8 @@ export interface CoordinationQueueItemDto {
     status: RequestStatus
     totalRequestedUnits: number
     totalAllocatedUnits: number
+    totalRequestedVolumeMl: number
+    totalAllocatedVolumeMl: number
     createdAt: string
     items: BloodRequestItemDetailDto[]
 }
@@ -114,6 +129,8 @@ export interface BloodRequestDetailDto {
     rejectionReason?: string | null
     totalRequestedUnits: number
     totalAllocatedUnits: number
+    totalRequestedVolumeMl: number
+    totalAllocatedVolumeMl: number
     createdAt: string
     items: BloodRequestItemDetailDto[]
     allocations: BloodRequestAllocationDto[]
@@ -160,6 +177,10 @@ export interface AllocateBloodBagsRequest {
     bagIds: string[]
     allowEmergencyRhOverride?: boolean
     emergencyOverrideReason?: string
+    varianceReason?: string
+    allowEmergencyVolumeOverride?: boolean
+    emergencyVolumeOverrideReason?: string
+    markAsFulfilledWithinTolerance?: boolean
 }
 
 export interface AllocatedBagSummaryDto {
@@ -176,8 +197,15 @@ export interface AllocateBloodBagsResponse {
     requestCode: string
     requestItemId: string
     allocatedCount: number
+    allocatedVolumeMl: number
     itemAllocatedUnits: number
     itemRequestedUnits: number
+    itemAllocatedVolumeMl: number
+    itemRequestedVolumeMl: number
+    itemIsFulfilledWithinTolerance: boolean
+    volumeSeverity: string
+    deviationPercent: number
+    volumeNote?: string | null
     requestStatus: RequestStatus
     currentStep: number
     allocatedBags: AllocatedBagSummaryDto[]

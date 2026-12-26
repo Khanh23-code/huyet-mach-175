@@ -40,6 +40,8 @@ export interface ClinicalBloodRequestDto {
     patientRh: RhFactor
     totalRequestedUnits: number
     totalAllocatedUnits: number
+    totalRequestedVolumeMl: number
+    totalAllocatedVolumeMl: number
     urgencyLevel: UrgencyLevel
     status: RequestStatus
     currentStep: number
@@ -57,7 +59,8 @@ export interface ClinicalBloodRequestFilter {
 
 export interface CreateBloodRequestItemDto {
     componentTypeId: string
-    requestedUnits: number
+    requestedVolumeMl: number
+    requestedUnits?: number
 }
 
 export interface CreateBloodRequestDto {
@@ -95,6 +98,11 @@ export interface BloodRequestItemDetailDto {
     componentName: string
     requestedUnits: number
     allocatedUnits: number
+    requestedVolumeMl: number
+    allocatedVolumeMl: number
+    remainingVolumeMl: number
+    isFulfilledWithinTolerance: boolean
+    isFulfilled: boolean
 }
 
 export interface BloodRequestAllocationDto {
@@ -135,6 +143,8 @@ export interface BloodRequestDetailDto {
     rejectionReason?: string | null
     totalRequestedUnits: number
     totalAllocatedUnits: number
+    totalRequestedVolumeMl: number
+    totalAllocatedVolumeMl: number
     createdAt: string
     items: BloodRequestItemDetailDto[]
     allocations: BloodRequestAllocationDto[]
@@ -215,6 +225,7 @@ export interface CreateBloodReturnResponse {
     barcode: string
     componentName: string
     bloodType: string
+    volumeMl?: number
     returnReason: string
     qualified: boolean
     finalAction: ReturnFinalAction

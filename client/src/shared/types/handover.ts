@@ -102,6 +102,11 @@ export interface HandoverSessionDto {
     currentStep: number
     totalItemsCount: number
     scannedItemsCount: number
+    totalVolumeMl?: number
+    scannedVolumeMl?: number
+    requestTotalRequestedVolumeMl?: number
+    isExcessVolumeDispatchWarning?: boolean
+    excessVolumeDispatchWarning?: string | null
     items: HandoverSessionItemDto[]
 }
 
@@ -145,6 +150,8 @@ export interface ReservedHandoverRequestDto {
     doctorName?: string | null
     createdAt: string
     totalReservedBags: number
+    totalReservedVolumeMl?: number
+    totalRequestedVolumeMl?: number
     readyForSessionCount: number
     inPendingSessionCount: number
     bags: ReservedHandoverBagDto[]
@@ -231,6 +238,7 @@ export interface ReturnBatchDto {
     completedAt?: string | null
     notes?: string | null
     totalItems: number
+    totalVolumeMl?: number
     pendingInspectionCount: number
     restockedCount: number
     discardedCount: number

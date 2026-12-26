@@ -708,9 +708,21 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("allocated_units");
 
+                    b.Property<int>("AllocatedVolumeMl")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("allocated_volume_ml");
+
                     b.Property<Guid>("ComponentTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("component_type_id");
+
+                    b.Property<bool>("IsFulfilledWithinTolerance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_fulfilled_within_tolerance");
 
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid")
@@ -720,6 +732,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("requested_units");
 
+                    b.Property<int>("RequestedVolumeMl")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(250)
+                        .HasColumnName("requested_volume_ml");
+
                     b.HasKey("RequestItemId");
 
                     b.HasIndex("ComponentTypeId");
@@ -728,7 +746,9 @@ namespace HuyetMach175.SharedKernel.Migrations
 
                     b.ToTable("blood_request_items", t =>
                         {
-                            t.HasCheckConstraint("ck_blood_request_items_allocated_lte_requested", "allocated_units >= 0 AND allocated_units <= requested_units");
+                            t.HasCheckConstraint("ck_blood_request_items_units_non_negative", "requested_units >= 0 AND allocated_units >= 0");
+
+                            t.HasCheckConstraint("ck_blood_request_items_volume_valid", "requested_volume_ml > 0 AND allocated_volume_ml >= 0");
                         });
                 });
 

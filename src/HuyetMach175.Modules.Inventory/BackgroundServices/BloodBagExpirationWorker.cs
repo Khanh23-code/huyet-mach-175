@@ -234,6 +234,7 @@ public class BloodBagExpirationWorker : BackgroundService
             .Include(a => a.Bag)
             .Include(a => a.Request)
                 .ThenInclude(r => r!.Items)
+                    .ThenInclude(i => i.ComponentType)
             .Where(a => a.Status == AllocationStatus.RESERVED && expiredReservedBagIds.Contains(a.BagId))
             .ToListAsync();
 
@@ -286,6 +287,7 @@ public class BloodBagExpirationWorker : BackgroundService
             var bloodRequest = requestGroup.First().Request!;
             var oldRequestStatus = bloodRequest.Status;
             var expiredBarcodes = new List<string>();
+            var releasedVolumeMl = 0;
 
             foreach (var allocation in requestGroup)
             {
@@ -294,18 +296,25 @@ public class BloodBagExpirationWorker : BackgroundService
                 if (allocation.Bag != null)
                 {
                     expiredBarcodes.Add(allocation.Bag.Barcode);
+                    releasedVolumeMl += allocation.Bag.VolumeMl;
                     var matchingItem = bloodRequest.Items
-                        .FirstOrDefault(i => i.ComponentTypeId == allocation.Bag.ComponentTypeId && i.AllocatedUnits > 0);
+                        .FirstOrDefault(i => i.ComponentTypeId == allocation.Bag.ComponentTypeId &&
+                                             (i.AllocatedVolumeMl > 0 || i.AllocatedUnits > 0));
                     if (matchingItem != null)
                     {
                         matchingItem.AllocatedUnits = Math.Max(0, matchingItem.AllocatedUnits - 1);
+                        matchingItem.AllocatedVolumeMl = Math.Max(0, matchingItem.AllocatedVolumeMl - allocation.Bag.VolumeMl);
+                        if (!BloodVolumeAllocationPolicy.IsItemFulfilled(matchingItem, matchingItem.ComponentType?.TypeCode))
+                        {
+                            matchingItem.IsFulfilledWithinTolerance = false;
+                        }
                     }
                 }
             }
 
             var revertedToPending = false;
             if (bloodRequest.Status == RequestStatus.READY &&
-                bloodRequest.Items.Any(i => i.AllocatedUnits < i.RequestedUnits))
+                bloodRequest.Items.Any(i => !BloodVolumeAllocationPolicy.IsItemFulfilled(i, i.ComponentType?.TypeCode)))
             {
                 bloodRequest.Status = RequestStatus.PENDING;
                 revertedToPending = true;
@@ -322,12 +331,13 @@ public class BloodBagExpirationWorker : BackgroundService
                     status = bloodRequest.Status.ToString(),
                     cancelledAllocationIds = requestGroup.Select(a => a.AllocationId).ToList(),
                     expiredBarcodes,
+                    releasedVolumeMl,
                     revertedToPending
                 }),
                 PerformedBy = null,
                 IpAddress = "127.0.0.1 (System Worker)",
                 ChangeReason = Truncate255(
-                    $"Tự động hủy giữ chỗ {expiredBarcodes.Count} túi hết hạn ({string.Join(", ", expiredBarcodes)}) trên phiếu {bloodRequest.RequestCode}" +
+                    $"Tự động hủy giữ chỗ {expiredBarcodes.Count} túi hết hạn ({releasedVolumeMl} ml: {string.Join(", ", expiredBarcodes)}) trên phiếu {bloodRequest.RequestCode}" +
                     (revertedToPending ? " và lùi trạng thái phiếu từ READY về PENDING." : ".")),
                 CreatedAt = nowUtc
             });

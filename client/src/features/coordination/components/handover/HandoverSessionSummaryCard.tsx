@@ -3,6 +3,7 @@ import { ClockCircleOutlined } from '@ant-design/icons'
 import { getStatusMeta, getStatusTone } from '@/features/clinical/format'
 import { BarcodeSvg, BloodGroupTag, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatCountdown, formatDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { HandoverSessionDto } from '../../types'
 
 interface HandoverSessionSummaryCardProps {
@@ -15,9 +16,23 @@ export default function HandoverSessionSummaryCard({
     remainingSeconds,
 }: HandoverSessionSummaryCardProps) {
     const code = session.batchCode || session.sessionCode
+    const totalVolumeMl =
+        session.totalVolumeMl ?? session.items.reduce((sum, i) => sum + i.volumeMl, 0)
+    const scannedVolumeMl =
+        session.scannedVolumeMl ??
+        session.items.filter((i) => i.isScannedAtDispatch).reduce((sum, i) => sum + i.volumeMl, 0)
 
     return (
         <>
+            {session.isExcessVolumeDispatchWarning && session.excessVolumeDispatchWarning && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    message="Cảnh báo thể tích xuất lô vượt yêu cầu"
+                    description={session.excessVolumeDispatchWarning}
+                />
+            )}
+
             {session.status === 'PREPARING' && (
                 <Alert
                     type="info"
@@ -67,7 +82,7 @@ export default function HandoverSessionSummaryCard({
                     <div>
                         <div className="handover-detail-box__eyebrow">Mã Lô &amp; Phiếu yêu cầu</div>
                         <div className="handover-detail-box__code">
-                            {code} · {session.requestCode}
+                            {code} - {session.requestCode}
                         </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -102,9 +117,9 @@ export default function HandoverSessionSummaryCard({
                         <strong><UrgencyTag level={session.urgencyLevel} /></strong>
                     </div>
                     <div className="handover-kv">
-                        <span>Tiến độ quét túi</span>
+                        <span>Tiến độ quét túi / Thể tích</span>
                         <strong>
-                            {session.scannedItemsCount} / {session.totalItemsCount} túi
+                            {session.scannedItemsCount} / {session.totalItemsCount} túi ({formatMl(scannedVolumeMl)} / {formatMl(totalVolumeMl)})
                         </strong>
                     </div>
                     <div className="handover-kv">

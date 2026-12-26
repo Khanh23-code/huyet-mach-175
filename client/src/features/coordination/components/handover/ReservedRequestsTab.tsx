@@ -5,6 +5,7 @@ import { CopyOutlined, EyeOutlined, QrcodeOutlined, RightOutlined, SearchOutline
 import { getStatusMeta, getStatusTone } from '@/features/clinical/format'
 import { BloodGroupTag, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type {
     HandoverSessionDto,
     ReservedHandoverBagDto,
@@ -107,19 +108,29 @@ export default function ReservedRequestsTab({
             {
                 title: 'TÚI ĐANG GIỮ CHỖ',
                 key: 'bagSummary',
-                width: 220,
-                render: (_, req) => (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        <StatusPill tone={req.readyForSessionCount > 0 ? 'info' : 'neutral'} dot={false}>
-                            {req.readyForSessionCount} sẵn sàng mở lô
-                        </StatusPill>
-                        {req.inPendingSessionCount > 0 && (
-                            <StatusPill tone="warning">
-                                {req.inPendingSessionCount} đang trong lô
-                            </StatusPill>
-                        )}
-                    </div>
-                ),
+                width: 240,
+                render: (_, req) => {
+                    const reservedMl =
+                        req.totalReservedVolumeMl ?? req.bags.reduce((sum, b) => sum + b.volumeMl, 0)
+                    return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--c-text)' }}>
+                                {formatMl(reservedMl)}
+                                {req.totalRequestedVolumeMl ? ` / ${formatMl(req.totalRequestedVolumeMl)}` : ''} ({req.totalReservedBags} túi)
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                <StatusPill tone={req.readyForSessionCount > 0 ? 'info' : 'neutral'} dot={false}>
+                                    {req.readyForSessionCount} sẵn sàng mở lô
+                                </StatusPill>
+                                {req.inPendingSessionCount > 0 && (
+                                    <StatusPill tone="warning">
+                                        {req.inPendingSessionCount} đang trong lô
+                                    </StatusPill>
+                                )}
+                            </div>
+                        </div>
+                    )
+                },
             },
             {
                 title: 'TRẠNG THÁI ĐƠN',

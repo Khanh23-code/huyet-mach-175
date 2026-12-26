@@ -10,6 +10,9 @@ public class BloodCoordinationQueueFilterDto
     [FromQuery(Name = "urgencyLevel")]
     public string? UrgencyLevel { get; set; }
 
+    [FromQuery(Name = "sortBy")]
+    public string? SortBy { get; set; }
+
     [FromQuery(Name = "pageNumber")]
     public int PageNumber { get; set; } = 1;
 

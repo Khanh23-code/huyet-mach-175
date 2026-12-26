@@ -56,7 +56,13 @@ public class BloodCoordinationService : IBloodCoordinationService
                      && b.ComponentTypeId == componentTypeId
                      && b.ExpiredAt > now)
             .GroupBy(b => new { b.BloodType, b.RhFactor })
-            .Select(g => new { g.Key.BloodType, g.Key.RhFactor, Count = g.Count() })
+            .Select(g => new
+            {
+                g.Key.BloodType,
+                g.Key.RhFactor,
+                Count = g.Count(),
+                VolumeMl = g.Sum(b => b.VolumeMl)
+            })
             .ToListAsync();
 
         var demandByGroup = await _context.BloodRequestItems
@@ -64,34 +70,41 @@ public class BloodCoordinationService : IBloodCoordinationService
             .Where(i => i.ComponentTypeId == componentTypeId
                      && i.Request != null
                      && i.Request.Status == RequestStatus.PENDING
-                     && i.RequestedUnits > i.AllocatedUnits)
+                     && !i.IsFulfilledWithinTolerance
+                     && i.RequestedVolumeMl > i.AllocatedVolumeMl)
             .GroupBy(i => new { i.Request!.PatientBloodType, i.Request.PatientRh })
             .Select(g => new
             {
                 BloodType = g.Key.PatientBloodType,
                 RhFactor = g.Key.PatientRh,
-                Units = g.Sum(x => x.RequestedUnits - x.AllocatedUnits)
+                VolumeMl = g.Sum(x => x.RequestedVolumeMl - x.AllocatedVolumeMl),
+                Units = g.Sum(x => x.RequestedUnits > x.AllocatedUnits ? x.RequestedUnits - x.AllocatedUnits : 1)
             })
             .ToListAsync();
 
-        var stockDict = stockByGroup.ToDictionary(x => (x.BloodType, x.RhFactor), x => x.Count);
-        var demandDict = demandByGroup.ToDictionary(x => (x.BloodType, x.RhFactor), x => x.Units);
+        var stockDict = stockByGroup.ToDictionary(x => (x.BloodType, x.RhFactor), x => (x.Count, x.VolumeMl));
+        var demandDict = demandByGroup.ToDictionary(x => (x.BloodType, x.RhFactor), x => (x.Units, x.VolumeMl));
 
         var details = new List<SupplyDemandDetailDto>();
         var criticalShortages = new List<string>();
         var totalAvailableStock = 0;
         var totalPendingDemand = 0;
+        var totalAvailableVolumeMl = 0;
+        var totalPendingDemandVolumeMl = 0;
 
         foreach (var group in BloodCompatibilityRules.StandardBloodGroups)
         {
-            var stock = stockDict.GetValueOrDefault(group, 0);
-            var demand = demandDict.GetValueOrDefault(group, 0);
-            var shortage = Math.Max(0, demand - stock);
-            var isShortage = shortage > 0;
+            var stockEntry = stockDict.GetValueOrDefault(group, (Count: 0, VolumeMl: 0));
+            var demandEntry = demandDict.GetValueOrDefault(group, (Units: 0, VolumeMl: 0));
+            var shortageUnits = Math.Max(0, demandEntry.Units - stockEntry.Count);
+            var shortageVolumeMl = Math.Max(0, demandEntry.VolumeMl - stockEntry.VolumeMl);
+            var isShortage = shortageVolumeMl > 0;
             var label = BloodCompatibilityRules.FormatBloodGroup(group.BloodType, group.RhFactor);
 
-            totalAvailableStock += stock;
-            totalPendingDemand += demand;
+            totalAvailableStock += stockEntry.Count;
+            totalPendingDemand += demandEntry.Units;
+            totalAvailableVolumeMl += stockEntry.VolumeMl;
+            totalPendingDemandVolumeMl += demandEntry.VolumeMl;
 
             if (isShortage)
             {
@@ -101,10 +114,13 @@ public class BloodCoordinationService : IBloodCoordinationService
             details.Add(new SupplyDemandDetailDto
             {
                 BloodType = label,
-                StockUnits = stock,
-                DemandUnits = demand,
+                StockUnits = stockEntry.Count,
+                DemandUnits = demandEntry.Units,
+                StockVolumeMl = stockEntry.VolumeMl,
+                DemandVolumeMl = demandEntry.VolumeMl,
                 IsShortage = isShortage,
-                ShortageUnits = shortage
+                ShortageUnits = shortageUnits,
+                ShortageVolumeMl = shortageVolumeMl
             });
         }
 
@@ -115,6 +131,8 @@ public class BloodCoordinationService : IBloodCoordinationService
             ComponentName = componentType.TypeName,
             TotalAvailableStock = totalAvailableStock,
             TotalPendingDemand = totalPendingDemand,
+            TotalAvailableVolumeMl = totalAvailableVolumeMl,
+            TotalPendingDemandVolumeMl = totalPendingDemandVolumeMl,
             CriticalShortages = criticalShortages,
             Details = details
         };
@@ -153,10 +171,22 @@ public class BloodCoordinationService : IBloodCoordinationService
 
         var totalCount = await query.CountAsync();
 
-        var records = await query
-            .OrderBy(r => r.UrgencyLevel == UrgencyLevel.EMERGENCY ? 0 : r.UrgencyLevel == UrgencyLevel.URGENT ? 1 : 2)
-            .ThenBy(r => r.CreatedAt)
-            .ThenBy(r => r.RequestId)
+        var sortBy = filter.SortBy?.Trim().ToLowerInvariant();
+        IOrderedQueryable<BloodRequest> orderedQuery = sortBy switch
+        {
+            "oldest" => query
+                .OrderBy(r => r.CreatedAt)
+                .ThenBy(r => r.RequestId),
+            "urgency" => query
+                .OrderBy(r => r.UrgencyLevel == UrgencyLevel.EMERGENCY ? 0 : r.UrgencyLevel == UrgencyLevel.URGENT ? 1 : 2)
+                .ThenByDescending(r => r.CreatedAt)
+                .ThenByDescending(r => r.RequestId),
+            _ => query
+                .OrderByDescending(r => r.CreatedAt)
+                .ThenByDescending(r => r.RequestId)
+        };
+
+        var records = await orderedQuery
             .Skip((filter.PageNumber - 1) * filter.PageSize)
             .Take(filter.PageSize)
             .ToListAsync();
@@ -319,15 +349,12 @@ public class BloodCoordinationService : IBloodCoordinationService
             throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy dòng y lệnh #{requestItemId} trong phiếu yêu cầu #{requestId}.");
         }
 
-        var remainingUnits = requestItem.RequestedUnits - requestItem.AllocatedUnits;
-        if (remainingUnits <= 0)
+        var componentCode = requestItem.ComponentType?.TypeCode;
+        var isAlreadyFulfilled = BloodVolumeAllocationPolicy.IsItemFulfilled(requestItem, componentCode);
+        if (isAlreadyFulfilled && !(request.AllowEmergencyVolumeOverride && bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY))
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Dòng y lệnh này đã được giữ chỗ đủ số lượng yêu cầu.");
-        }
-
-        if (distinctBagIds.Count > remainingUnits)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest, $"Số lượng túi chọn ({distinctBagIds.Count}) vượt quá số lượng còn thiếu ({remainingUnits}) của y lệnh.");
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Dòng y lệnh này đã được giữ chỗ đủ thể tích yêu cầu ({requestItem.AllocatedVolumeMl} / {requestItem.RequestedVolumeMl} ml).");
         }
 
         if (request.AllowEmergencyRhOverride)
@@ -354,8 +381,61 @@ public class BloodCoordinationService : IBloodCoordinationService
             now,
             request.AllowEmergencyRhOverride);
 
+        var addedVolumeMl = bags.Sum(b => b.VolumeMl);
+        var volumeEval = BloodVolumeAllocationPolicy.EvaluateAllocation(
+            requestItem.RequestedVolumeMl,
+            requestItem.AllocatedVolumeMl,
+            bags.Select(b => b.VolumeMl).ToList(),
+            componentCode,
+            bloodRequest.UrgencyLevel);
+
+        var varianceReason = request.VarianceReason?.Trim();
+        var emergencyVolumeOverrideReason = request.EmergencyVolumeOverrideReason?.Trim();
+        var usedEmergencyVolumeOverride = false;
+
+        if (volumeEval.IsHardBlocked)
+        {
+            if (!request.AllowEmergencyVolumeOverride)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, volumeEval.Message);
+            }
+
+            if (bloodRequest.UrgencyLevel != UrgencyLevel.EMERGENCY)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    "Chỉ cho phép ngoại lệ vượt ngưỡng thể tích (Tầng 3) đối với phiếu yêu cầu mức Cấp cứu (EMERGENCY).");
+            }
+
+            if (string.IsNullOrWhiteSpace(emergencyVolumeOverrideReason) || emergencyVolumeOverrideReason.Length < 5)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    "Bắt buộc nhập lý do & xác nhận bác sĩ (tối thiểu 5 ký tự) khi sử dụng ngoại lệ vượt ngưỡng thể tích cấp cứu.");
+            }
+
+            usedEmergencyVolumeOverride = true;
+        }
+        else if (volumeEval.RequiresReason)
+        {
+            if (string.IsNullOrWhiteSpace(varianceReason) || varianceReason.Length < 3)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest,
+                    $"{volumeEval.Message} Vui lòng chọn hoặc nhập lý do xác nhận (tối thiểu 3 ký tự).");
+            }
+        }
+
+        if (request.MarkAsFulfilledWithinTolerance &&
+            !volumeEval.CanConfirmWithinTolerance &&
+            volumeEval.TotalAllocatedVolumeMl < requestItem.RequestedVolumeMl)
+        {
+            var minPercent = (int)Math.Round(volumeEval.MinFulfillmentRatio * 100m);
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                $"Chỉ được chốt đủ theo quy cách túi kín khi tổng thể tích đạt tối thiểu {minPercent}% yêu cầu (hiện tại {volumeEval.TotalAllocatedVolumeMl} / {requestItem.RequestedVolumeMl} ml).");
+        }
+
         var oldRequestStatus = bloodRequest.Status;
-        var oldItemAllocated = requestItem.AllocatedUnits;
+        var oldItemAllocatedUnits = requestItem.AllocatedUnits;
+        var oldItemAllocatedVolumeMl = requestItem.AllocatedVolumeMl;
+        var oldFulfilledWithinTolerance = requestItem.IsFulfilledWithinTolerance;
 
         foreach (var bag in bags)
         {
@@ -371,10 +451,44 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         requestItem.AllocatedUnits += bags.Count;
+        requestItem.AllocatedVolumeMl += addedVolumeMl;
+        if (requestItem.AllocatedVolumeMl >= requestItem.RequestedVolumeMl)
+        {
+            requestItem.IsFulfilledWithinTolerance = false;
+        }
+        else if (request.MarkAsFulfilledWithinTolerance && volumeEval.CanConfirmWithinTolerance)
+        {
+            requestItem.IsFulfilledWithinTolerance = true;
+        }
 
-        if (bloodRequest.Items.All(i => i.AllocatedUnits >= i.RequestedUnits))
+        if (bloodRequest.Items.All(i => BloodVolumeAllocationPolicy.IsItemFulfilled(i, i.ComponentType?.TypeCode)))
         {
             bloodRequest.Status = RequestStatus.READY;
+        }
+
+        var effectiveSeverityLabel = usedEmergencyVolumeOverride
+            ? "EmergencyOverride"
+            : volumeEval.Severity.ToString();
+
+        var reasonFragments = new List<string>
+        {
+            $"Giữ chỗ {bags.Count} túi ({addedVolumeMl} ml, tổng {requestItem.AllocatedVolumeMl}/{requestItem.RequestedVolumeMl} ml) cho phiếu {bloodRequest.RequestCode}. Trạng thái phiếu: {bloodRequest.Status}."
+        };
+        if (requestItem.IsFulfilledWithinTolerance)
+        {
+            reasonFragments.Add("[Chốt đủ theo quy cách túi kín]");
+        }
+        if (!string.IsNullOrWhiteSpace(varianceReason))
+        {
+            reasonFragments.Add($"[Lý do chênh lệch thể tích: {varianceReason}]");
+        }
+        if (usedEmergencyVolumeOverride)
+        {
+            reasonFragments.Add($"[Ngoại lệ thể tích cấp cứu ({volumeEval.BlockCode}): {emergencyVolumeOverrideReason}]");
+        }
+        if (request.AllowEmergencyRhOverride)
+        {
+            reasonFragments.Add($"[Ngoại lệ Rh cấp cứu: {request.EmergencyOverrideReason?.Trim()}]");
         }
 
         var auditLog = new AuditLog
@@ -386,24 +500,34 @@ public class BloodCoordinationService : IBloodCoordinationService
             {
                 requestStatus = oldRequestStatus.ToString(),
                 requestItemId = requestItem.RequestItemId,
-                allocatedUnits = oldItemAllocated
+                allocatedUnits = oldItemAllocatedUnits,
+                allocatedVolumeMl = oldItemAllocatedVolumeMl,
+                isFulfilledWithinTolerance = oldFulfilledWithinTolerance
             }),
             NewState = JsonSerializer.Serialize(new
             {
                 requestStatus = bloodRequest.Status.ToString(),
                 requestItemId = requestItem.RequestItemId,
+                requestedVolumeMl = requestItem.RequestedVolumeMl,
                 allocatedUnits = requestItem.AllocatedUnits,
+                allocatedVolumeMl = requestItem.AllocatedVolumeMl,
+                addedVolumeMl,
+                isFulfilledWithinTolerance = requestItem.IsFulfilledWithinTolerance,
+                volumeSeverity = effectiveSeverityLabel,
+                deviationPercent = volumeEval.DeviationPercent,
+                varianceReason,
+                allowEmergencyVolumeOverride = usedEmergencyVolumeOverride,
+                emergencyVolumeOverrideReason = usedEmergencyVolumeOverride ? emergencyVolumeOverrideReason : null,
                 bagIds = bags.Select(b => b.BagId).ToList(),
                 barcodes = bags.Select(b => b.Barcode).ToList(),
+                bagVolumesMl = bags.Select(b => new { b.Barcode, b.VolumeMl }).ToList(),
                 allowEmergencyRhOverride = request.AllowEmergencyRhOverride,
                 emergencyOverrideReason = request.EmergencyOverrideReason?.Trim(),
                 compatibilityWarnings = bagWarnings.Values.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct().ToList()
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = AuditLogHelper.TruncateSafe(
-                $"Giữ chỗ {bags.Count} túi máu cho phiếu {bloodRequest.RequestCode}. Trạng thái phiếu: {bloodRequest.Status}." +
-                (request.AllowEmergencyRhOverride ? $" [Ngoại lệ Rh cấp cứu: {request.EmergencyOverrideReason?.Trim()}]" : string.Empty)),
+            ChangeReason = AuditLogHelper.TruncateSafe(string.Join(" ", reasonFragments)),
             CreatedAt = now
         };
 
@@ -417,8 +541,8 @@ public class BloodCoordinationService : IBloodCoordinationService
             {
                 bagWarnings.TryGetValue(bag.BagId, out var bagWarn);
                 var statusNote = string.IsNullOrWhiteSpace(bagWarn)
-                    ? $"Giữ chỗ cho phiếu yêu cầu {bloodRequest.RequestCode}"
-                    : $"Giữ chỗ cho phiếu {bloodRequest.RequestCode} - {bagWarn}";
+                    ? $"Giữ chỗ ({bag.VolumeMl} ml) cho phiếu yêu cầu {bloodRequest.RequestCode}"
+                    : $"Giữ chỗ ({bag.VolumeMl} ml) cho phiếu {bloodRequest.RequestCode} - {bagWarn}";
                 _context.BloodBagStatusLogs.Add(new BloodBagStatusLog
                 {
                     BagId = bag.BagId,
@@ -446,11 +570,11 @@ public class BloodCoordinationService : IBloodCoordinationService
             throw new HttpException(StatusCodes.Status409Conflict,
                 "Một hoặc nhiều túi máu vừa được giữ chỗ cho phiếu yêu cầu khác. Vui lòng chọn lại túi máu.");
         }
-        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsCheckViolation(ex, "ck_blood_request_items_allocated_lte_requested"))
+        catch (DbUpdateException ex) when (PostgresExceptionHelper.IsCheckViolation(ex, "ck_blood_request_items_volume_valid"))
         {
             await transaction.RollbackAsync();
             throw new HttpException(StatusCodes.Status409Conflict,
-                "Số lượng túi giữ chỗ vượt quá số lượng còn thiếu của y lệnh do có thao tác giữ chỗ đồng thời.");
+                "Dữ liệu thể tích giữ chỗ không hợp lệ do có thao tác đồng thời. Vui lòng tải lại và thử lại.");
         }
 
         if (bloodRequest.Status == RequestStatus.READY && _notificationService != null)
@@ -468,8 +592,8 @@ public class BloodCoordinationService : IBloodCoordinationService
                 }
 
                 await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
-                    Title: $"Phiếu {bloodRequest.RequestCode} đã giữ chỗ đủ túi máu (READY)",
-                    Content: $"Ngân hàng máu đã chuẩn bị đủ chế phẩm cho người bệnh {bloodRequest.PatientName} ({bloodRequest.RequestCode}). Khoa lâm sàng có thể sẵn sàng tiếp nhận khi Ngân hàng máu mở lô xuất.",
+                    Title: $"Phiếu {bloodRequest.RequestCode} đã giữ chỗ đủ máu (READY)",
+                    Content: $"Ngân hàng máu đã chuẩn bị đủ chế phẩm ({bloodRequest.Items.Sum(i => i.AllocatedVolumeMl)} ml / {bloodRequest.Items.Sum(i => i.AllocatedUnits)} túi) cho người bệnh {bloodRequest.PatientName} ({bloodRequest.RequestCode}). Khoa lâm sàng có thể sẵn sàng tiếp nhận khi Ngân hàng máu mở lô xuất.",
                     NotificationType: "BLOOD_REQUEST_READY",
                     SourceModule: "Clinical",
                     UserIds: bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty
@@ -497,8 +621,15 @@ public class BloodCoordinationService : IBloodCoordinationService
             RequestCode = bloodRequest.RequestCode,
             RequestItemId = requestItem.RequestItemId,
             AllocatedCount = bags.Count,
+            AllocatedVolumeMl = addedVolumeMl,
             ItemAllocatedUnits = requestItem.AllocatedUnits,
             ItemRequestedUnits = requestItem.RequestedUnits,
+            ItemAllocatedVolumeMl = requestItem.AllocatedVolumeMl,
+            ItemRequestedVolumeMl = requestItem.RequestedVolumeMl,
+            ItemIsFulfilledWithinTolerance = requestItem.IsFulfilledWithinTolerance,
+            VolumeSeverity = effectiveSeverityLabel,
+            DeviationPercent = volumeEval.DeviationPercent,
+            VolumeNote = volumeEval.Message,
             RequestStatus = bloodRequest.Status,
             CurrentStep = BloodRequestMappings.ResolveCurrentStep(bloodRequest.Status),
             AllocatedBags = bags

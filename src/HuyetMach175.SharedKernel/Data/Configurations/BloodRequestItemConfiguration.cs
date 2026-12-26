@@ -8,9 +8,25 @@ public class BloodRequestItemConfiguration : IEntityTypeConfiguration<BloodReque
 {
     public void Configure(EntityTypeBuilder<BloodRequestItem> builder)
     {
-        builder.ToTable(t => t.HasCheckConstraint(
-            "ck_blood_request_items_allocated_lte_requested",
-            "allocated_units >= 0 AND allocated_units <= requested_units"));
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint(
+                "ck_blood_request_items_units_non_negative",
+                "requested_units >= 0 AND allocated_units >= 0");
+
+            t.HasCheckConstraint(
+                "ck_blood_request_items_volume_valid",
+                "requested_volume_ml > 0 AND allocated_volume_ml >= 0");
+        });
+
+        builder.Property(item => item.RequestedVolumeMl)
+            .HasDefaultValue(250);
+
+        builder.Property(item => item.AllocatedVolumeMl)
+            .HasDefaultValue(0);
+
+        builder.Property(item => item.IsFulfilledWithinTolerance)
+            .HasDefaultValue(false);
 
         builder.HasOne(item => item.Request)
             .WithMany(req => req.Items)

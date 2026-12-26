@@ -13,6 +13,9 @@ public class CreateDisposalResponse
     [JsonPropertyName("totalBags")]
     public int TotalBags { get; set; }
 
+    [JsonPropertyName("totalVolumeMl")]
+    public int TotalVolumeMl { get; set; }
+
     [JsonPropertyName("reason")]
     public string Reason { get; set; } = string.Empty;
 

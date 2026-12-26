@@ -13,6 +13,7 @@ import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { formatDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { playScanBeep } from '@/shared/utils/scanSound'
 import {
     BarcodeScanBox,
@@ -279,13 +280,20 @@ export default function ReturnScanPage() {
                                     <div className="handover-kv">
                                         <span>Người gửi / Thời gian xuất</span>
                                         <strong>
-                                            {scannedBatch.dispatchedByName || 'Điều dưỡng'} ·{' '}
+                                            {scannedBatch.dispatchedByName || 'Điều dưỡng'} -{' '}
                                             {formatDateTime(scannedBatch.dispatchedAt || scannedBatch.createdAt)}
                                         </strong>
                                     </div>
                                     <div className="handover-kv">
-                                        <span>Tổng số túi trong thùng</span>
-                                        <strong>{scannedBatch.totalItems} túi máu</strong>
+                                        <span>Tổng số túi / Thể tích</span>
+                                        <strong>
+                                            {scannedBatch.totalItems} túi máu (
+                                            {formatMl(
+                                                scannedBatch.totalVolumeMl ??
+                                                    scannedBatch.items.reduce((s, i) => s + i.volumeMl, 0),
+                                            )}
+                                            )
+                                        </strong>
                                     </div>
                                     <div className="handover-kv">
                                         <span>Chờ kiểm định</span>
@@ -386,11 +394,12 @@ export default function ReturnScanPage() {
                                                             <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
                                                         </div>
                                                         <div className="return-pending-item__title">
-                                                            {batch.departmentName} · {batch.totalItems} túi máu
+                                                            {batch.departmentName} - {batch.totalItems} túi máu
+                                                            {batch.totalVolumeMl ? ` (${formatMl(batch.totalVolumeMl)})` : ''}
                                                         </div>
                                                         <div className="return-pending-item__meta">
-                                                            Chờ kiểm định: <strong>{batch.pendingInspectionCount}</strong> · Tái nhập:{' '}
-                                                            <strong>{batch.restockedCount}</strong> · Hủy: <strong>{batch.discardedCount}</strong>
+                                                            Chờ kiểm định: <strong>{batch.pendingInspectionCount}</strong> - Tái nhập:{' '}
+                                                            <strong>{batch.restockedCount}</strong> - Hủy: <strong>{batch.discardedCount}</strong>
                                                         </div>
                                                         <div className="return-pending-item__footer">
                                                             <div className="return-pending-item__time">

@@ -3,6 +3,7 @@ import { CloseCircleOutlined, RightOutlined } from '@ant-design/icons'
 import { PERMISSIONS } from '@/config/permissions'
 import Can from '@/features/auth/components/Can'
 import { StatusPill } from '@/shared/components'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { BloodRequestDetailDto } from '../../types'
 
 interface RequestReviewTabProps {
@@ -72,19 +73,19 @@ export default function RequestReviewTab({
                         },
                         {
                             title: 'Yêu cầu',
-                            dataIndex: 'requestedUnits',
-                            key: 'requestedUnits',
+                            dataIndex: 'requestedVolumeMl',
+                            key: 'requestedVolumeMl',
                             align: 'center',
-                            render: (val) => `${val} túi`,
+                            render: (val) => formatMl(val),
                         },
                         {
                             title: 'Đã giữ chỗ',
-                            dataIndex: 'allocatedUnits',
-                            key: 'allocatedUnits',
+                            dataIndex: 'allocatedVolumeMl',
+                            key: 'allocatedVolumeMl',
                             align: 'center',
-                            render: (val) => (
+                            render: (val, row) => (
                                 <StatusPill tone={val > 0 ? 'success' : 'neutral'} dot={false}>
-                                    {val} túi
+                                    {formatMl(val)} ({row.allocatedUnits} túi)
                                 </StatusPill>
                             ),
                         },
@@ -93,14 +94,16 @@ export default function RequestReviewTab({
                             key: 'shortage',
                             align: 'center',
                             render: (_, row) => {
-                                const diff = row.requestedUnits - row.allocatedUnits
-                                return diff > 0 ? (
+                                if (row.isFulfilled) {
+                                    return (
+                                        <StatusPill tone="success" dot={false}>
+                                            {row.isFulfilledWithinTolerance ? 'Đủ (quy cách túi)' : 'Đã đủ'}
+                                        </StatusPill>
+                                    )
+                                }
+                                return (
                                     <StatusPill tone="danger" dot={false}>
-                                        {diff} túi
-                                    </StatusPill>
-                                ) : (
-                                    <StatusPill tone="success" dot={false}>
-                                        Đã đủ
+                                        {formatMl(row.remainingVolumeMl)}
                                     </StatusPill>
                                 )
                             },
@@ -186,7 +189,7 @@ export default function RequestReviewTab({
                     type="info"
                     showIcon
                     message="Lưu ý quy trình thẩm định"
-                    description="Nút 'Tiến hành điều phối' xác nhận hoàn tất rà soát thông tin để mở bước Chọn & giữ chỗ túi máu; trạng thái phiếu trên hệ thống vẫn giữ là PENDING cho đến khi xác nhận giữ chỗ đủ túi."
+                    description="Nút 'Tiến hành điều phối' xác nhận hoàn tất rà soát thông tin để mở bước Chọn & giữ chỗ túi máu; trạng thái phiếu trên hệ thống vẫn giữ là PENDING cho đến khi xác nhận giữ chỗ đạt thể tích yêu cầu."
                 />
             )}
 

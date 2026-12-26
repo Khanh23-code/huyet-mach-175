@@ -43,8 +43,16 @@ import { SelectPatientHisModal } from '../components/SelectPatientHisModal'
 import { ConfirmSendRequestModal, type ConfirmSendRequestData } from '../components/ConfirmSendRequestModal'
 import { BloodRequestDetailDrawer } from '../components/BloodRequestDetailDrawer'
 import { ClinicalReturnCreatePanel } from '../components/ClinicalReturnCreatePanel'
-import { getUrgencyMeta, getStatusMeta, formatUnits } from '../format'
+import { getUrgencyMeta, getStatusMeta } from '../format'
 import { formatBloodGroup, tryParseBloodGroup } from '@/shared/formatters/medical'
+import {
+    formatMl,
+    getDefaultVolumeForComponent,
+    getPresetsForComponent,
+    MAX_REQUESTED_VOLUME_ML,
+    MIN_REQUESTED_VOLUME_ML,
+    PEDIATRIC_REQUEST_THRESHOLD_ML,
+} from '@/shared/utils/volumePolicy'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
 import { usePermission } from '@/features/auth/usePermission'
@@ -135,6 +143,9 @@ export default function ClinicalBloodRequestsPage() {
 
     // Form tạo mới / chỉnh sửa phiếu (W3.1)
     const [form] = Form.useForm()
+    const watchedFormItems = Form.useWatch('items', form) as
+        | Array<{ componentTypeId?: string; requestedVolumeMl?: number }>
+        | undefined
     const [selectedPatient, setSelectedPatient] = useState<HisPatientDto | null>(null)
     const [editingDraft, setEditingDraft] = useState<BloodRequestDetailDto | null>(null)
     const [draftToLoad, setDraftToLoad] = useState<BloodRequestDetailDto | null>(null)
@@ -146,10 +157,13 @@ export default function ClinicalBloodRequestsPage() {
     const isSubmittingRequest =
         createMutation.isPending || updateDraftMutation.isPending || submitDraftMutation.isPending
 
-    const defaultRequestItem = () => ({
-        componentTypeId: componentTypes[0]?.componentTypeId,
-        requestedUnits: 2,
-    })
+    const defaultRequestItem = () => {
+        const firstComp = componentTypes[0]
+        return {
+            componentTypeId: firstComp?.componentTypeId,
+            requestedVolumeMl: getDefaultVolumeForComponent(firstComp?.typeCode),
+        }
+    }
 
     const resetCreateFormNow = () => {
         form.resetFields()
@@ -165,10 +179,16 @@ export default function ClinicalBloodRequestsPage() {
         if (activeTab !== 'create') return
 
         if (shouldResetCreateForm) {
+            const firstComp = componentTypes[0]
             form.resetFields()
             form.setFieldsValue({
                 urgencyLevel: 'URGENT',
-                items: [{ componentTypeId: componentTypes[0]?.componentTypeId, requestedUnits: 2 }],
+                items: [
+                    {
+                        componentTypeId: firstComp?.componentTypeId,
+                        requestedVolumeMl: getDefaultVolumeForComponent(firstComp?.typeCode),
+                    },
+                ],
             })
             setSelectedPatient(null)
             setEditingDraft(null)
@@ -182,9 +202,17 @@ export default function ClinicalBloodRequestsPage() {
                 draftToLoad.items.length > 0
                     ? draftToLoad.items.map((i) => ({
                           componentTypeId: i.componentTypeId,
-                          requestedUnits: i.requestedUnits,
+                          requestedVolumeMl:
+                              i.requestedVolumeMl > 0
+                                  ? i.requestedVolumeMl
+                                  : getDefaultVolumeForComponent(i.componentCode) * Math.max(1, i.requestedUnits),
                       }))
-                    : [{ componentTypeId: componentTypes[0]?.componentTypeId, requestedUnits: 2 }]
+                    : [
+                          {
+                              componentTypeId: componentTypes[0]?.componentTypeId,
+                              requestedVolumeMl: getDefaultVolumeForComponent(componentTypes[0]?.typeCode),
+                          },
+                      ]
 
             const patientObj: HisPatientDto = {
                 patientCode: draftToLoad.patientCode,
@@ -211,15 +239,30 @@ export default function ClinicalBloodRequestsPage() {
             return
         }
 
-        const currentItems = form.getFieldValue('items') as Array<{ componentTypeId?: string; requestedUnits?: number }> | undefined
+        const currentItems = form.getFieldValue('items') as
+            | Array<{ componentTypeId?: string; requestedVolumeMl?: number }>
+            | undefined
         if (componentTypes.length > 0 && (!currentItems || currentItems.length === 0)) {
             form.setFieldsValue({
-                items: [{ componentTypeId: componentTypes[0].componentTypeId, requestedUnits: 2 }],
+                items: [
+                    {
+                        componentTypeId: componentTypes[0].componentTypeId,
+                        requestedVolumeMl: getDefaultVolumeForComponent(componentTypes[0].typeCode),
+                    },
+                ],
             })
         } else if (componentTypes.length > 0 && currentItems && !currentItems[0]?.componentTypeId) {
             form.setFieldsValue({
                 items: currentItems.map((it, idx) =>
-                    idx === 0 ? { ...it, componentTypeId: componentTypes[0].componentTypeId } : it,
+                    idx === 0
+                        ? {
+                              ...it,
+                              componentTypeId: componentTypes[0].componentTypeId,
+                              requestedVolumeMl:
+                                  it.requestedVolumeMl ??
+                                  getDefaultVolumeForComponent(componentTypes[0].typeCode),
+                          }
+                        : it,
                 ),
             })
         }
@@ -247,8 +290,8 @@ export default function ClinicalBloodRequestsPage() {
     }
 
     const extractValidatedItems = (
-        rawItems?: Array<{ componentTypeId?: string; requestedUnits?: number }>,
-    ): Array<{ componentTypeId: string; requestedUnits: number }> | null => {
+        rawItems?: Array<{ componentTypeId?: string; requestedVolumeMl?: number }>,
+    ): Array<{ componentTypeId: string; requestedVolumeMl: number }> | null => {
         const list = (rawItems ?? []).filter((it) => it && it.componentTypeId)
         if (list.length === 0) {
             message.warning('Vui lòng chọn ít nhất một chế phẩm máu.')
@@ -256,17 +299,28 @@ export default function ClinicalBloodRequestsPage() {
         }
 
         const seen = new Set<string>()
-        const normalized: Array<{ componentTypeId: string; requestedUnits: number }> = []
+        const normalized: Array<{ componentTypeId: string; requestedVolumeMl: number }> = []
         for (const row of list) {
             const id = row.componentTypeId!
             if (seen.has(id)) {
                 message.warning('Mỗi loại chế phẩm chỉ được chọn một dòng trên cùng một phiếu.')
                 return null
             }
+            const volumeMl = Number(row.requestedVolumeMl)
+            if (
+                !Number.isFinite(volumeMl) ||
+                volumeMl < MIN_REQUESTED_VOLUME_ML ||
+                volumeMl > MAX_REQUESTED_VOLUME_ML
+            ) {
+                message.warning(
+                    `Thể tích yêu cầu mỗi chế phẩm phải nằm trong khoảng ${MIN_REQUESTED_VOLUME_ML}–${MAX_REQUESTED_VOLUME_ML} ml.`,
+                )
+                return null
+            }
             seen.add(id)
             normalized.push({
                 componentTypeId: id,
-                requestedUnits: Number(row.requestedUnits) || 1,
+                requestedVolumeMl: Math.round(volumeMl),
             })
         }
         return normalized
@@ -370,10 +424,10 @@ export default function ClinicalBloodRequestsPage() {
                 const comp = componentTypes.find((c) => c.componentTypeId === it.componentTypeId)
                 return {
                     componentName: comp?.typeName || 'Chế phẩm máu',
-                    units: it.requestedUnits,
+                    volumeMl: it.requestedVolumeMl,
                 }
             })
-            const totalUnits = confirmItems.reduce((sum, it) => sum + it.units, 0)
+            const totalVolumeMl = confirmItems.reduce((sum, it) => sum + it.volumeMl, 0)
 
             setConfirmContext(
                 editingDraft
@@ -390,7 +444,7 @@ export default function ClinicalBloodRequestsPage() {
                 patientCode: selectedPatient.patientCode,
                 bloodGroup: values.bloodGroup,
                 componentName: confirmItems[0]?.componentName || 'Chế phẩm máu',
-                units: totalUnits,
+                totalVolumeMl,
                 items: confirmItems,
                 urgencyLevel: values.urgencyLevel,
                 doctorName: editingDraft?.doctorName || displayName || 'Bác sĩ điều trị',
@@ -500,10 +554,10 @@ export default function ClinicalBloodRequestsPage() {
             patientCode: draft.patientCode,
             bloodGroup: bloodGroupStr,
             componentName: item?.componentName || 'Chế phẩm máu',
-            units: draft.totalRequestedUnits || item?.requestedUnits || 1,
+            totalVolumeMl: draft.totalRequestedVolumeMl || item?.requestedVolumeMl || 250,
             items: draft.items.map((it) => ({
                 componentName: it.componentName || 'Chế phẩm máu',
-                units: it.requestedUnits,
+                volumeMl: it.requestedVolumeMl,
             })),
             urgencyLevel: draft.urgencyLevel,
             doctorName: draft.doctorName || displayName || 'Bác sĩ điều trị',
@@ -559,11 +613,20 @@ export default function ClinicalBloodRequestsPage() {
                 },
             },
             {
-                title: 'SỐ LƯỢNG',
-                dataIndex: 'totalRequestedUnits',
-                key: 'units',
-                width: 100,
-                render: (units) => <span className="req-units-text">{formatUnits(units)}</span>,
+                title: 'THỂ TÍCH',
+                dataIndex: 'totalRequestedVolumeMl',
+                key: 'volume',
+                width: 150,
+                render: (_vol, record) => (
+                    <div>
+                        <span className="req-units-text">{formatMl(record.totalRequestedVolumeMl)}</span>
+                        {record.totalAllocatedVolumeMl > 0 && (
+                            <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>
+                                Đã giữ: {formatMl(record.totalAllocatedVolumeMl)} ({record.totalAllocatedUnits} túi)
+                            </div>
+                        )}
+                    </div>
+                ),
             },
             {
                 title: 'MỨC ĐỘ',
@@ -908,7 +971,7 @@ export default function ClinicalBloodRequestsPage() {
                             items: [
                                 {
                                     componentTypeId: componentTypes[0]?.componentTypeId,
-                                    requestedUnits: 2,
+                                    requestedVolumeMl: getDefaultVolumeForComponent(componentTypes[0]?.typeCode),
                                 },
                             ],
                         }}
@@ -982,21 +1045,24 @@ export default function ClinicalBloodRequestsPage() {
                             </Form.Item>
                         </div>
 
-                        {/* Hàng 3: Danh sách chế phẩm máu & số lượng (Form.List hỗ trợ đa chế phẩm) */}
+                        {/* Hàng 3: Danh sách chế phẩm máu & thể tích (ml) */}
                         <Form.Item
-                            label={<span className="form-label-bold">Danh sách chế phẩm máu &amp; Số lượng <span className="req-star">*</span></span>}
+                            label={<span className="form-label-bold">Danh sách chế phẩm máu &amp; Thể tích yêu cầu (ml) <span className="req-star">*</span></span>}
                             required
                             style={{ marginBottom: 20 }}
                         >
                             <Form.List name="items">
                                 {(fields, { add, remove }) => {
-                                    const currentItems = (form.getFieldValue('items') ?? []) as Array<{
-                                        componentTypeId?: string
-                                    }>
+                                    const currentItems = watchedFormItems ?? []
                                     return (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                                             {fields.map(({ key, name, ...restField }) => {
                                                 const currentId = currentItems[name]?.componentTypeId
+                                                const currentVolume = currentItems[name]?.requestedVolumeMl
+                                                const currentComp = componentTypes.find(
+                                                    (c) => c.componentTypeId === currentId,
+                                                )
+                                                const presets = getPresetsForComponent(currentComp?.typeCode)
                                                 const usedIds = new Set(
                                                     currentItems
                                                         .map((it, idx) => (idx === name ? undefined : it?.componentTypeId))
@@ -1006,55 +1072,129 @@ export default function ClinicalBloodRequestsPage() {
                                                     <div
                                                         key={key}
                                                         style={{
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'minmax(0, 1fr) 140px auto',
-                                                            gap: 10,
-                                                            alignItems: 'start',
+                                                            display: 'flex',
+                                                            flexDirection: 'column',
+                                                            gap: 6,
+                                                            padding: 12,
+                                                            borderRadius: 10,
+                                                            border: '1px solid var(--c-border)',
+                                                            background: 'var(--c-surface-muted)',
                                                         }}
                                                     >
-                                                        <Form.Item
-                                                            {...restField}
-                                                            name={[name, 'componentTypeId']}
-                                                            rules={[{ required: true, message: 'Chọn loại chế phẩm' }]}
-                                                            style={{ marginBottom: 0 }}
+                                                        <div
+                                                            style={{
+                                                                display: 'grid',
+                                                                gridTemplateColumns: 'minmax(0, 1fr) 170px auto',
+                                                                gap: 10,
+                                                                alignItems: 'start',
+                                                            }}
                                                         >
-                                                            <Select
-                                                                placeholder="Chọn loại chế phẩm máu"
-                                                                size="large"
-                                                                options={componentTypes.map((c) => ({
-                                                                    label: c.typeName,
-                                                                    value: c.componentTypeId,
-                                                                    disabled:
-                                                                        usedIds.has(c.componentTypeId) &&
-                                                                        c.componentTypeId !== currentId,
-                                                                }))}
-                                                            />
-                                                        </Form.Item>
+                                                            <Form.Item
+                                                                {...restField}
+                                                                name={[name, 'componentTypeId']}
+                                                                rules={[{ required: true, message: 'Chọn loại chế phẩm' }]}
+                                                                style={{ marginBottom: 0 }}
+                                                            >
+                                                                <Select
+                                                                    placeholder="Chọn loại chế phẩm máu"
+                                                                    size="large"
+                                                                    onChange={(nextCompId) => {
+                                                                        const comp = componentTypes.find(
+                                                                            (c) => c.componentTypeId === nextCompId,
+                                                                        )
+                                                                        if (comp) {
+                                                                            form.setFieldValue(
+                                                                                ['items', name, 'requestedVolumeMl'],
+                                                                                getDefaultVolumeForComponent(comp.typeCode),
+                                                                            )
+                                                                        }
+                                                                    }}
+                                                                    options={componentTypes.map((c) => ({
+                                                                        label: `${c.typeName} (${c.typeCode})`,
+                                                                        value: c.componentTypeId,
+                                                                        disabled:
+                                                                            usedIds.has(c.componentTypeId) &&
+                                                                            c.componentTypeId !== currentId,
+                                                                    }))}
+                                                                />
+                                                            </Form.Item>
 
-                                                        <Form.Item
-                                                            {...restField}
-                                                            name={[name, 'requestedUnits']}
-                                                            rules={[{ required: true, message: 'Nhập số túi' }]}
-                                                            style={{ marginBottom: 0 }}
+                                                            <Form.Item
+                                                                {...restField}
+                                                                name={[name, 'requestedVolumeMl']}
+                                                                rules={[
+                                                                    { required: true, message: 'Nhập thể tích (ml)' },
+                                                                    {
+                                                                        type: 'number',
+                                                                        min: MIN_REQUESTED_VOLUME_ML,
+                                                                        max: MAX_REQUESTED_VOLUME_ML,
+                                                                        message: `Từ ${MIN_REQUESTED_VOLUME_ML}–${MAX_REQUESTED_VOLUME_ML} ml`,
+                                                                    },
+                                                                ]}
+                                                                style={{ marginBottom: 0 }}
+                                                            >
+                                                                <InputNumber
+                                                                    min={MIN_REQUESTED_VOLUME_ML}
+                                                                    max={MAX_REQUESTED_VOLUME_ML}
+                                                                    step={50}
+                                                                    addonAfter="ml"
+                                                                    style={{ width: '100%' }}
+                                                                    size="large"
+                                                                    placeholder="Thể tích"
+                                                                />
+                                                            </Form.Item>
+
+                                                            <Button
+                                                                size="large"
+                                                                type="text"
+                                                                danger
+                                                                icon={<DeleteOutlined />}
+                                                                disabled={fields.length <= 1 || isSubmittingRequest}
+                                                                onClick={() => remove(name)}
+                                                                aria-label="Xóa dòng chế phẩm"
+                                                            />
+                                                        </div>
+
+                                                        <div
+                                                            style={{
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                gap: 6,
+                                                                flexWrap: 'wrap',
+                                                            }}
                                                         >
-                                                            <InputNumber
-                                                                min={1}
-                                                                max={100}
-                                                                style={{ width: '100%' }}
-                                                                size="large"
-                                                                placeholder="Số túi"
-                                                            />
-                                                        </Form.Item>
-
-                                                        <Button
-                                                            size="large"
-                                                            type="text"
-                                                            danger
-                                                            icon={<DeleteOutlined />}
-                                                            disabled={fields.length <= 1 || isSubmittingRequest}
-                                                            onClick={() => remove(name)}
-                                                            aria-label="Xóa dòng chế phẩm"
-                                                        />
+                                                            <span
+                                                                style={{
+                                                                    fontSize: 'var(--text-xs)',
+                                                                    color: 'var(--c-text-muted)',
+                                                                }}
+                                                            >
+                                                                Chọn nhanh:
+                                                            </span>
+                                                            {presets.map((ml) => (
+                                                                <Button
+                                                                    key={ml}
+                                                                    size="small"
+                                                                    type={currentVolume === ml ? 'primary' : 'default'}
+                                                                    ghost={currentVolume === ml}
+                                                                    onClick={() =>
+                                                                        form.setFieldValue(
+                                                                            ['items', name, 'requestedVolumeMl'],
+                                                                            ml,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {ml} ml
+                                                                </Button>
+                                                            ))}
+                                                            {typeof currentVolume === 'number' &&
+                                                                currentVolume > 0 &&
+                                                                currentVolume <= PEDIATRIC_REQUEST_THRESHOLD_ML && (
+                                                                    <Tag color="blue" style={{ marginLeft: 4 }}>
+                                                                        Thể tích nhỏ (≤ {PEDIATRIC_REQUEST_THRESHOLD_ML} ml - ưu tiên túi nhi khoa)
+                                                                    </Tag>
+                                                                )}
+                                                        </div>
                                                     </div>
                                                 )
                                             })}
@@ -1075,7 +1215,9 @@ export default function ClinicalBloodRequestsPage() {
                                                         )
                                                         add({
                                                             componentTypeId: nextComp?.componentTypeId,
-                                                            requestedUnits: 1,
+                                                            requestedVolumeMl: getDefaultVolumeForComponent(
+                                                                nextComp?.typeCode,
+                                                            ),
                                                         })
                                                     }}
                                                 >

@@ -328,12 +328,15 @@ export default function HandoverScanPage() {
         ],
     )
 
-    const handleDispatchActiveBatch = async () => {
+    const handleDispatchActiveBatch = async (partialReason?: string) => {
         if (!activePreparingBatch || !canApprove || dispatchBatchMutation.isPending) return
         setErrorMsg(null)
         try {
             const dispatched = await dispatchBatchMutation.mutateAsync({
                 sessionId: activePreparingBatch.handoverSessionId,
+                data: partialReason
+                    ? { allowPartialDispatch: true, partialDispatchReason: partialReason }
+                    : undefined,
             })
             playScanBeep('success')
             setActivePreparingId(null)
@@ -459,6 +462,7 @@ export default function HandoverScanPage() {
                         cancelPending={cancelSessionMutation.isPending}
                         onRequestCancel={handleRequestCancelSession}
                         onDispatch={() => void handleDispatchActiveBatch()}
+                        onPartialDispatch={(reason) => void handleDispatchActiveBatch(reason)}
                     />
                 )}
             </section>

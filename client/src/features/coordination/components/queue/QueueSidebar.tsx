@@ -1,15 +1,26 @@
-import { Alert, Empty, Input, Pagination, Skeleton } from 'antd'
+import { Alert, Empty, Input, Pagination, Select, Skeleton } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { BloodGroupTag, UrgencyTag } from '@/shared/components'
 import { formatBloodGroup } from '@/shared/formatters/medical'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { PagedResult } from '@/shared/types/api'
-import type { BloodCoordinationQueueFilter, CoordinationQueueItemDto } from '../../types'
+import type {
+    BloodCoordinationQueueFilter,
+    CoordinationQueueItemDto,
+    CoordinationQueueSortBy,
+} from '../../types'
 
 const URGENCY_PILLS: Array<{ value: string | undefined; label: string }> = [
     { value: undefined, label: 'Tất cả' },
     { value: 'EMERGENCY', label: 'Cấp cứu' },
     { value: 'URGENT', label: 'Khẩn' },
     { value: 'ROUTINE', label: 'Kế hoạch' },
+]
+
+const SORT_OPTIONS: Array<{ value: CoordinationQueueSortBy; label: string }> = [
+    { value: 'newest', label: 'Mới nhất' },
+    { value: 'oldest', label: 'Cũ nhất' },
+    { value: 'urgency', label: 'Ưu tiên khẩn cấp' },
 ]
 
 interface QueueSidebarProps {
@@ -37,6 +48,14 @@ export default function QueueSidebar({
                 <h2 className="queue-list-title">
                     Hàng đợi ({data?.totalCount ?? 0})
                 </h2>
+                <Select<CoordinationQueueSortBy>
+                    size="small"
+                    value={filter.sortBy ?? 'newest'}
+                    options={SORT_OPTIONS}
+                    onChange={(sortBy) => onFilterChange((prev) => ({ ...prev, sortBy, pageNumber: 1 }))}
+                    style={{ width: 145 }}
+                    aria-label="Sắp xếp hàng đợi yêu cầu"
+                />
             </div>
 
             <Input
@@ -116,8 +135,8 @@ export default function QueueSidebar({
 
                                 <div className="queue-item-bottom">
                                     <span>
-                                        Yêu cầu: <strong>{item.totalRequestedUnits}</strong> túi - Đã giữ:{' '}
-                                        <strong>{item.totalAllocatedUnits}</strong>
+                                        Yêu cầu: <strong>{formatMl(item.totalRequestedVolumeMl)}</strong> - Đã giữ:{' '}
+                                        <strong>{formatMl(item.totalAllocatedVolumeMl)}</strong> ({item.totalAllocatedUnits} túi)
                                     </span>
                                     <span>
                                         {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

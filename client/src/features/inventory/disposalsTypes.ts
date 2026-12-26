@@ -11,6 +11,7 @@ export interface DisposalRecord {
     disposalId: string
     disposalCode: string
     totalBags: number
+    totalVolumeMl?: number
     barcodesSummary: string
     reason: DisposalReason
     reasonText: string
@@ -85,6 +86,7 @@ export interface CreateDisposalResponse {
     disposalId: string
     disposalCode: string
     totalBags: number
+    totalVolumeMl?: number
     message: string
 }
 

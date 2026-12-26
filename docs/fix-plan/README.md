@@ -46,6 +46,9 @@ Qua đối chiếu mã nguồn (`src/` và `client/`), có **4 điểm nổ dây
 [Phần 4: Xuyên suốt Auth/Noti] 04-rbac-sod-and-notifications.md
    │  Sửa AuthSeeder, tách 8+ role & SoD toàn viện, SignalR & Cảnh báo khẩn (12 mục)
    ▼
+[Phần 4.1: Chuẩn hóa thể tích] 04.1-volume-based-allocation-and-handover-audit.md
+   │  Dual-log bàn giao, sort hàng đợi mới nhất, yêu cầu/cấp phát theo ml với 3 tầng ràng buộc
+   ▼
 [Phần 5: Mở rộng DB (Additive)] 05-additive-schema-and-clinical-workflows.md
    │  Thêm bảng/cột mới (không phá cũ): BagLot, Malaria/NAT, Patient, Crossmatch, Transfusion, Reaction (20 mục)
    ▼
@@ -63,6 +66,7 @@ Qua đối chiếu mã nguồn (`src/` và `client/`), có **4 điểm nổ dây
 | **2** | [`02-single-module-guards-and-concurrency.md`](./02-single-module-guards-and-concurrency.md) | **Cấp 2** (Nội bộ module) | Rất nhẹ (Index / `xmin` / `CANCELLED` enum) | Test không còn HTTP 500 khi `Reject` phiếu, không mở khóa được túi TTI+/`PROCESSED`, Worker chạy không đụng `ISSUED`, log ghi đủ 2 bảng. |
 | **3** | [`03-cross-module-rules-and-offline.md`](./03-cross-module-rules-and-offline.md) | **Cấp 3** (SharedKernel & Cross-module) | Nhẹ (`Audit` `MaxLength(1000)` + trigger) | `BloodComponentStorageRules` đạt `2–6°C`/`≤ -25°C`; `BloodCompatibilityRules` đúng PLT/Rh; `OfflineQueue` cô lập theo `userId`; trang `audit-logs` hoạt động. |
 | **4** | [`04-rbac-sod-and-notifications.md`](./04-rbac-sod-and-notifications.md) | **Cấp 4** (Toàn hệ thống ngang) | Trung bình (`IsSystem`, `RequiresAck`) | Toàn bộ role mới đăng nhập chạy thông E2E không kẹt `403`; SoD chặn được tự duyệt; SignalR & Email notification bắn đúng đối tượng. |
+| **4.1** | [`04.1-volume-based-allocation-and-handover-audit.md`](./04.1-volume-based-allocation-and-handover-audit.md) | **Cấp 3** (Clinical ↔ Inventory ↔ Audit) | Nhẹ (`requested_volume_ml`, `allocated_volume_ml`, bỏ CHECK đếm túi) | Truy vết đủ KTV xuất + Điều dưỡng nhận; hàng đợi mặc định mới nhất; kê đơn & điều phối theo `ml` với 3 tầng ràng buộc, không vỡ phiếu cũ sau backfill. |
 | **5** | [`05-additive-schema-and-clinical-workflows.md`](./05-additive-schema-and-clinical-workflows.md) | **Cấp 4–5** (Additive Schema) | Lớn (Bảng & cột mới, tương thích ngược) | Migration chạy thuận trên DB đang có dữ liệu; API & UI mới cho `BagLot`, `Malaria/NAT`, `Patient`, `Crossmatch`, `Transfusion`, `Return temp` chạy song song an toàn. |
 | **6** | [`06-core-state-machine-isbt128-and-traceability.md`](./06-core-state-machine-isbt128-and-traceability.md) | **Cấp 5** (Breaking Core Refactor) | Lớn (Data migration 10→17 `BagStatus`) | Migrate toàn bộ túi cũ sang 17 trạng thái sạch; kiểm tra toàn luồng ISBT 128 → Tách 6–8h → XN → Duyệt → Xuất → Truyền 2 pha → Tai biến → Truy vết & Lookback. |
 

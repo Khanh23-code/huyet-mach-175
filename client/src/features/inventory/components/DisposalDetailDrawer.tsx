@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Drawer, Skeleton, Table } from 'antd'
 import { fmtDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { BloodGroupTag, StatusPill } from '@/shared/components'
 import { useDisposalDetail } from '../disposalsHooks'
 import { DISPOSAL_STATUS_TONE } from '../disposalsFormat'
@@ -34,7 +35,17 @@ export default function DisposalDetailDrawer({ id, onClose, actions }: Props) {
                             <dd><StatusPill tone={DISPOSAL_STATUS_TONE[data.status]}>{data.statusText}</StatusPill></dd>
                         </div>
                         <div><dt>Lý do</dt><dd>{data.reasonText}</dd></div>
-                        <div><dt>Số túi</dt><dd>{data.totalBags}</dd></div>
+                        <div>
+                            <dt>Số túi / Thể tích</dt>
+                            <dd>
+                                {data.totalBags} túi (
+                                {formatMl(
+                                    data.totalVolumeMl ??
+                                        data.items.reduce((sum, i) => sum + i.volumeMl, 0),
+                                )}
+                                )
+                            </dd>
+                        </div>
                         <div><dt>Người lập</dt><dd>{data.requestedByName || '—'}</dd></div>
                         <div><dt>Lập lúc</dt><dd>{fmtDateTime(data.requestedAt)}</dd></div>
                         <div>

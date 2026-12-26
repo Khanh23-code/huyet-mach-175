@@ -21,6 +21,8 @@ public class BloodRequestDetailDto
     public string? RejectionReason { get; set; }
     public int TotalRequestedUnits { get; set; }
     public int TotalAllocatedUnits { get; set; }
+    public int TotalRequestedVolumeMl { get; set; }
+    public int TotalAllocatedVolumeMl { get; set; }
     public DateTime CreatedAt { get; set; }
     public List<BloodRequestItemDetailDto> Items { get; set; } = new List<BloodRequestItemDetailDto>();
     public List<BloodRequestAllocationDto> Allocations { get; set; } = new List<BloodRequestAllocationDto>();
