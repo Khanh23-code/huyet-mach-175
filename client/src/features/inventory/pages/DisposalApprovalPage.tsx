@@ -4,6 +4,7 @@ import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import { parseApiError } from '@/services/apiError'
 import { fmtDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { PageContainer, PageHeader, SectionCard, StatusPill } from '@/shared/components'
 import { useApproveDisposal, useDisposals } from '../disposalsHooks'
 import { DISPOSAL_STATUS_TONE, STATUS_OPTIONS } from '../disposalsFormat'
@@ -96,7 +97,19 @@ export default function DisposalApprovalPage() {
                     }}
                     columns={[
                         { title: 'Mã biên bản', dataIndex: 'disposalCode', render: (v: string) => <span className="inv-mono">{v}</span> },
-                        { title: 'Số túi', dataIndex: 'totalBags', width: 80 },
+                        {
+                            title: 'Số túi / Thể tích',
+                            key: 'totalBagsVolume',
+                            width: 150,
+                            render: (_: unknown, r) => (
+                                <span>
+                                    <strong>{r.totalBags} túi</strong>
+                                    {r.totalVolumeMl != null && r.totalVolumeMl > 0
+                                        ? ` (${formatMl(r.totalVolumeMl)})`
+                                        : ''}
+                                </span>
+                            ),
+                        },
                         { title: 'Túi máu', dataIndex: 'barcodesSummary', ellipsis: true },
                         { title: 'Lý do', dataIndex: 'reasonText' },
                         { title: 'Người lập', dataIndex: 'requestedByName' },

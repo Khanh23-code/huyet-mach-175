@@ -6,6 +6,7 @@ import {
     WarningFilled,
 } from '@ant-design/icons'
 import { BloodGroupTag, PageContainer, PageHeader, StatusPill } from '@/shared/components'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { useComponentTypes, useSupplyDemand } from '../hooks'
 import './SupplyDemandPage.css'
 
@@ -50,11 +51,11 @@ export default function SupplyDemandPage() {
         return `${hours}:${minutes}`
     }, [lastUpdated])
 
-    // Tính giá trị cực đại để render tỷ lệ thanh progress bar chuẩn xác
+    // Tính giá trị cực đại theo thể tích (ml) để render tỷ lệ thanh progress bar chuẩn xác
     const maxBarValue = useMemo(() => {
         if (!data || !data.details || data.details.length === 0) return 1
         const max = Math.max(
-            ...data.details.map((d) => Math.max(d.stockUnits, d.demandUnits)),
+            ...data.details.map((d) => Math.max(d.stockVolumeMl ?? 0, d.demandVolumeMl ?? 0)),
         )
         return max > 0 ? max : 1
     }, [data])
@@ -167,8 +168,8 @@ export default function SupplyDemandPage() {
                                 {getTabLabel(data.componentCode, data.componentName)}
                             </span>
                             <span>
-                                Tổng tồn kho: <strong>{data.totalAvailableStock}</strong> đơn vị - Tổng nhu cầu:{' '}
-                                <strong>{data.totalPendingDemand}</strong> đơn vị
+                                Tổng tồn kho: <strong>{formatMl(data.totalAvailableVolumeMl)}</strong> ({data.totalAvailableStock} túi) - Tổng nhu cầu:{' '}
+                                <strong>{formatMl(data.totalPendingDemandVolumeMl)}</strong> ({data.totalPendingDemand} túi ước tính)
                             </span>
                         </div>
 
@@ -200,7 +201,7 @@ export default function SupplyDemandPage() {
                                     {item.isShortage && (
                                         <StatusPill tone="danger" dot={false}>
                                             <span className="shortage-pill-content">
-                                                <AlertOutlined /> Thiếu {item.shortageUnits} đv
+                                                <AlertOutlined /> Thiếu {formatMl(item.shortageVolumeMl)}
                                             </span>
                                         </StatusPill>
                                     )}
@@ -212,10 +213,12 @@ export default function SupplyDemandPage() {
                                     <div className="bar-track">
                                         <div
                                             className="bar-fill is-stock"
-                                            style={{ width: getBarWidth(item.stockUnits) }}
+                                            style={{ width: getBarWidth(item.stockVolumeMl ?? 0) }}
                                         />
                                     </div>
-                                    <span className="bar-val">{item.stockUnits} đv</span>
+                                    <span className="bar-val" style={{ minWidth: 115 }}>
+                                        {formatMl(item.stockVolumeMl)} ({item.stockUnits} túi)
+                                    </span>
                                 </div>
 
                                 {/* Thanh Nhu cầu */}
@@ -224,10 +227,12 @@ export default function SupplyDemandPage() {
                                     <div className="bar-track">
                                         <div
                                             className={`bar-fill ${item.isShortage ? 'is-shortage' : 'is-demand'}`}
-                                            style={{ width: getBarWidth(item.demandUnits) }}
+                                            style={{ width: getBarWidth(item.demandVolumeMl ?? 0) }}
                                         />
                                     </div>
-                                    <span className="bar-val">{item.demandUnits} đv</span>
+                                    <span className="bar-val" style={{ minWidth: 115 }}>
+                                        {formatMl(item.demandVolumeMl)} ({item.demandUnits} đv)
+                                    </span>
                                 </div>
                             </div>
                         ))}

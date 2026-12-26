@@ -2,12 +2,13 @@ import React from 'react'
 import { Modal, Button } from 'antd'
 import { CheckOutlined } from '@ant-design/icons'
 import { BloodGroupTag, UrgencyTag } from '@/shared/components'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { UrgencyLevel } from '../types'
 import './ConfirmSendRequestModal.css'
 
 export interface ConfirmSendRequestItem {
     componentName: string
-    units: number
+    volumeMl: number
 }
 
 export interface ConfirmSendRequestData {
@@ -16,7 +17,7 @@ export interface ConfirmSendRequestData {
     patientCode: string
     bloodGroup: string
     componentName: string
-    units: number
+    totalVolumeMl: number
     items?: ConfirmSendRequestItem[]
     urgencyLevel: UrgencyLevel
     departmentName?: string
@@ -86,18 +87,18 @@ export const ConfirmSendRequestModal: React.FC<ConfirmSendRequestModalProps> = (
                     </span>
                 </div>
                 <div className="confirm-modal__row">
-                    <span className="confirm-modal__label">Sản phẩm &amp; Số lượng</span>
+                    <span className="confirm-modal__label">Sản phẩm &amp; Thể tích</span>
                     <span className="confirm-modal__value font-bold">
                         {data.items && data.items.length > 0 ? (
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                                 {data.items.map((item, idx) => (
                                     <div key={`${item.componentName}-${idx}`}>
-                                        {item.units} túi - {item.componentName}
+                                        {formatMl(item.volumeMl)} - {item.componentName}
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            `${data.units} túi - ${data.componentName}`
+                            `${formatMl(data.totalVolumeMl)} - ${data.componentName}`
                         )}
                     </span>
                 </div>

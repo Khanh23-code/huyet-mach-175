@@ -2,6 +2,7 @@ import { Alert, Empty, Input, Pagination, Select, Skeleton } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { BloodGroupTag, UrgencyTag } from '@/shared/components'
 import { formatBloodGroup } from '@/shared/formatters/medical'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { PagedResult } from '@/shared/types/api'
 import type {
     BloodCoordinationQueueFilter,
@@ -134,8 +135,8 @@ export default function QueueSidebar({
 
                                 <div className="queue-item-bottom">
                                     <span>
-                                        Yêu cầu: <strong>{item.totalRequestedUnits}</strong> túi - Đã giữ:{' '}
-                                        <strong>{item.totalAllocatedUnits}</strong>
+                                        Yêu cầu: <strong>{formatMl(item.totalRequestedVolumeMl)}</strong> - Đã giữ:{' '}
+                                        <strong>{formatMl(item.totalAllocatedVolumeMl)}</strong> ({item.totalAllocatedUnits} túi)
                                     </span>
                                     <span>
                                         {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

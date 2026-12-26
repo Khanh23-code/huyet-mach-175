@@ -1,6 +1,7 @@
 import { Modal } from 'antd'
 import { CheckCircleFilled } from '@ant-design/icons'
 import { BloodGroupTag, StatusPill } from '@/shared/components'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import type { AllocateBloodBagsResponse } from '../types'
 
 interface Props {
@@ -28,12 +29,16 @@ export default function AllocateSuccessModal({ visible, result, onClose }: Props
             cancelButtonProps={{ style: { display: 'none' } }}
             okText="Đóng"
             width={580}
+            style={{ top: 24, paddingBottom: 24 }}
             destroyOnClose
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 10 }}>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--c-text-secondary)', lineHeight: 1.6 }}>
-                    Hệ thống đã xác nhận giữ chỗ thành công <strong>{result.allocatedCount} túi máu</strong> cho phiếu{' '}
-                    <strong>{result.requestCode}</strong>.
+                    Hệ thống đã xác nhận giữ chỗ thành công{' '}
+                    <strong>
+                        {result.allocatedCount} túi máu ({formatMl(result.allocatedVolumeMl)})
+                    </strong>{' '}
+                    cho phiếu <strong>{result.requestCode}</strong>.
                 </div>
 
                 <div
@@ -51,15 +56,21 @@ export default function AllocateSuccessModal({ visible, result, onClose }: Props
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: 'var(--c-text-muted)' }}>Tiến độ dòng chế phẩm:</span>
                         <strong style={{ color: 'var(--c-text)' }}>
-                            {result.itemAllocatedUnits} / {result.itemRequestedUnits} đơn vị
+                            {formatMl(result.itemAllocatedVolumeMl)} / {formatMl(result.itemRequestedVolumeMl)} ({result.itemAllocatedUnits} túi)
                         </strong>
                     </div>
+
+                    {result.volumeNote && (
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-secondary)' }}>
+                            {result.volumeNote}
+                        </div>
+                    )}
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: 'var(--c-text-muted)' }}>Trạng thái phiếu:</span>
                         <StatusPill tone={isFullyAllocated ? 'success' : 'warning'}>
                             {isFullyAllocated
-                                ? 'READY - ĐÃ ĐỦ TÚI (SẴN SÀNG XUẤT KHO)'
+                                ? 'READY - ĐÃ ĐẠT THỂ TÍCH (SẴN SÀNG XUẤT KHO)'
                                 : 'PENDING - ĐANG ĐIỀU PHỐI (CÒN THIẾU)'}
                         </StatusPill>
                     </div>

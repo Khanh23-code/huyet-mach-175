@@ -1,6 +1,13 @@
-import { Alert, Button, Checkbox, Empty, Input, Skeleton, Switch, Tooltip } from 'antd'
+import { Alert, Button, Checkbox, Empty, Input, Progress, Skeleton, Switch, Tooltip } from 'antd'
 import { CheckCircleOutlined, WarningOutlined } from '@ant-design/icons'
 import { BloodGroupTag, StatusPill } from '@/shared/components'
+import {
+    EXCESS_VARIANCE_REASONS,
+    formatMl,
+    PARTIAL_VARIANCE_REASONS,
+    PEDIATRIC_REQUEST_THRESHOLD_ML,
+    type AllocationVolumeEvaluation,
+} from '@/shared/utils/volumePolicy'
 import type {
     AvailableBloodBagDto,
     BloodRequestDetailDto,
@@ -12,10 +19,14 @@ interface RequestAllocationTabProps {
     requestDetail: BloodRequestDetailDto
     activeItemId: string | null
     currentItem: BloodRequestItemDetailDto | null
-    remainingUnits: number
     includeCompatible: boolean
     allowEmergencyRhOverride: boolean
     emergencyOverrideReason: string
+    volumeEvaluation: AllocationVolumeEvaluation | null
+    varianceReason: string
+    allowEmergencyVolumeOverride: boolean
+    emergencyVolumeOverrideReason: string
+    markAsFulfilledWithinTolerance: boolean
     availableBags: AvailableBloodBagDto[]
     bagsLoading: boolean
     bagsError: string | null
@@ -27,6 +38,10 @@ interface RequestAllocationTabProps {
     onToggleCompatible: (val: boolean) => void
     onToggleEmergencyRhOverride: (val: boolean) => void
     onEmergencyOverrideReasonChange: (val: string) => void
+    onVarianceReasonChange: (val: string) => void
+    onToggleEmergencyVolumeOverride: (val: boolean) => void
+    onEmergencyVolumeOverrideReasonChange: (val: string) => void
+    onToggleMarkAsFulfilledWithinTolerance: (val: boolean) => void
     onToggleBag: (bagId: string) => void
     onConfirmAllocate: () => void
 }
@@ -56,20 +71,33 @@ function isNearExpiry(expiresAt: string): boolean {
     return diffDays >= 0 && diffDays <= 7
 }
 
-function resolveCounterColor(selected: number, remaining: number): string {
-    if (selected === 0) return 'var(--c-text-muted)'
-    if (selected === remaining) return 'var(--c-success)'
-    return 'var(--c-urgent)'
+function resolveSeverityColor(evalResult: AllocationVolumeEvaluation | null): string {
+    if (!evalResult) return 'var(--c-text-muted)'
+    switch (evalResult.severity) {
+        case 'Optimal':
+            return 'var(--c-success)'
+        case 'PartialWarning':
+        case 'ExcessWarning':
+            return 'var(--c-warning)'
+        case 'HighExcessWarning':
+            return '#ea580c'
+        case 'HardBlock':
+            return 'var(--c-danger)'
+    }
 }
 
 export default function RequestAllocationTab({
     requestDetail,
     activeItemId,
     currentItem,
-    remainingUnits,
     includeCompatible,
     allowEmergencyRhOverride,
     emergencyOverrideReason,
+    volumeEvaluation,
+    varianceReason,
+    allowEmergencyVolumeOverride,
+    emergencyVolumeOverrideReason,
+    markAsFulfilledWithinTolerance,
     availableBags,
     bagsLoading,
     bagsError,
@@ -81,6 +109,10 @@ export default function RequestAllocationTab({
     onToggleCompatible,
     onToggleEmergencyRhOverride,
     onEmergencyOverrideReasonChange,
+    onVarianceReasonChange,
+    onToggleEmergencyVolumeOverride,
+    onEmergencyVolumeOverrideReasonChange,
+    onToggleMarkAsFulfilledWithinTolerance,
     onToggleBag,
     onConfirmAllocate,
 }: RequestAllocationTabProps) {
@@ -88,6 +120,32 @@ export default function RequestAllocationTab({
         requestDetail.urgencyLevel === 'EMERGENCY' &&
         requestDetail.patientRh === 'NEGATIVE' &&
         (currentItem?.componentCode === 'PRBC' || currentItem?.componentCode === 'WB')
+
+    const isItemFulfilled = Boolean(currentItem?.isFulfilled)
+    const remainingVolumeMl = currentItem?.remainingVolumeMl ?? 0
+    const selectedVolumeMl = availableBags
+        .filter((b) => selectedBagIds.includes(b.bagId))
+        .reduce((sum, b) => sum + b.volumeMl, 0)
+    const projectedTotalMl = (currentItem?.allocatedVolumeMl ?? 0) + selectedVolumeMl
+    const requestedVolumeMl = currentItem?.requestedVolumeMl ?? 0
+    const progressPercent =
+        requestedVolumeMl > 0 ? Math.min(100, Math.round((projectedTotalMl / requestedVolumeMl) * 100)) : 0
+
+    const isFfp = (currentItem?.componentCode || '').toUpperCase() === 'FFP'
+    const isPediatricVolume =
+        requestedVolumeMl > 0 && requestedVolumeMl <= PEDIATRIC_REQUEST_THRESHOLD_ML
+
+    const isBlockedByTier1 = Boolean(
+        volumeEvaluation?.isHardBlocked && !allowEmergencyVolumeOverride,
+    )
+    const canShowBagList =
+        !isItemFulfilled || requestDetail.urgencyLevel === 'EMERGENCY'
+
+    const variancePresets =
+        volumeEvaluation?.severity === 'PartialWarning'
+            ? PARTIAL_VARIANCE_REASONS
+            : EXCESS_VARIANCE_REASONS
+
     return (
         <div className="allocation-panel">
             {requestDetail.items && requestDetail.items.length > 1 && (
@@ -104,7 +162,6 @@ export default function RequestAllocationTab({
                     </div>
                     <div className="item-selector-bar">
                         {requestDetail.items.map((it) => {
-                            const shortage = it.requestedUnits - it.allocatedUnits
                             const isActive = activeItemId === it.requestItemId
                             return (
                                 <button
@@ -114,8 +171,10 @@ export default function RequestAllocationTab({
                                     onClick={() => onSelectItem(it.requestItemId)}
                                 >
                                     <span>{it.componentName}</span>
-                                    <StatusPill tone={shortage > 0 ? 'danger' : 'success'} dot={false}>
-                                        {shortage > 0 ? `Thiếu ${shortage}/${it.requestedUnits}` : 'Đã đủ'}
+                                    <StatusPill tone={!it.isFulfilled ? 'danger' : 'success'} dot={false}>
+                                        {!it.isFulfilled
+                                            ? `Thiếu ${formatMl(it.remainingVolumeMl)}`
+                                            : 'Đã đủ'}
                                     </StatusPill>
                                 </button>
                             )
@@ -124,34 +183,69 @@ export default function RequestAllocationTab({
                 </div>
             )}
 
-            <div className="allocation-controls-row">
-                <div>
+            <div className="allocation-controls-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <span style={{ fontSize: 'var(--text-sm)', color: 'var(--c-text-secondary)' }}>
                         Chế phẩm:{' '}
                         <strong style={{ color: 'var(--c-text)' }}>
                             {currentItem?.componentName}
                         </strong>{' '}
-                        - Yêu cầu: <strong>{currentItem?.requestedUnits}</strong> túi - Đã
-                        giữ: <strong>{currentItem?.allocatedUnits}</strong> túi - Còn thiếu:{' '}
+                        - Yêu cầu: <strong>{formatMl(requestedVolumeMl)}</strong> - Đã giữ:{' '}
+                        <strong>{formatMl(currentItem?.allocatedVolumeMl)}</strong> ({currentItem?.allocatedUnits ?? 0} túi) - Còn thiếu:{' '}
                         <strong
                             style={{
-                                color: remainingUnits > 0 ? 'var(--c-danger)' : 'var(--c-success)',
+                                color: !isItemFulfilled ? 'var(--c-danger)' : 'var(--c-success)',
                             }}
                         >
-                            {remainingUnits} túi
+                            {isItemFulfilled ? 'Đã đủ' : formatMl(remainingVolumeMl)}
                         </strong>
                     </span>
+
+                    <div className="compatibility-toggle">
+                        <span>Bao gồm túi tương thích an toàn:</span>
+                        <Switch
+                            checked={includeCompatible}
+                            onChange={onToggleCompatible}
+                            size="small"
+                        />
+                    </div>
                 </div>
 
-                <div className="compatibility-toggle">
-                    <span>Bao gồm túi tương thích an toàn:</span>
-                    <Switch
-                        checked={includeCompatible}
-                        onChange={onToggleCompatible}
+                {requestedVolumeMl > 0 && (
+                    <Progress
+                        percent={progressPercent}
                         size="small"
+                        strokeColor={
+                            volumeEvaluation
+                                ? resolveSeverityColor(volumeEvaluation)
+                                : isItemFulfilled
+                                  ? '#16a34a'
+                                  : '#2563eb'
+                        }
+                        format={() =>
+                            `${formatMl(projectedTotalMl)} / ${formatMl(requestedVolumeMl)}`
+                        }
                     />
-                </div>
+                )}
             </div>
+
+            {isFfp && (
+                <Alert
+                    type="info"
+                    showIcon
+                    message="Lưu ý Huyết tương đông lạnh (FFP)"
+                    description="Chỉ rã đông đúng số túi bàn giao ngay - tuyệt đối không cấp đông lại sau khi rã đông và tổng thời gian từ khi rã đông xong đến khi truyền xong không quá 6 giờ."
+                />
+            )}
+
+            {isPediatricVolume && (
+                <Alert
+                    type="info"
+                    showIcon
+                    message={`Yêu cầu thể tích nhỏ (≤ ${PEDIATRIC_REQUEST_THRESHOLD_ML} ml - nghi ngờ đối tượng Nhi khoa)`}
+                    description="Ưu tiên chọn túi chia nhi / túi thể tích nhỏ. Hệ thống chặn cứng túi ≥ 250 ml để phòng quá tải tuần hoàn (TACO)."
+                />
+            )}
 
             {canOfferEmergencyRhOverride && (
                 <div
@@ -185,12 +279,16 @@ export default function RequestAllocationTab({
                 </div>
             )}
 
-            {remainingUnits <= 0 && (
+            {isItemFulfilled && (
                 <Alert
                     type="success"
                     showIcon
-                    message="Dòng y lệnh này đã được giữ chỗ đủ số lượng."
-                    description="Không cần giữ chỗ thêm. Bạn có thể chọn dòng chế phẩm khác nếu phiếu còn thiếu."
+                    message="Dòng y lệnh này đã được giữ chỗ đạt thể tích yêu cầu."
+                    description={
+                        currentItem?.isFulfilledWithinTolerance
+                            ? 'Đã chốt đủ theo quy cách túi kín. Bạn có thể chọn dòng chế phẩm khác nếu phiếu còn thiếu.'
+                            : 'Không cần giữ chỗ thêm. Bạn có thể chọn dòng chế phẩm khác nếu phiếu còn thiếu.'
+                    }
                 />
             )}
 
@@ -205,7 +303,7 @@ export default function RequestAllocationTab({
 
             {bagsLoading && <Skeleton active paragraph={{ rows: 4 }} />}
 
-            {!bagsLoading && !bagsError && availableBags.length === 0 && remainingUnits > 0 && (
+            {!bagsLoading && !bagsError && availableBags.length === 0 && !isItemFulfilled && (
                 <Empty
                     description="Không có túi máu khả dụng nào trong kho khớp với điều kiện hiện tại."
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -218,7 +316,7 @@ export default function RequestAllocationTab({
                 </Empty>
             )}
 
-            {!bagsLoading && availableBags.length > 0 && remainingUnits > 0 && (
+            {!bagsLoading && availableBags.length > 0 && canShowBagList && !isItemFulfilled && (
                 <div className="available-bags-list">
                     {availableBags.map((bag) => {
                         const isChecked = selectedBagIds.includes(bag.bagId)
@@ -239,7 +337,7 @@ export default function RequestAllocationTab({
                                     <div>
                                         <div className="bag-barcode">{bag.barcode}</div>
                                         <div className="bag-meta-info">
-                                            <span>{bag.volumeMl} ml</span>
+                                            <strong>{bag.volumeMl} ml</strong>
                                             <span>-</span>
                                             <span className={nearExpiry ? 'is-expiring' : ''}>
                                                 HSD: {new Date(bag.expiresAt).toLocaleDateString('vi-VN')}
@@ -285,13 +383,147 @@ export default function RequestAllocationTab({
                 </div>
             )}
 
+            {/* Đánh giá thể tích 3 tầng trực tiếp khi KTV chọn túi */}
+            {volumeEvaluation && selectedBagIds.length > 0 && (
+                <div style={{ display: 'grid', gap: 10 }}>
+                    {volumeEvaluation.severity === 'Optimal' && (
+                        <Alert
+                            type="success"
+                            showIcon
+                            message="Đạt chuẩn thể tích"
+                            description={
+                                <div style={{ display: 'grid', gap: 8 }}>
+                                    <span>{volumeEvaluation.message}</span>
+                                    {volumeEvaluation.canConfirmWithinTolerance && (
+                                        <Checkbox
+                                            checked={markAsFulfilledWithinTolerance}
+                                            onChange={(e) =>
+                                                onToggleMarkAsFulfilledWithinTolerance(e.target.checked)
+                                            }
+                                        >
+                                            <strong>Chốt đủ dòng y lệnh theo quy cách túi kín</strong> (không cần chọn thêm túi gây dư thể tích)
+                                        </Checkbox>
+                                    )}
+                                </div>
+                            }
+                        />
+                    )}
+
+                    {(volumeEvaluation.severity === 'PartialWarning' ||
+                        volumeEvaluation.severity === 'ExcessWarning' ||
+                        volumeEvaluation.severity === 'HighExcessWarning') && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            style={
+                                volumeEvaluation.severity === 'HighExcessWarning'
+                                    ? { borderColor: '#ea580c', background: '#fff7ed' }
+                                    : undefined
+                            }
+                            message={
+                                volumeEvaluation.severity === 'PartialWarning'
+                                    ? 'Cảnh báo giữ chỗ từng phần / thiếu thể tích'
+                                    : volumeEvaluation.severity === 'HighExcessWarning'
+                                      ? 'Cảnh báo mức cao: Thể tích chọn vượt ngưỡng nhiều'
+                                      : 'Cảnh báo thừa thể tích ngoài biên độ chuẩn'
+                            }
+                            description={
+                                <div style={{ display: 'grid', gap: 8 }}>
+                                    <span>{volumeEvaluation.message}</span>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                        {variancePresets.map((preset) => (
+                                            <Button
+                                                key={preset}
+                                                size="small"
+                                                type={varianceReason === preset ? 'primary' : 'default'}
+                                                ghost={varianceReason === preset}
+                                                onClick={() => onVarianceReasonChange(preset)}
+                                            >
+                                                {preset}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    <Input
+                                        placeholder="Chọn gợi ý trên hoặc nhập lý do xác nhận..."
+                                        maxLength={255}
+                                        value={varianceReason}
+                                        onChange={(e) => onVarianceReasonChange(e.target.value)}
+                                    />
+                                </div>
+                            }
+                        />
+                    )}
+
+                    {volumeEvaluation.isHardBlocked && (
+                        <Alert
+                            type="error"
+                            showIcon
+                            message="Chặn giữ chỗ vượt ngưỡng an toàn"
+                            description={
+                                <div style={{ display: 'grid', gap: 8 }}>
+                                    <span>{volumeEvaluation.message}</span>
+                                    {volumeEvaluation.canEmergencyOverride && (
+                                        <div
+                                            style={{
+                                                display: 'grid',
+                                                gap: 8,
+                                                padding: 10,
+                                                borderRadius: 6,
+                                                border: '1px solid var(--c-danger)',
+                                                background: 'var(--c-surface)',
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: 'center',
+                                                    gap: 10,
+                                                }}
+                                            >
+                                                <span style={{ fontWeight: 600 }}>
+                                                    Ngoại lệ Cấp cứu: Xác nhận vượt ngưỡng thể tích
+                                                </span>
+                                                <Switch
+                                                    size="small"
+                                                    checked={allowEmergencyVolumeOverride}
+                                                    onChange={onToggleEmergencyVolumeOverride}
+                                                />
+                                            </div>
+                                            {allowEmergencyVolumeOverride && (
+                                                <Input
+                                                    placeholder="Nhập lý do cấp cứu & xác nhận bác sĩ (tối thiểu 5 ký tự)..."
+                                                    maxLength={255}
+                                                    value={emergencyVolumeOverrideReason}
+                                                    onChange={(e) =>
+                                                        onEmergencyVolumeOverrideReasonChange(e.target.value)
+                                                    }
+                                                />
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            }
+                        />
+                    )}
+                </div>
+            )}
+
             <div className="allocation-footer">
                 <span className="allocation-counter-text">
-                    Đã chọn{' '}
-                    <span style={{ color: resolveCounterColor(selectedBagIds.length, remainingUnits) }}>
-                        {selectedBagIds.length}
-                    </span>{' '}
-                    / {remainingUnits} túi còn thiếu
+                    Đang chọn{' '}
+                    <strong style={{ color: resolveSeverityColor(volumeEvaluation) }}>
+                        {formatMl(selectedVolumeMl)} ({selectedBagIds.length} túi)
+                    </strong>
+                    {requestedVolumeMl > 0 && (
+                        <>
+                            {' '}
+                            - Sau giữ chỗ:{' '}
+                            <strong>
+                                {formatMl(projectedTotalMl)} / {formatMl(requestedVolumeMl)}
+                            </strong>
+                        </>
+                    )}
                 </span>
 
                 <Button
@@ -301,12 +533,13 @@ export default function RequestAllocationTab({
                         !canApprove ||
                         !isPendingRequest ||
                         selectedBagIds.length === 0 ||
-                        remainingUnits <= 0
+                        isItemFulfilled ||
+                        isBlockedByTier1
                     }
                     loading={allocateSubmitting}
                     onClick={onConfirmAllocate}
                 >
-                    Xác nhận giữ chỗ ({selectedBagIds.length})
+                    Xác nhận giữ chỗ ({selectedBagIds.length} túi - {formatMl(selectedVolumeMl)})
                 </Button>
             </div>
         </div>

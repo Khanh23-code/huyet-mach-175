@@ -7,6 +7,7 @@ import { usePermission } from '@/features/auth/usePermission'
 import { getStatusTone } from '@/features/clinical/format'
 import { PageContainer, PageHeader, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatBloodGroup } from '@/shared/formatters/medical'
+import { evaluateAllocationVolume, formatMl } from '@/shared/utils/volumePolicy'
 import {
     useAllocateBags,
     useAvailableBags,
@@ -50,6 +51,10 @@ export default function CoordinationQueuePage() {
     const [includeCompatible, setIncludeCompatible] = useState<boolean>(false)
     const [allowEmergencyRhOverride, setAllowEmergencyRhOverride] = useState<boolean>(false)
     const [emergencyOverrideReason, setEmergencyOverrideReason] = useState<string>('')
+    const [varianceReason, setVarianceReason] = useState<string>('')
+    const [allowEmergencyVolumeOverride, setAllowEmergencyVolumeOverride] = useState<boolean>(false)
+    const [emergencyVolumeOverrideReason, setEmergencyVolumeOverrideReason] = useState<string>('')
+    const [markAsFulfilledWithinTolerance, setMarkAsFulfilledWithinTolerance] = useState<boolean>(false)
     const [selectedBagIds, setSelectedBagIds] = useState<string[]>([])
 
     const [showRejectModal, setShowRejectModal] = useState<boolean>(false)
@@ -69,9 +74,7 @@ export default function CoordinationQueuePage() {
 
     useEffect(() => {
         if (requestDetail && requestDetail.items && requestDetail.items.length > 0) {
-            const itemWithShortage = requestDetail.items.find(
-                (i) => i.requestedUnits > i.allocatedUnits,
-            )
+            const itemWithShortage = requestDetail.items.find((i) => !i.isFulfilled)
             setActiveItemId(
                 itemWithShortage ? itemWithShortage.requestItemId : requestDetail.items[0].requestItemId,
             )
@@ -81,6 +84,10 @@ export default function CoordinationQueuePage() {
         setSelectedBagIds([])
         setAllowEmergencyRhOverride(false)
         setEmergencyOverrideReason('')
+        setVarianceReason('')
+        setAllowEmergencyVolumeOverride(false)
+        setEmergencyVolumeOverrideReason('')
+        setMarkAsFulfilledWithinTolerance(false)
     }, [requestDetail])
 
     useEffect(() => {
@@ -105,6 +112,10 @@ export default function CoordinationQueuePage() {
 
     useEffect(() => {
         setSelectedBagIds([])
+        setVarianceReason('')
+        setAllowEmergencyVolumeOverride(false)
+        setEmergencyVolumeOverrideReason('')
+        setMarkAsFulfilledWithinTolerance(false)
     }, [activeItemId, includeCompatible, allowEmergencyRhOverride])
 
     const currentItem: BloodRequestItemDetailDto | null = useMemo(() => {
@@ -112,10 +123,31 @@ export default function CoordinationQueuePage() {
         return requestDetail.items.find((i) => i.requestItemId === activeItemId) || null
     }, [requestDetail, activeItemId])
 
-    const remainingUnits = useMemo(() => {
-        if (!currentItem) return 0
-        return Math.max(0, currentItem.requestedUnits - currentItem.allocatedUnits)
-    }, [currentItem])
+    const selectedBagsDetail = useMemo(
+        () => availableBags.filter((b) => selectedBagIds.includes(b.bagId)),
+        [availableBags, selectedBagIds],
+    )
+
+    const volumeEvaluation = useMemo(() => {
+        if (!currentItem || selectedBagsDetail.length === 0) return null
+        return evaluateAllocationVolume(
+            currentItem.requestedVolumeMl,
+            currentItem.allocatedVolumeMl,
+            selectedBagsDetail.map((b) => b.volumeMl),
+            currentItem.componentCode,
+            requestDetail?.urgencyLevel,
+        )
+    }, [currentItem, selectedBagsDetail, requestDetail?.urgencyLevel])
+
+    useEffect(() => {
+        if (!volumeEvaluation?.canConfirmWithinTolerance) {
+            setMarkAsFulfilledWithinTolerance(false)
+        }
+        if (!volumeEvaluation?.isHardBlocked) {
+            setAllowEmergencyVolumeOverride(false)
+            setEmergencyVolumeOverrideReason('')
+        }
+    }, [volumeEvaluation?.canConfirmWithinTolerance, volumeEvaluation?.isHardBlocked])
 
     const emergencyCount = useMemo(() => {
         if (!queueData || !queueData.items) return 0
@@ -127,12 +159,6 @@ export default function CoordinationQueuePage() {
         if (selectedBagIds.includes(bagId)) {
             setSelectedBagIds((prev) => prev.filter((id) => id !== bagId))
         } else {
-            if (selectedBagIds.length >= remainingUnits) {
-                message.warning(
-                    `Dòng y lệnh chỉ còn thiếu ${remainingUnits} túi. Bạn không thể chọn vượt quá số lượng này.`,
-                )
-                return
-            }
             setSelectedBagIds((prev) => [...prev, bagId])
         }
     }
@@ -146,19 +172,41 @@ export default function CoordinationQueuePage() {
             message.warning('Chỉ có thể giữ chỗ túi máu cho phiếu đang ở trạng thái PENDING.')
             return
         }
-        if (!selectedRequestId || !activeItemId || selectedBagIds.length === 0) {
+        if (!selectedRequestId || !activeItemId || selectedBagIds.length === 0 || !currentItem) {
             message.warning('Vui lòng chọn ít nhất 1 túi máu để giữ chỗ.')
             return
         }
 
-        const selectedBagsDetail = availableBags.filter((b) => selectedBagIds.includes(b.bagId))
         const usesRhOverride = selectedBagsDetail.some((b) => b.compatibilityTier === 'EMERGENCY_RH_OVERRIDE')
-        const trimmedOverrideReason = emergencyOverrideReason.trim()
-
-        if (usesRhOverride && trimmedOverrideReason.length < 5) {
+        const trimmedRhReason = emergencyOverrideReason.trim()
+        if (usesRhOverride && trimmedRhReason.length < 5) {
             message.warning('Vui lòng nhập lý do & xác nhận bác sĩ (tối thiểu 5 ký tự) cho ngoại lệ cấp cứu Rh(D).')
             return
         }
+
+        const trimmedVarianceReason = varianceReason.trim()
+        const trimmedVolOverrideReason = emergencyVolumeOverrideReason.trim()
+
+        if (volumeEvaluation?.isHardBlocked) {
+            if (!allowEmergencyVolumeOverride) {
+                message.error(volumeEvaluation.message)
+                return
+            }
+            if (requestDetail?.urgencyLevel !== 'EMERGENCY') {
+                message.error('Chỉ phiếu Cấp cứu (EMERGENCY) mới được dùng ngoại lệ vượt ngưỡng thể tích.')
+                return
+            }
+            if (trimmedVolOverrideReason.length < 5) {
+                message.warning('Vui lòng nhập lý do & xác nhận bác sĩ (tối thiểu 5 ký tự) cho ngoại lệ vượt ngưỡng thể tích cấp cứu.')
+                return
+            }
+        } else if (volumeEvaluation?.requiresReason && trimmedVarianceReason.length < 3) {
+            message.warning('Vui lòng chọn hoặc nhập lý do chênh lệch thể tích (tối thiểu 3 ký tự) trước khi xác nhận.')
+            return
+        }
+
+        const addedVolumeMl = selectedBagsDetail.reduce((sum, b) => sum + b.volumeMl, 0)
+        const totalAfterMl = currentItem.allocatedVolumeMl + addedVolumeMl
 
         Modal.confirm({
             title: 'Xác nhận giữ chỗ túi máu',
@@ -166,25 +214,52 @@ export default function CoordinationQueuePage() {
             content: (
                 <div style={{ marginTop: 10 }}>
                     <p>
-                        Bạn đang xác nhận giữ chỗ <strong>{selectedBagIds.length} túi máu</strong> cho dòng y lệnh{' '}
-                        <strong>{currentItem?.componentName}</strong> của phiếu{' '}
-                        <strong>{requestDetail?.requestCode}</strong>:
+                        Bạn đang xác nhận giữ chỗ <strong>{selectedBagIds.length} túi máu ({formatMl(addedVolumeMl)})</strong> cho dòng y lệnh{' '}
+                        <strong>{currentItem.componentName}</strong> của phiếu{' '}
+                        <strong>{requestDetail?.requestCode}</strong> (tổng sau giữ chỗ:{' '}
+                        <strong>{formatMl(totalAfterMl)} / {formatMl(currentItem.requestedVolumeMl)}</strong>):
                     </p>
                     <ul style={{ paddingLeft: 20, maxHeight: 120, overflowY: 'auto' }}>
                         {selectedBagsDetail.map((b) => (
                             <li key={b.bagId}>
-                                <code>{b.barcode}</code> ({b.bloodType} - {b.volumeMl}ml)
+                                <code>{b.barcode}</code> ({b.bloodType} - {b.volumeMl} ml)
                                 {b.requiresAntiDProphylaxis ? ' [Cảnh báo Anti-D]' : ''}
                             </li>
                         ))}
                     </ul>
+                    {markAsFulfilledWithinTolerance && (
+                        <Alert
+                            type="info"
+                            showIcon
+                            style={{ marginTop: 8 }}
+                            message="Chốt đủ dòng y lệnh theo quy cách túi kín"
+                        />
+                    )}
+                    {!volumeEvaluation?.isHardBlocked && trimmedVarianceReason && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            style={{ marginTop: 8 }}
+                            message="Lý do chênh lệch thể tích (lưu Audit Log)"
+                            description={trimmedVarianceReason}
+                        />
+                    )}
+                    {volumeEvaluation?.isHardBlocked && allowEmergencyVolumeOverride && (
+                        <Alert
+                            type="error"
+                            showIcon
+                            style={{ marginTop: 8 }}
+                            message="Đang áp dụng ngoại lệ vượt ngưỡng thể tích Cấp cứu (Tầng 3)"
+                            description={trimmedVolOverrideReason}
+                        />
+                    )}
                     {usesRhOverride && (
                         <Alert
                             type="warning"
                             showIcon
                             style={{ marginTop: 8 }}
                             message="Đang áp dụng ngoại lệ cấp cứu Rh(D)"
-                            description={trimmedOverrideReason}
+                            description={trimmedRhReason}
                         />
                     )}
                 </div>
@@ -199,10 +274,27 @@ export default function CoordinationQueuePage() {
                         data: {
                             bagIds: selectedBagIds,
                             allowEmergencyRhOverride: usesRhOverride,
-                            emergencyOverrideReason: usesRhOverride ? trimmedOverrideReason : undefined,
+                            emergencyOverrideReason: usesRhOverride ? trimmedRhReason : undefined,
+                            varianceReason:
+                                !volumeEvaluation?.isHardBlocked && trimmedVarianceReason
+                                    ? trimmedVarianceReason
+                                    : undefined,
+                            allowEmergencyVolumeOverride:
+                                Boolean(volumeEvaluation?.isHardBlocked && allowEmergencyVolumeOverride),
+                            emergencyVolumeOverrideReason:
+                                volumeEvaluation?.isHardBlocked && allowEmergencyVolumeOverride
+                                    ? trimmedVolOverrideReason
+                                    : undefined,
+                            markAsFulfilledWithinTolerance: Boolean(
+                                volumeEvaluation?.canConfirmWithinTolerance && markAsFulfilledWithinTolerance,
+                            ),
                         },
                     })
                     setSelectedBagIds([])
+                    setVarianceReason('')
+                    setAllowEmergencyVolumeOverride(false)
+                    setEmergencyVolumeOverrideReason('')
+                    setMarkAsFulfilledWithinTolerance(false)
                     setAllocateResult(res)
                     setShowSuccessModal(true)
                 } catch (err: unknown) {
@@ -295,7 +387,8 @@ export default function CoordinationQueuePage() {
                                 <div className="detail-patient-summary">
                                     {requestDetail.patientName} - Nhóm máu{' '}
                                     {formatBloodGroup(requestDetail.patientBloodType, requestDetail.patientRh)} - Tổng{' '}
-                                    {requestDetail.totalRequestedUnits} túi
+                                    {formatMl(requestDetail.totalRequestedVolumeMl)} (đã giữ{' '}
+                                    {formatMl(requestDetail.totalAllocatedVolumeMl)} - {requestDetail.totalAllocatedUnits} túi)
                                 </div>
                             </div>
 
@@ -352,10 +445,14 @@ export default function CoordinationQueuePage() {
                                     requestDetail={requestDetail}
                                     activeItemId={activeItemId}
                                     currentItem={currentItem}
-                                    remainingUnits={remainingUnits}
                                     includeCompatible={includeCompatible}
                                     allowEmergencyRhOverride={allowEmergencyRhOverride}
                                     emergencyOverrideReason={emergencyOverrideReason}
+                                    volumeEvaluation={volumeEvaluation}
+                                    varianceReason={varianceReason}
+                                    allowEmergencyVolumeOverride={allowEmergencyVolumeOverride}
+                                    emergencyVolumeOverrideReason={emergencyVolumeOverrideReason}
+                                    markAsFulfilledWithinTolerance={markAsFulfilledWithinTolerance}
                                     availableBags={availableBags}
                                     bagsLoading={bagsLoading}
                                     bagsError={bagsError}
@@ -370,6 +467,13 @@ export default function CoordinationQueuePage() {
                                         if (!val) setEmergencyOverrideReason('')
                                     }}
                                     onEmergencyOverrideReasonChange={setEmergencyOverrideReason}
+                                    onVarianceReasonChange={setVarianceReason}
+                                    onToggleEmergencyVolumeOverride={(val) => {
+                                        setAllowEmergencyVolumeOverride(val)
+                                        if (!val) setEmergencyVolumeOverrideReason('')
+                                    }}
+                                    onEmergencyVolumeOverrideReasonChange={setEmergencyVolumeOverrideReason}
+                                    onToggleMarkAsFulfilledWithinTolerance={setMarkAsFulfilledWithinTolerance}
                                     onToggleBag={handleToggleBag}
                                     onConfirmAllocate={handleConfirmAllocate}
                                 />

@@ -11,6 +11,7 @@ import { RequestStatusStepper } from './RequestStatusStepper'
 import { getStatusMeta, getStatusTone } from '../format'
 import { formatBloodGroup } from '@/shared/formatters/medical'
 import { formatDateTime } from '@/shared/formatters/date'
+import { formatMl } from '@/shared/utils/volumePolicy'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import type {
@@ -96,24 +97,29 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
             render: (text) => <span style={{ fontWeight: 600 }}>{text}</span>,
         },
         {
-            title: 'Số lượng yêu cầu',
-            dataIndex: 'requestedUnits',
-            key: 'requestedUnits',
+            title: 'Thể tích yêu cầu',
+            dataIndex: 'requestedVolumeMl',
+            key: 'requestedVolumeMl',
             align: 'center',
-            render: (units) => <span className="tabular-nums">{units} túi</span>,
+            render: (ml) => <span className="tabular-nums">{formatMl(ml)}</span>,
         },
         {
             title: 'Đã giữ chỗ / cấp phát',
-            dataIndex: 'allocatedUnits',
-            key: 'allocatedUnits',
+            dataIndex: 'allocatedVolumeMl',
+            key: 'allocatedVolumeMl',
             align: 'center',
-            render: (allocated, record) => (
-                <StatusPill
-                    tone={allocated >= record.requestedUnits ? 'success' : allocated > 0 ? 'warning' : 'neutral'}
-                    dot={false}
-                >
-                    {allocated} / {record.requestedUnits} túi
-                </StatusPill>
+            render: (allocatedMl, record) => (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                    <StatusPill
+                        tone={record.isFulfilled ? 'success' : allocatedMl > 0 ? 'warning' : 'neutral'}
+                        dot={false}
+                    >
+                        {formatMl(allocatedMl)} / {formatMl(record.requestedVolumeMl)} ({record.allocatedUnits} túi)
+                    </StatusPill>
+                    {record.isFulfilledWithinTolerance && (
+                        <small style={{ color: 'var(--c-text-muted)' }}>Đủ theo quy cách túi kín</small>
+                    )}
+                </div>
             ),
         },
     ]
@@ -328,9 +334,9 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                             <Descriptions.Item label="Thời gian tạo">
                                 {formatDateTime(detail.createdAt)}
                             </Descriptions.Item>
-                            <Descriptions.Item label="Tổng số lượng">
+                            <Descriptions.Item label="Tổng thể tích">
                                 <strong className="tabular-nums">
-                                    {detail.totalAllocatedUnits} / {detail.totalRequestedUnits} túi
+                                    {formatMl(detail.totalAllocatedVolumeMl)} / {formatMl(detail.totalRequestedVolumeMl)} ({detail.totalAllocatedUnits} túi)
                                 </strong>
                             </Descriptions.Item>
                             <Descriptions.Item label="Chỉ định lâm sàng" span={2}>
