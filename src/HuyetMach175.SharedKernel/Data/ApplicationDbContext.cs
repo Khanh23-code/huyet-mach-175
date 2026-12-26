@@ -24,6 +24,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<DonationAppointment> DonationAppointments => Set<DonationAppointment>();
     public DbSet<PreScreeningSurvey> PreScreeningSurveys => Set<PreScreeningSurvey>();
     public DbSet<DonationSession> DonationSessions => Set<DonationSession>();
+    public DbSet<BagLot> BagLots => Set<BagLot>();
+    public DbSet<TransportHandoverRecord> TransportHandoverRecords => Set<TransportHandoverRecord>();
 
     public DbSet<BloodComponentType> BloodComponentTypes => Set<BloodComponentType>();
     public DbSet<StorageLocation> StorageLocations => Set<StorageLocation>();

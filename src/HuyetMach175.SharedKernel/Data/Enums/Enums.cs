@@ -72,6 +72,47 @@ public enum SessionStatus
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BagType
+{
+    SINGLE,
+    DOUBLE,
+    TRIPLE,
+    QUADRUPLE
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AnticoagulantType
+{
+    CPD,
+    CPDA_1,
+    CPD_SAGM
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TransportTemperatureMode
+{
+    COLD_2_TO_6,
+    AMBIENT_20_TO_24_PLT
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TransportHandoverStatus
+{
+    PREPARING,
+    DISPATCHED,
+    RECEIVED
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PostDonationReactionSeverity
+{
+    NONE,
+    MILD,
+    MODERATE,
+    SEVERE
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ComponentCode
 {
     WB,

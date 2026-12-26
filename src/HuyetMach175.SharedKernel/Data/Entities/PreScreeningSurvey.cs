@@ -62,6 +62,19 @@ public class PreScreeningSurvey
     [Column("deferral_reason")]
     public string? DeferralReason { get; set; }
 
+    [Column("deferral_until")]
+    public DateOnly? DeferralUntil { get; set; }
+
+    [MaxLength(10)]
+    [Column("preliminary_blood_type")]
+    public string? PreliminaryBloodType { get; set; }
+
+    [Column("rapid_test_technician_id")]
+    public Guid? RapidTestTechnicianId { get; set; }
+
+    [Column("rapid_tested_at")]
+    public DateTime? RapidTestedAt { get; set; }
+
     [Column("target_volume_ml")]
     public TargetVolume? TargetVolumeMl { get; set; }
 
@@ -73,5 +86,8 @@ public class PreScreeningSurvey
 
     [ForeignKey(nameof(DoctorId))]
     public User? Doctor { get; set; }
+
+    [ForeignKey(nameof(RapidTestTechnicianId))]
+    public User? RapidTestTechnician { get; set; }
 }
 

@@ -16,5 +16,8 @@ public class DonorConfiguration : IEntityTypeConfiguration<Donor>
 
         builder.Property(d => d.RhFactor)
             .HasConversion<string>();
+
+        builder.Property(d => d.IsPermanentlyDeferred)
+            .HasDefaultValue(false);
     }
 }

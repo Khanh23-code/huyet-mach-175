@@ -43,5 +43,10 @@ public class BloodBagConfiguration : IEntityTypeConfiguration<BloodBag>
             .WithMany(l => l.BloodBags)
             .HasForeignKey(bb => bb.LocationId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(bb => bb.BagLot)
+            .WithMany(bl => bl.BloodBags)
+            .HasForeignKey(bb => bb.BagLotId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -90,6 +90,72 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.ToTable("audit_logs");
                 });
 
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BagLot", b =>
+                {
+                    b.Property<Guid>("BagLotId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("bag_lot_id");
+
+                    b.Property<string>("AnticoagulantType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("anticoagulant_type");
+
+                    b.Property<string>("BagType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("bag_type");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("ExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LotNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("lot_number");
+
+                    b.Property<string>("Manufacturer")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("manufacturer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.HasKey("BagLotId");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("LotNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_bag_lots_lot_number");
+
+                    b.HasIndex("IsActive", "ExpiryDate")
+                        .HasDatabaseName("idx_bag_lots_active_expiry");
+
+                    b.ToTable("bag_lots");
+                });
+
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodAllocation", b =>
                 {
                     b.Property<Guid>("AllocationId")
@@ -154,6 +220,15 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("bag_id");
+
+                    b.Property<Guid?>("BagLotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bag_lot_id");
+
+                    b.Property<string>("BagLotNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("bag_lot_number");
 
                     b.Property<string>("Barcode")
                         .IsRequired()
@@ -230,6 +305,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("BagId");
+
+                    b.HasIndex("BagLotId");
 
                     b.HasIndex("Barcode")
                         .IsUnique();
@@ -1122,6 +1199,12 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("rejection_reason");
 
+                    b.Property<bool>("RequireRapidHbsAg")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("require_rapid_hbsag");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
@@ -1191,6 +1274,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("appointment_id");
 
+                    b.Property<DateTime?>("CertificateIssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("certificate_issued_at");
+
+                    b.Property<int?>("CollectionDurationSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("collection_duration_seconds");
+
                     b.Property<string>("CollectionIncident")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -1204,9 +1295,50 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("IsSlowCollectionWarning")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_slow_collection_warning");
+
+                    b.Property<DateTime?>("NeedleInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("needle_in_at");
+
+                    b.Property<DateTime?>("NeedleOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("needle_out_at");
+
                     b.Property<Guid?>("PhlebotomistId")
                         .HasColumnType("uuid")
                         .HasColumnName("phlebotomist_id");
+
+                    b.Property<string>("PostDonationReaction")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("post_donation_reaction");
+
+                    b.Property<string>("PostDonationReactionSeverity")
+                        .HasColumnType("text")
+                        .HasColumnName("post_donation_reaction_severity");
+
+                    b.Property<DateTime?>("RestConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rest_confirmed_at");
+
+                    b.Property<Guid?>("RestConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rest_confirmed_by");
+
+                    b.Property<bool>("SampleTubeVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("sample_tube_verified");
+
+                    b.Property<DateTime?>("SampleTubeVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sample_tube_verified_at");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1217,6 +1349,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("target_volume_ml");
+
+                    b.Property<Guid?>("TransportHandoverId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transport_handover_id");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -1230,6 +1366,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .IsUnique();
 
                     b.HasIndex("PhlebotomistId");
+
+                    b.HasIndex("RestConfirmedBy");
+
+                    b.HasIndex("TransportHandoverId");
 
                     b.ToTable("donation_sessions");
                 });
@@ -1255,6 +1395,15 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");
 
+                    b.Property<string>("DeferralReasonCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("deferral_reason_code");
+
+                    b.Property<DateOnly?>("DeferredUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("deferred_until");
+
                     b.Property<string>("Email")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -1272,9 +1421,20 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("gender");
 
+                    b.Property<bool>("IsPermanentlyDeferred")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_permanently_deferred");
+
                     b.Property<DateOnly?>("LastDonationDate")
                         .HasColumnType("date")
                         .HasColumnName("last_donation_date");
+
+                    b.Property<string>("PermanentDeferralReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("permanent_deferral_reason");
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
@@ -1586,6 +1746,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("deferral_reason");
 
+                    b.Property<DateOnly?>("DeferralUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("deferral_until");
+
                     b.Property<int?>("DiastolicBloodPressure")
                         .HasColumnType("integer")
                         .HasColumnName("diastolic_blood_pressure");
@@ -1602,6 +1766,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("hemoglobin_level");
 
+                    b.Property<string>("PreliminaryBloodType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("preliminary_blood_type");
+
                     b.Property<int?>("Pulse")
                         .HasColumnType("integer")
                         .HasColumnName("pulse");
@@ -1609,6 +1778,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Property<bool?>("RapidHbsAgNegative")
                         .HasColumnType("boolean")
                         .HasColumnName("rapid_hbsag_negative");
+
+                    b.Property<Guid?>("RapidTestTechnicianId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rapid_test_technician_id");
+
+                    b.Property<DateTime?>("RapidTestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rapid_tested_at");
 
                     b.Property<int>("RiskScore")
                         .HasColumnType("integer")
@@ -1650,6 +1827,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .IsUnique();
 
                     b.HasIndex("DoctorId");
+
+                    b.HasIndex("RapidTestTechnicianId");
 
                     b.ToTable("pre_screening_surveys");
                 });
@@ -1803,6 +1982,86 @@ namespace HuyetMach175.SharedKernel.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.TransportHandoverRecord", b =>
+                {
+                    b.Property<Guid>("TransportHandoverId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("transport_handover_id");
+
+                    b.Property<string>("BoxCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("box_code");
+
+                    b.Property<Guid?>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<DateTime>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispatched_at");
+
+                    b.Property<Guid>("DispatchedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatched_by");
+
+                    b.Property<decimal>("DispatchedTemperatureCelsius")
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("dispatched_temperature_celsius");
+
+                    b.Property<string>("HandoverCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("handover_code");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<Guid?>("ReceivedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("received_by");
+
+                    b.Property<decimal?>("ReceivedTemperatureCelsius")
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("received_temperature_celsius");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TemperatureMode")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("temperature_mode");
+
+                    b.HasKey("TransportHandoverId");
+
+                    b.HasIndex("CampaignId");
+
+                    b.HasIndex("DispatchedBy");
+
+                    b.HasIndex("HandoverCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_transport_handover_records_code");
+
+                    b.HasIndex("ReceivedBy");
+
+                    b.HasIndex("Status", "DispatchedAt")
+                        .HasDatabaseName("idx_transport_handover_status_dispatched");
+
+                    b.ToTable("transport_handover_records");
+                });
+
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.User", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1910,6 +2169,16 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("PerformedByUser");
                 });
 
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BagLot", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+                });
+
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodAllocation", b =>
                 {
                     b.HasOne("HuyetMach175.Api.Data.Entities.BloodBag", "Bag")
@@ -1953,6 +2222,11 @@ namespace HuyetMach175.SharedKernel.Migrations
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodBag", b =>
                 {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BagLot", "BagLot")
+                        .WithMany("BloodBags")
+                        .HasForeignKey("BagLotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HuyetMach175.Api.Data.Entities.BloodComponentType", "ComponentType")
                         .WithMany("BloodBags")
                         .HasForeignKey("ComponentTypeId")
@@ -1972,6 +2246,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasOne("HuyetMach175.Api.Data.Entities.DonationSession", "Session")
                         .WithMany("BloodBags")
                         .HasForeignKey("SessionId");
+
+                    b.Navigation("BagLot");
 
                     b.Navigation("ComponentType");
 
@@ -2292,9 +2568,23 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasForeignKey("PhlebotomistId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "RestConfirmedByUser")
+                        .WithMany()
+                        .HasForeignKey("RestConfirmedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.TransportHandoverRecord", "TransportHandover")
+                        .WithMany("Sessions")
+                        .HasForeignKey("TransportHandoverId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Appointment");
 
                     b.Navigation("Phlebotomist");
+
+                    b.Navigation("RestConfirmedByUser");
+
+                    b.Navigation("TransportHandover");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Notification", b =>
@@ -2345,9 +2635,16 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasForeignKey("DoctorId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "RapidTestTechnician")
+                        .WithMany()
+                        .HasForeignKey("RapidTestTechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Appointment");
 
                     b.Navigation("Doctor");
+
+                    b.Navigation("RapidTestTechnician");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.RefreshToken", b =>
@@ -2380,6 +2677,31 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.TransportHandoverRecord", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.DonationCampaign", "Campaign")
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "DispatchedByUser")
+                        .WithMany()
+                        .HasForeignKey("DispatchedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "ReceivedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReceivedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Campaign");
+
+                    b.Navigation("DispatchedByUser");
+
+                    b.Navigation("ReceivedByUser");
+                });
+
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.User", b =>
                 {
                     b.HasOne("HuyetMach175.Api.Data.Entities.Department", "Department")
@@ -2408,6 +2730,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BagLot", b =>
+                {
+                    b.Navigation("BloodBags");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodAllocation", b =>
@@ -2513,6 +2840,11 @@ namespace HuyetMach175.SharedKernel.Migrations
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.StorageLocation", b =>
                 {
                     b.Navigation("BloodBags");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.TransportHandoverRecord", b =>
+                {
+                    b.Navigation("Sessions");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.User", b =>

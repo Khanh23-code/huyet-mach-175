@@ -16,6 +16,15 @@ public class DonationSessionConfiguration : IEntityTypeConfiguration<DonationSes
         builder.Property(s => s.Status)
             .HasConversion<string>();
 
+        builder.Property(s => s.PostDonationReactionSeverity)
+            .HasConversion<string>();
+
+        builder.Property(s => s.IsSlowCollectionWarning)
+            .HasDefaultValue(false);
+
+        builder.Property(s => s.SampleTubeVerified)
+            .HasDefaultValue(false);
+
         builder.Property<uint>("xmin")
             .IsRowVersion();
 
@@ -28,5 +37,15 @@ public class DonationSessionConfiguration : IEntityTypeConfiguration<DonationSes
             .WithMany(u => u.PhlebotomistSessions)
             .HasForeignKey(s => s.PhlebotomistId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(s => s.RestConfirmedByUser)
+            .WithMany()
+            .HasForeignKey(s => s.RestConfirmedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(s => s.TransportHandover)
+            .WithMany(th => th.Sessions)
+            .HasForeignKey(s => s.TransportHandoverId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

@@ -22,6 +22,13 @@ public class BloodBag
     [Column("session_id")]
     public Guid? SessionId { get; set; }
 
+    [Column("bag_lot_id")]
+    public Guid? BagLotId { get; set; }
+
+    [MaxLength(50)]
+    [Column("bag_lot_number")]
+    public string? BagLotNumber { get; set; }
+
     [Column("component_type_id")]
     public Guid ComponentTypeId { get; set; }
 
@@ -66,6 +73,9 @@ public class BloodBag
 
     [ForeignKey(nameof(SessionId))]
     public DonationSession? Session { get; set; }
+
+    [ForeignKey(nameof(BagLotId))]
+    public BagLot? BagLot { get; set; }
 
     [ForeignKey(nameof(ComponentTypeId))]
     public BloodComponentType? ComponentType { get; set; }

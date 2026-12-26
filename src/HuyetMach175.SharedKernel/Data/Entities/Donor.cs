@@ -50,6 +50,20 @@ public class Donor
     [Column("last_donation_date")]
     public DateOnly? LastDonationDate { get; set; }
 
+    [Column("is_permanently_deferred")]
+    public bool IsPermanentlyDeferred { get; set; } = false;
+
+    [Column("deferred_until")]
+    public DateOnly? DeferredUntil { get; set; }
+
+    [MaxLength(50)]
+    [Column("deferral_reason_code")]
+    public string? DeferralReasonCode { get; set; }
+
+    [MaxLength(500)]
+    [Column("permanent_deferral_reason")]
+    public string? PermanentDeferralReason { get; set; }
+
     public ICollection<DonationAppointment> Appointments { get; set; } = new List<DonationAppointment>();
     public ICollection<NotificationDelivery> NotificationDeliveries { get; set; } = new List<NotificationDelivery>();
 }

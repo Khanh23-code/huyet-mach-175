@@ -36,6 +36,48 @@ public static class DonationSeeder
             return;
         }
 
+        if (!await context.BagLots.AnyAsync())
+        {
+            context.BagLots.AddRange(
+                new BagLot
+                {
+                    LotNumber = "LOT-CPDA1-2026A",
+                    BagType = BagType.TRIPLE,
+                    AnticoagulantType = AnticoagulantType.CPDA_1,
+                    ExpiryDate = today.AddMonths(14),
+                    Manufacturer = "Terumo BCT",
+                    Notes = "Túi ba có chất chống đông CPDA-1 (HSD máu toàn phần 35 ngày).",
+                    IsActive = true,
+                    CreatedBy = bloodbankId,
+                    CreatedAt = nowUtc
+                },
+                new BagLot
+                {
+                    LotNumber = "LOT-SAGM-2026B",
+                    BagType = BagType.QUADRUPLE,
+                    AnticoagulantType = AnticoagulantType.CPD_SAGM,
+                    ExpiryDate = today.AddMonths(18),
+                    Manufacturer = "Fresenius Kabi",
+                    Notes = "Túi tư CPD kèm dung dịch bảo quản SAGM tách khối hồng cầu (HSD KHC 42 ngày).",
+                    IsActive = true,
+                    CreatedBy = bloodbankId,
+                    CreatedAt = nowUtc
+                },
+                new BagLot
+                {
+                    LotNumber = "LOT-CPD-2026C",
+                    BagType = BagType.DOUBLE,
+                    AnticoagulantType = AnticoagulantType.CPD,
+                    ExpiryDate = today.AddMonths(10),
+                    Manufacturer = "JMS Singapore",
+                    Notes = "Túi đôi CPD tiêu chuẩn (HSD máu toàn phần 21 ngày).",
+                    IsActive = true,
+                    CreatedBy = bloodbankId,
+                    CreatedAt = nowUtc
+                });
+            await context.SaveChangesAsync();
+        }
+
         if (!await context.DonationCampaigns.AnyAsync())
         {
             var mainCampaign = new DonationCampaign

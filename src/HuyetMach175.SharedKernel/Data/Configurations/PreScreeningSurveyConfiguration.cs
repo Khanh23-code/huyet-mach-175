@@ -25,5 +25,10 @@ public class PreScreeningSurveyConfiguration : IEntityTypeConfiguration<PreScree
             .WithMany(u => u.DoctorScreenings)
             .HasForeignKey(s => s.DoctorId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(s => s.RapidTestTechnician)
+            .WithMany()
+            .HasForeignKey(s => s.RapidTestTechnicianId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

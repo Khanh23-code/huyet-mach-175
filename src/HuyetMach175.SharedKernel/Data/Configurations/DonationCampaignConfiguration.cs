@@ -14,6 +14,9 @@ public class DonationCampaignConfiguration : IEntityTypeConfiguration<DonationCa
         builder.Property(c => c.CampaignType)
             .HasConversion<string>();
 
+        builder.Property(c => c.RequireRapidHbsAg)
+            .HasDefaultValue(true);
+
         builder.HasMany(c => c.Slots)
             .WithOne(s => s.Campaign)
             .HasForeignKey(s => s.CampaignId)

@@ -43,6 +43,9 @@ public class DonationCampaign
     [Column("max_capacity")]
     public int? MaxCapacity { get; set; }
 
+    [Column("require_rapid_hbsag")]
+    public bool RequireRapidHbsAg { get; set; } = true;
+
     [Column("status")]
     public CampaignStatus Status { get; set; } = CampaignStatus.DRAFT;
 
