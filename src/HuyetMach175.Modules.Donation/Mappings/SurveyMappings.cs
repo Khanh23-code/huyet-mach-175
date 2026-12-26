@@ -93,6 +93,7 @@ public static class SurveyMappings
             IsWalkIn = appointment.IsWalkIn,
             CheckedInAt = appointment.CheckedInAt,
             CampaignName = campaign?.CampaignName,
+            RequireRapidHbsAg = campaign?.RequireRapidHbsAg ?? true,
 
             Donor = new SurveyDonorSummaryDto
             {
@@ -108,7 +109,11 @@ public static class SurveyMappings
                 RhFactor = rhFactorStr,
                 TotalDonations = donor?.TotalDonations ?? 0,
                 LastDonationDate = donor?.LastDonationDate,
-                IsEligible84Days = isEligible84Days
+                IsEligible84Days = isEligible84Days,
+                IsPermanentlyDeferred = donor?.IsPermanentlyDeferred ?? false,
+                DeferredUntil = donor?.DeferredUntil,
+                DeferralReasonCode = donor?.DeferralReasonCode,
+                PermanentDeferralReason = donor?.PermanentDeferralReason
             },
 
             Survey = new SurveyOnlineDetailDto
@@ -133,6 +138,11 @@ public static class SurveyMappings
                 ClinicalNotes = survey?.ClinicalNotes,
                 ScreeningStatus = survey != null ? survey.ScreeningStatus.ToString() : nameof(ScreeningStatus.PENDING),
                 DeferralReason = survey?.DeferralReason,
+                DeferralUntil = survey?.DeferralUntil,
+                PreliminaryBloodType = survey?.PreliminaryBloodType,
+                RapidTestTechnicianId = survey?.RapidTestTechnicianId,
+                RapidTestTechnicianName = survey?.RapidTestTechnician?.FullName,
+                RapidTestedAt = survey?.RapidTestedAt,
                 TargetVolumeMl = survey?.TargetVolumeMl?.ToString(),
                 DoctorId = survey?.DoctorId,
                 DoctorName = survey?.Doctor?.FullName,

@@ -16,6 +16,8 @@ public static class DependencyInjection
         services.AddScoped<ICheckInService, CheckInService>();
         services.AddScoped<ISurveysService, SurveysService>();
         services.AddScoped<IDonationSessionsService, DonationSessionsService>();
+        services.AddScoped<IBagLotsService, BagLotsService>();
+        services.AddScoped<ITransportHandoversService, TransportHandoversService>();
 
         services.AddControllers()
             .AddApplicationPart(typeof(DependencyInjection).Assembly);

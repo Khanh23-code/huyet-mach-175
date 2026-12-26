@@ -34,6 +34,10 @@ export interface DonorDetail {
     rhFactor?: EnumValue | null
     totalDonations: number
     lastDonationDate?: string | null
+    isPermanentlyDeferred?: boolean
+    deferredUntil?: string | null
+    deferralReasonCode?: string | null
+    permanentDeferralReason?: string | null
     donationHistory: DonorHistoryItem[]
 }
 
@@ -55,6 +59,10 @@ export interface DonorEligibility {
     daysRemaining: number
     isEligible: boolean
     isAgeQualified: boolean
+    isPermanentlyDeferred?: boolean
+    deferredUntil?: string | null
+    deferralReasonCode?: string | null
+    permanentDeferralReason?: string | null
     message: string
 }
 

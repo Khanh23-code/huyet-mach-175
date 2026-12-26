@@ -31,6 +31,48 @@ public class SessionDetailDto
     [JsonPropertyName("completedAt")]
     public DateTime? CompletedAt { get; set; }
 
+    [JsonPropertyName("needleInAt")]
+    public DateTime? NeedleInAt { get; set; }
+
+    [JsonPropertyName("needleOutAt")]
+    public DateTime? NeedleOutAt { get; set; }
+
+    [JsonPropertyName("collectionDurationSeconds")]
+    public int? CollectionDurationSeconds { get; set; }
+
+    [JsonPropertyName("isSlowCollectionWarning")]
+    public bool IsSlowCollectionWarning { get; set; }
+
+    [JsonPropertyName("sampleTubeVerified")]
+    public bool SampleTubeVerified { get; set; }
+
+    [JsonPropertyName("sampleTubeVerifiedAt")]
+    public DateTime? SampleTubeVerifiedAt { get; set; }
+
+    [JsonPropertyName("postDonationReactionSeverity")]
+    public string? PostDonationReactionSeverity { get; set; }
+
+    [JsonPropertyName("postDonationReaction")]
+    public string? PostDonationReaction { get; set; }
+
+    [JsonPropertyName("restConfirmedAt")]
+    public DateTime? RestConfirmedAt { get; set; }
+
+    [JsonPropertyName("restConfirmedByName")]
+    public string? RestConfirmedByName { get; set; }
+
+    [JsonPropertyName("certificateIssuedAt")]
+    public DateTime? CertificateIssuedAt { get; set; }
+
+    [JsonPropertyName("transportHandoverId")]
+    public Guid? TransportHandoverId { get; set; }
+
+    [JsonPropertyName("transportHandoverCode")]
+    public string? TransportHandoverCode { get; set; }
+
+    [JsonPropertyName("campaignName")]
+    public string? CampaignName { get; set; }
+
     [JsonPropertyName("bloodBagBarcode")]
     public string? BloodBagBarcode { get; set; }
 
@@ -99,5 +141,10 @@ public class SessionBloodBagDto
     [JsonPropertyName("bloodGroup")] public string BloodGroup { get; set; } = string.Empty;
     [JsonPropertyName("volumeMl")] public int VolumeMl { get; set; }
     [JsonPropertyName("collectedAt")] public DateTime CollectedAt { get; set; }
+    [JsonPropertyName("expiredAt")] public DateTime ExpiredAt { get; set; }
     [JsonPropertyName("status")] public string Status { get; set; } = string.Empty;
+    [JsonPropertyName("bagLotId")] public Guid? BagLotId { get; set; }
+    [JsonPropertyName("bagLotNumber")] public string? BagLotNumber { get; set; }
+    [JsonPropertyName("bagType")] public string? BagType { get; set; }
+    [JsonPropertyName("anticoagulantType")] public string? AnticoagulantType { get; set; }
 }

@@ -42,6 +42,10 @@ export interface SurveyDonorSummary {
     totalDonations: number
     lastDonationDate?: string | null
     isEligible84Days: boolean
+    isPermanentlyDeferred?: boolean
+    deferredUntil?: string | null
+    deferralReasonCode?: string | null
+    permanentDeferralReason?: string | null
 }
 
 export interface SurveyOnlineDetail {
@@ -64,6 +68,11 @@ export interface SurveyClinicalDetail {
     clinicalNotes?: string | null
     screeningStatus: ScreeningStatus
     deferralReason?: string | null
+    deferralUntil?: string | null
+    preliminaryBloodType?: string | null
+    rapidTestTechnicianId?: string | null
+    rapidTestTechnicianName?: string | null
+    rapidTestedAt?: string | null
     targetVolumeMl?: TargetVolume | null
     doctorId?: string | null
     doctorName?: string | null
@@ -78,9 +87,23 @@ export interface SurveyDetail {
     isWalkIn: boolean
     checkedInAt?: string | null
     campaignName?: string | null
+    requireRapidHbsAg?: boolean
     donor: SurveyDonorSummary
     survey: SurveyOnlineDetail
     clinical: SurveyClinicalDetail
+}
+
+/** PUT /api/surveys/appointment/{id}/rapid-test */
+export interface UpdateRapidTestRequest {
+    weightKg?: number
+    systolicBloodPressure?: number
+    diastolicBloodPressure?: number
+    pulse?: number
+    hemoglobinLevel?: number
+    bodyTemp?: number
+    rapidHbsAgNegative?: boolean
+    preliminaryBloodType?: string
+    clinicalNotes?: string
 }
 
 /** PUT /api/surveys/appointment/{id}/clinical (UpdateClinicalScreeningRequest) */
@@ -93,9 +116,12 @@ export interface UpdateClinicalRequest {
     hemoglobinLevel?: number
     bodyTemp?: number
     rapidHbsAgNegative?: boolean
+    preliminaryBloodType?: string
     clinicalNotes?: string
     screeningStatus: Conclusion
     deferralReason?: string
+    deferralUntil?: string
+    deferralReasonCode?: string
     targetVolumeMl?: TargetVolume
     bloodType?: AboGroup
     rhFactor?: RhValue

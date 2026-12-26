@@ -27,6 +27,7 @@ export interface CampaignListItem {
     endDate: string
     targetDonations: number
     maxCapacity?: number | null
+    requireRapidHbsAg?: boolean
     status: CampaignStatus
     rejectionReason?: string | null
     cancellationReason?: string | null
@@ -81,6 +82,7 @@ export interface CreateCampaignRequest {
     endDate: string
     targetDonations: number
     maxCapacity?: number
+    requireRapidHbsAg?: boolean
     slots: {
         startTime: string
         endTime: string

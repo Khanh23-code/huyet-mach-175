@@ -17,4 +17,8 @@ public class UpdateCollectionRequest
     [Required(ErrorMessage = "Trạng thái phiên lấy máu (status) là bắt buộc.")]
     [JsonPropertyName("status")]
     public SessionStatus Status { get; set; }
+
+    [JsonPropertyName("confirmSampleTubeBarcode")]
+    [MaxLength(100)]
+    public string? ConfirmSampleTubeBarcode { get; set; }
 }

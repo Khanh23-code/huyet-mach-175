@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { screeningApi } from './screeningApi'
-import type { ScreeningQueueQuery, UpdateClinicalRequest } from './types'
+import type { ScreeningQueueQuery, UpdateClinicalRequest, UpdateRapidTestRequest } from './types'
 
 interface QueueOptions {
     enabled?: boolean
@@ -23,6 +23,17 @@ export const useSurveyDetail = (appointmentId: string | null, enabled = true) =>
         enabled: enabled && Boolean(appointmentId),
     })
 
+export const useSaveRapidTest = () => {
+    const qc = useQueryClient()
+    return useMutation({
+        mutationFn: ({ appointmentId, body }: { appointmentId: string; body: UpdateRapidTestRequest }) =>
+            screeningApi.saveRapidTest(appointmentId, body),
+        onSuccess: async () => {
+            await qc.invalidateQueries({ queryKey: ['screening'] })
+        },
+    })
+}
+
 export const useSaveClinical = () => {
     const qc = useQueryClient()
     return useMutation({
@@ -33,6 +44,7 @@ export const useSaveClinical = () => {
                 qc.invalidateQueries({ queryKey: ['screening'] }),
                 qc.invalidateQueries({ queryKey: ['appointments'] }),
                 qc.invalidateQueries({ queryKey: ['sessions'] }),
+                qc.invalidateQueries({ queryKey: ['donors'] }),
             ])
         },
     })

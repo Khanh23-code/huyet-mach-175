@@ -135,6 +135,7 @@ public class CampaignsService : ICampaignsService
             EndDate = request.EndDate,
             TargetDonations = request.TargetDonations,
             MaxCapacity = request.MaxCapacity,
+            RequireRapidHbsAg = request.RequireRapidHbsAg,
             Status = CampaignStatus.DRAFT,
             CreatedBy = userId,
             CreatedAt = DateTime.UtcNow
@@ -220,6 +221,7 @@ public class CampaignsService : ICampaignsService
         campaign.EndDate = request.EndDate;
         campaign.TargetDonations = request.TargetDonations;
         campaign.MaxCapacity = request.MaxCapacity;
+        campaign.RequireRapidHbsAg = request.RequireRapidHbsAg;
 
         var incomingByTime = request.Slots.ToDictionary(s => (s.StartTime, s.EndTime));
         var slotsWithAppointments = campaign.Slots.Where(s => s.Appointments.Any()).ToList();

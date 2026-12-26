@@ -18,11 +18,13 @@ export interface ClinicalFormValues {
     hemoglobin: string
     bodyTemp: string
     hbsag: '' | 'NEG' | 'POS'
+    preliminaryBloodType: string
     targetVolume: '' | TargetVolume
     bloodType: '' | AboGroup
     rhFactor: '' | RhValue
     notes: string
     deferralReason: string
+    deferralUntil: string
 }
 
 export type FormErrors = Partial<Record<keyof ClinicalFormValues | '_form', string>>
@@ -65,11 +67,13 @@ export const emptyValues = (): ClinicalFormValues => ({
     hemoglobin: '',
     bodyTemp: '',
     hbsag: '',
+    preliminaryBloodType: '',
     targetVolume: '',
     bloodType: '',
     rhFactor: '',
     notes: '',
     deferralReason: '',
+    deferralUntil: '',
 })
 
 const isAbo = (v?: string | null): v is AboGroup => v === 'A' || v === 'B' || v === 'AB' || v === 'O'
@@ -89,11 +93,13 @@ export const valuesFromClinical = (
     hemoglobin: c.hemoglobinLevel != null ? String(c.hemoglobinLevel) : '',
     bodyTemp: c.bodyTemp != null ? String(c.bodyTemp) : '',
     hbsag: c.rapidHbsAgNegative == null ? '' : c.rapidHbsAgNegative ? 'NEG' : 'POS',
+    preliminaryBloodType: c.preliminaryBloodType ?? '',
     targetVolume: c.targetVolumeMl ?? '',
     bloodType: isAbo(donor?.bloodType) ? donor.bloodType : '',
     rhFactor: rhFromDonor(donor?.rhFactor),
     notes: c.clinicalNotes ?? '',
     deferralReason: c.deferralReason ?? '',
+    deferralUntil: c.deferralUntil ?? '',
 })
 
 const toNumber = (s: string) => Number(s.trim().replace(',', '.'))
@@ -105,7 +111,7 @@ export type ValidationResult =
 export function validateClinical(
     v: ClinicalFormValues,
     status: Conclusion,
-    ctx: { sendAnswers: boolean; answers: Answers; gender?: string | null },
+    ctx: { sendAnswers: boolean; answers: Answers; gender?: string | null; requireRapidHbsAg?: boolean },
 ): ValidationResult {
     const errors: FormErrors = {}
     const nums: Partial<Record<NumField, number>> = {}
@@ -165,8 +171,11 @@ export function validateClinical(
             errors.bodyTemp = 'Thân nhiệt phải ≤ 37.5°C để đạt tiêu chuẩn hiến máu'
         }
 
-        if (v.hbsag === '') errors.hbsag = 'Vui lòng chọn kết quả test nhanh HBsAg'
-        else if (v.hbsag === 'POS') errors.hbsag = 'HBsAg dương tính, không thể kết luận Đạt tiêu chuẩn'
+        if (v.hbsag === 'POS') {
+            errors.hbsag = 'HBsAg dương tính, không thể kết luận Đạt tiêu chuẩn'
+        } else if ((ctx.requireRapidHbsAg ?? true) && v.hbsag === '') {
+            errors.hbsag = 'Đợt hiến này bắt buộc chọn kết quả test nhanh HBsAg'
+        }
 
         if (v.targetVolume === '') errors.targetVolume = 'Vui lòng chọn thể tích máu chỉ định'
         if (v.bloodType === '') errors.bloodType = 'Vui lòng chọn nhóm máu ABO'
@@ -202,6 +211,7 @@ export function validateClinical(
         hemoglobinLevel: nums.hemoglobin,
         bodyTemp: nums.bodyTemp,
         rapidHbsAgNegative: v.hbsag === '' ? undefined : v.hbsag === 'NEG',
+        preliminaryBloodType: v.preliminaryBloodType.trim() || undefined,
         clinicalNotes: v.notes.trim() || undefined,
     }
     if (qualified) {
@@ -210,6 +220,9 @@ export function validateClinical(
         payload.rhFactor = v.rhFactor as RhValue
     } else {
         payload.deferralReason = v.deferralReason.trim()
+        if (status === 'DEFERRED' && v.deferralUntil.trim()) {
+            payload.deferralUntil = v.deferralUntil.trim()
+        }
     }
     if (ctx.sendAnswers) {
         const cleanAnswers: Record<string, boolean> = {}

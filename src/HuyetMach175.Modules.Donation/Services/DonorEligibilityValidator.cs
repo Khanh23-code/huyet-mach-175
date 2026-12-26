@@ -30,6 +30,22 @@ public static class DonorEligibilityValidator
     {
         ArgumentNullException.ThrowIfNull(donor);
 
+        if (donor.IsPermanentlyDeferred)
+        {
+            var reasonDetail = string.IsNullOrWhiteSpace(donor.PermanentDeferralReason)
+                ? string.Empty
+                : $" Lý do: {donor.PermanentDeferralReason}";
+            return $"Người hiến máu thuộc diện cấm hiến máu vĩnh viễn theo Thông tư 26/2013/TT-BYT.{reasonDetail}";
+        }
+
+        if (donor.DeferredUntil.HasValue && donor.DeferredUntil.Value > targetDate)
+        {
+            var reasonDetail = string.IsNullOrWhiteSpace(donor.PermanentDeferralReason)
+                ? string.Empty
+                : $" Lý do: {donor.PermanentDeferralReason}";
+            return $"Người hiến máu đang trong thời gian tạm hoãn đến ngày {donor.DeferredUntil.Value:dd/MM/yyyy} (ngày sớm nhất có thể hiến lại: {donor.DeferredUntil.Value:dd/MM/yyyy}).{reasonDetail}";
+        }
+
         var age = CalculateAge(donor.DateOfBirth, targetDate);
         if (!age.HasValue || age.Value < MinAge || age.Value > MaxAge)
         {

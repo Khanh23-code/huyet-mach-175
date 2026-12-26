@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Empty, Skeleton } from 'antd'
+import { Button, Empty, Skeleton, Space, Tabs } from 'antd'
+import { InboxOutlined } from '@ant-design/icons'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
 import { CampaignGate, WorkCampaignBanner, useWorkCampaign } from '@/features/work-campaign'
@@ -7,8 +8,10 @@ import { PageContainer, PageHeader, SectionCard } from '@/shared/components'
 import { fmtDate } from '@/shared/formatters/date'
 import { useTodayIso } from '@/shared/utils/date'
 import { useSessionDetail, useSessionQueue } from '../hooks'
+import BagLotsModal from '../components/BagLotsModal'
 import SessionQueue from '../components/SessionQueue'
 import SessionWorkspace from '../components/SessionWorkspace'
+import TransportHandoverTab from '../components/TransportHandoverTab'
 import type { SessionStatus } from '../types'
 import './SessionPage.css'
 
@@ -16,10 +19,12 @@ const REFRESH_MS = 15_000
 const PAGE_SIZE = 20
 
 export default function SessionPage() {
-    const { can } = usePermission()
+    const { can, canAny } = usePermission()
     const wc = useWorkCampaign()
     const today = useTodayIso()
 
+    const [activeTab, setActiveTab] = useState<'sessions' | 'transport'>('sessions')
+    const [bagLotsOpen, setBagLotsOpen] = useState(false)
     const [filter, setFilter] = useState<SessionStatus>('WAITING_COLLECTION')
     const [pageNumber, setPageNumber] = useState(1)
     const [keyword, setKeyword] = useState('')
@@ -43,7 +48,7 @@ export default function SessionPage() {
 
     const { data, isLoading } = useSessionQueue(
         { date: today, campaignId: wc.campaignId, status: filter, search: search || undefined, pageNumber, pageSize: PAGE_SIZE },
-        { enabled: !wc.blocked, refetchInterval: REFRESH_MS },
+        { enabled: !wc.blocked && activeTab === 'sessions', refetchInterval: REFRESH_MS },
     )
     const items = useMemo(() => data?.items ?? [], [data])
 
@@ -65,16 +70,23 @@ export default function SessionPage() {
         setSelectedId(next ? next.sessionId : null)
     }
 
+    const canEditBagLots = canAny([PERMISSIONS.SESSION_EDIT, PERMISSIONS.INVENTORY_EDIT])
+
     const header = (
         <PageHeader
             breadcrumb={[{ title: 'Tiếp nhận & Sàng lọc' }, { title: 'Phiên lấy máu' }]}
-            title="Phiên lấy máu"
-            subtitle="Quản lý người hiến đạt tiêu chuẩn, ghi nhận thông tin thu thập và sự cố phát sinh."
+            title="Phiên lấy máu & Bàn giao vận chuyển"
+            subtitle="Chọn lô túi, theo dõi thời gian thu gom, đối chiếu ống mẫu, hậu hiến và đóng thùng vận chuyển về Ngân hàng máu."
             extra={
-                <div className="date-chip">
-                    <small>Hôm nay</small>
-                    <b>{fmtDate(today)}</b>
-                </div>
+                <Space size={12}>
+                    <Button icon={<InboxOutlined />} onClick={() => setBagLotsOpen(true)}>
+                        Quản lý Lô túi
+                    </Button>
+                    <div className="date-chip">
+                        <small>Hôm nay</small>
+                        <b>{fmtDate(today)}</b>
+                    </div>
+                </Space>
             }
         />
     )
@@ -84,6 +96,7 @@ export default function SessionPage() {
             <PageContainer>
                 {header}
                 <CampaignGate />
+                <BagLotsModal open={bagLotsOpen} canEdit={canEditBagLots} onClose={() => setBagLotsOpen(false)} />
             </PageContainer>
         )
     }
@@ -96,45 +109,72 @@ export default function SessionPage() {
                 <WorkCampaignBanner campaign={wc.campaign} onChange={wc.clear} />
             )}
 
-            <div className="ss-layout">
-                <SessionQueue
-                    items={items}
-                    loading={isLoading}
-                    totalCount={data?.totalCount ?? items.length}
-                    page={pageNumber}
-                    pageSize={PAGE_SIZE}
-                    onPageChange={setPageNumber}
-                    selectedId={selectedId}
-                    onSelect={setSelectedId}
-                    filter={filter}
-                    onFilterChange={handleFilterChange}
-                    keyword={keyword}
-                    onKeywordChange={setKeyword}
-                />
+            <Tabs
+                activeKey={activeTab}
+                onChange={(k) => setActiveTab(k as 'sessions' | 'transport')}
+                items={[
+                    {
+                        key: 'sessions',
+                        label: 'Phòng lấy máu & Theo dõi hậu hiến',
+                        children: (
+                            <div className="ss-layout">
+                                <SessionQueue
+                                    items={items}
+                                    loading={isLoading}
+                                    totalCount={data?.totalCount ?? items.length}
+                                    page={pageNumber}
+                                    pageSize={PAGE_SIZE}
+                                    onPageChange={setPageNumber}
+                                    selectedId={selectedId}
+                                    onSelect={setSelectedId}
+                                    filter={filter}
+                                    onFilterChange={handleFilterChange}
+                                    keyword={keyword}
+                                    onKeywordChange={setKeyword}
+                                />
 
-                <div className="ss-detail">
-                    {selectedId === null ? (
-                        <SectionCard>
-                            <Empty description="Chọn một người hiến trong hàng chờ để bắt đầu lấy máu" />
-                        </SectionCard>
-                    ) : detailLoading ? (
-                        <SectionCard>
-                            <Skeleton active paragraph={{ rows: 10 }} />
-                        </SectionCard>
-                    ) : detailError || !detail ? (
-                        <SectionCard>
-                            <Empty description="Không tải được thông tin phiên lấy máu" />
-                        </SectionCard>
-                    ) : (
-                        <SessionWorkspace
-                            key={detail.sessionId}
-                            detail={detail}
-                            canEdit={can(PERMISSIONS.SESSION_EDIT)}
-                            onClosed={handleClosed}
-                        />
-                    )}
-                </div>
-            </div>
+                                <div className="ss-detail">
+                                    {selectedId === null ? (
+                                        <SectionCard>
+                                            <Empty description="Chọn một người hiến trong hàng chờ để bắt đầu lấy máu" />
+                                        </SectionCard>
+                                    ) : detailLoading ? (
+                                        <SectionCard>
+                                            <Skeleton active paragraph={{ rows: 10 }} />
+                                        </SectionCard>
+                                    ) : detailError || !detail ? (
+                                        <SectionCard>
+                                            <Empty description="Không tải được thông tin phiên lấy máu" />
+                                        </SectionCard>
+                                    ) : (
+                                        <SessionWorkspace
+                                            key={detail.sessionId}
+                                            detail={detail}
+                                            canEdit={can(PERMISSIONS.SESSION_EDIT)}
+                                            onOpenBagLots={() => setBagLotsOpen(true)}
+                                            onClosed={handleClosed}
+                                        />
+                                    )}
+                                </div>
+                            </div>
+                        ),
+                    },
+                    {
+                        key: 'transport',
+                        label: 'Đóng thùng & Bàn giao vận chuyển',
+                        children: (
+                            <TransportHandoverTab
+                                campaignId={wc.campaignId}
+                                date={today}
+                                canDispatch={can(PERMISSIONS.SESSION_EDIT)}
+                                canReceiveAtBbnk={can(PERMISSIONS.INVENTORY_EDIT)}
+                            />
+                        ),
+                    },
+                ]}
+            />
+
+            <BagLotsModal open={bagLotsOpen} canEdit={canEditBagLots} onClose={() => setBagLotsOpen(false)} />
         </PageContainer>
     )
 }

@@ -32,5 +32,7 @@ public class UpdateCampaignRequest
     [Range(1, 20000, ErrorMessage = "Sức chứa tối đa phải lớn hơn 0.")]
     public int? MaxCapacity { get; set; }
 
+    public bool RequireRapidHbsAg { get; set; } = true;
+
     public List<CreateCampaignSlotDto> Slots { get; set; } = new List<CreateCampaignSlotDto>();
 }

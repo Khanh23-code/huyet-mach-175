@@ -6,6 +6,7 @@ import type {
     ScreeningQueueQuery,
     SurveyDetail,
     UpdateClinicalRequest,
+    UpdateRapidTestRequest,
 } from './types'
 
 export const screeningApi = {
@@ -18,6 +19,11 @@ export const screeningApi = {
     detail: (appointmentId: string) =>
         axiosClient
             .get<SurveyDetail>(`/api/surveys/appointment/${appointmentId}`)
+            .then((r) => r.data),
+
+    saveRapidTest: (appointmentId: string, body: UpdateRapidTestRequest) =>
+        axiosClient
+            .put<SurveyDetail>(`/api/surveys/appointment/${appointmentId}/rapid-test`, body)
             .then((r) => r.data),
 
     saveClinical: (appointmentId: string, body: UpdateClinicalRequest) =>

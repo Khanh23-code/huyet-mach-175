@@ -69,7 +69,11 @@ public class DonorsService : IDonorsService
                 BloodType = d.BloodType,
                 RhFactor = d.RhFactor,
                 TotalDonations = d.TotalDonations,
-                LastDonationDate = d.LastDonationDate
+                LastDonationDate = d.LastDonationDate,
+                IsPermanentlyDeferred = d.IsPermanentlyDeferred,
+                DeferredUntil = d.DeferredUntil,
+                DeferralReasonCode = d.DeferralReasonCode,
+                PermanentDeferralReason = d.PermanentDeferralReason
             })
             .ToListAsync();
 
@@ -118,6 +122,10 @@ public class DonorsService : IDonorsService
             RhFactor = donorEntity.RhFactor,
             TotalDonations = donorEntity.TotalDonations,
             LastDonationDate = donorEntity.LastDonationDate,
+            IsPermanentlyDeferred = donorEntity.IsPermanentlyDeferred,
+            DeferredUntil = donorEntity.DeferredUntil,
+            DeferralReasonCode = donorEntity.DeferralReasonCode,
+            PermanentDeferralReason = donorEntity.PermanentDeferralReason,
             DonationHistory = donorEntity.Appointments
                 .OrderByDescending(a => a.AppointmentDate)
                 .ThenByDescending(a => a.AppointmentId)
@@ -202,10 +210,30 @@ public class DonorsService : IDonorsService
             }
         }
 
-        bool isEligible = isAgeQualified && isDateEligible;
+        bool isTemporarilyDeferred = donor.DeferredUntil.HasValue && donor.DeferredUntil.Value > today;
+        bool isEligible = !donor.IsPermanentlyDeferred && !isTemporarilyDeferred && isAgeQualified && isDateEligible;
 
         string message;
-        if (!isAgeQualified)
+        if (donor.IsPermanentlyDeferred)
+        {
+            var reasonText = string.IsNullOrWhiteSpace(donor.PermanentDeferralReason)
+                ? string.Empty
+                : $" Lý do: {donor.PermanentDeferralReason}";
+            message = $"Người hiến máu thuộc diện cấm hiến máu vĩnh viễn.{reasonText}";
+        }
+        else if (isTemporarilyDeferred)
+        {
+            var reasonText = string.IsNullOrWhiteSpace(donor.PermanentDeferralReason)
+                ? string.Empty
+                : $" Lý do: {donor.PermanentDeferralReason}";
+            message = $"Người hiến máu đang trong thời gian tạm hoãn đến ngày {donor.DeferredUntil!.Value:dd/MM/yyyy}.{reasonText}";
+            if (!nextEligibleDate.HasValue || donor.DeferredUntil.Value > nextEligibleDate.Value)
+            {
+                nextEligibleDate = donor.DeferredUntil.Value;
+                daysRemaining = donor.DeferredUntil.Value.DayNumber - today.DayNumber;
+            }
+        }
+        else if (!isAgeQualified)
         {
             message = $"Người hiến máu hiện tại {age} tuổi, không nằm trong độ tuổi quy định hiến máu (18 - 60 tuổi theo Thông tư 26/2013/TT-BYT).";
         }
@@ -238,6 +266,10 @@ public class DonorsService : IDonorsService
             DaysRemaining = daysRemaining,
             IsEligible = isEligible,
             IsAgeQualified = isAgeQualified,
+            IsPermanentlyDeferred = donor.IsPermanentlyDeferred,
+            DeferredUntil = donor.DeferredUntil,
+            DeferralReasonCode = donor.DeferralReasonCode,
+            PermanentDeferralReason = donor.PermanentDeferralReason,
             Message = message
         };
     }

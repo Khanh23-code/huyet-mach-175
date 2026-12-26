@@ -20,5 +20,9 @@ public class DonorEligibilityDto
     public int DaysRemaining { get; set; }
     public bool IsEligible { get; set; }
     public bool IsAgeQualified { get; set; } = true;
+    public bool IsPermanentlyDeferred { get; set; }
+    public DateOnly? DeferredUntil { get; set; }
+    public string? DeferralReasonCode { get; set; }
+    public string? PermanentDeferralReason { get; set; }
     public string Message { get; set; } = string.Empty;
 }

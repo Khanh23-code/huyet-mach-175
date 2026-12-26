@@ -14,6 +14,7 @@ public class CampaignDetailDto
     public DateOnly EndDate { get; set; }
     public int TargetDonations { get; set; }
     public int? MaxCapacity { get; set; }
+    public bool RequireRapidHbsAg { get; set; } = true;
     public CampaignStatus Status { get; set; }
     public Guid CreatedBy { get; set; }
     public string CreatedByName { get; set; } = string.Empty;

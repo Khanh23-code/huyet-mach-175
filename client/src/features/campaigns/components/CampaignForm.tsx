@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { App, Button, Checkbox, DatePicker, Input, InputNumber, Radio } from 'antd'
+import { App, Button, Checkbox, DatePicker, Input, InputNumber, Radio, Switch } from 'antd'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import dayjs from 'dayjs'
@@ -37,6 +37,7 @@ const buildDefaultValues = (
             endDate: data.endDate ? data.endDate.split('T')[0] : '',
             targetDonations: data.targetDonations,
             maxCapacity: data.maxCapacity ?? undefined,
+            requireRapidHbsAg: data.requireRapidHbsAg ?? true,
             slots: data.slots && data.slots.length > 0
                 ? data.slots.map((s) => ({
                     startTime: s.startTime.slice(0, 5),
@@ -57,6 +58,7 @@ const buildDefaultValues = (
         endDate: dayjs(todayStr).add(7, 'day').format('YYYY-MM-DD'),
         targetDonations: 100,
         maxCapacity: undefined,
+        requireRapidHbsAg: true,
         slots: [...DEFAULT_SLOTS],
     }
 }
@@ -164,6 +166,7 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
             endDate: values.endDate,
             targetDonations: values.targetDonations,
             maxCapacity: values.maxCapacity ?? undefined,
+            requireRapidHbsAg: values.requireRapidHbsAg ?? true,
             slots: values.slots.map((s) => ({
                 startTime: s.startTime.length === 5 ? `${s.startTime}:00` : s.startTime,
                 endTime: s.endTime.length === 5 ? `${s.endTime}:00` : s.endTime,
@@ -364,6 +367,26 @@ export default function CampaignForm({ campaign, defaultType = 'EVENT', onSucces
                             placeholder="Để trống nếu không giới hạn"
                             status={errors.maxCapacity ? 'error' : ''}
                         />
+                    )}
+                />
+            </Field>
+
+            <Field label="Yêu cầu test nhanh HBsAg tại điểm hiến" full>
+                <Controller
+                    name="requireRapidHbsAg"
+                    control={control}
+                    render={({ field }) => (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Switch
+                                checked={field.value ?? true}
+                                onChange={(checked) => field.onChange(checked)}
+                            />
+                            <span style={{ fontSize: 13, color: 'var(--c-text-secondary)' }}>
+                                {(field.value ?? true)
+                                    ? 'Bắt buộc có kết quả test nhanh HBsAg âm tính trước khi Bác sĩ kết luận Đạt tiêu chuẩn.'
+                                    : 'Không bắt buộc test nhanh HBsAg tại điểm hiến (vẫn chặn cứng nếu phát hiện HBsAg dương tính).'}
+                            </span>
+                        </div>
                     )}
                 />
             </Field>

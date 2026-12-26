@@ -1,42 +1,73 @@
-import { useState } from 'react'
-import { Alert, App, Button, Descriptions, Input, InputNumber } from 'antd'
+import { useEffect, useState } from 'react'
+import { Alert, App, Button, Descriptions, Input, InputNumber, Select } from 'antd'
 import {
+    CheckCircleOutlined,
     CheckOutlined,
     ExclamationCircleOutlined,
     PlayCircleFilled,
     PrinterOutlined,
+    ScanOutlined,
 } from '@ant-design/icons'
 import { initials } from '@/shared/utils/string'
 import { fmtBlood } from '@/shared/formatters/medical'
-import { fmtDateTime } from '@/shared/formatters/date'
+import { fmtDate, fmtDateTime } from '@/shared/formatters/date'
 import { parseApiError } from '@/services/apiError'
-import { useCompleteCollection, useStartCollection } from '../hooks'
+import {
+    useBagLots,
+    useCompleteCollection,
+    useStartCollection,
+    useVerifySampleTube,
+} from '../hooks'
 import { useElapsed } from '../useElapsed'
 import { SESSION_META, fmtElapsed, parseUtc, volumeMl } from '../format'
 import { BloodGroupTag, SectionCard, StatusPill } from '@/shared/components'
 import BarcodeSvg from '@/shared/components/BarcodeSvg'
 import LabelPreviewModal from './LabelPreviewModal'
+import PostDonationSection from './PostDonationSection'
 import type { SessionDetail } from '../types'
 
 interface Props {
     detail: SessionDetail
     canEdit: boolean
+    onOpenBagLots: () => void
     onClosed: () => void
 }
 
-export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
+const SLOW_WARNING_SECONDS = 12 * 60
+const CRITICAL_SLOW_SECONDS = 15 * 60
+
+const BAG_TYPE_TEXT: Record<string, string> = {
+    SINGLE: 'Túi đơn',
+    DOUBLE: 'Túi đôi',
+    TRIPLE: 'Túi ba',
+    QUADRUPLE: 'Túi tư',
+}
+
+export default function SessionWorkspace({ detail, canEdit, onOpenBagLots, onClosed }: Props) {
     const { modal, message } = App.useApp()
     const startM = useStartCollection()
+    const verifyTubeM = useVerifySampleTube()
     const completeM = useCompleteCollection()
+
+    const { data: activeBagLots = [] } = useBagLots({ activeOnly: true, includeExpired: false })
 
     const waiting = detail.status === 'WAITING_COLLECTION'
     const bag = detail.bloodBag ?? null
     const editable = canEdit && waiting
     const missingBlood = !detail.donor.bloodType || !detail.donor.rhFactor
-    const isMutating = startM.isPending || completeM.isPending
+    const isMutating = startM.isPending || verifyTubeM.isPending || completeM.isPending
 
+    const [selectedBagLotId, setSelectedBagLotId] = useState<string | undefined>(undefined)
+    useEffect(() => {
+        if (!selectedBagLotId && activeBagLots.length > 0) {
+            setSelectedBagLotId(activeBagLots[0].bagLotId)
+        }
+    }, [activeBagLots, selectedBagLotId])
+
+    const [tubeInput, setTubeInput] = useState('')
     const [manualBaseMs, setManualBaseMs] = useState<number | null>(null)
-    const bagBaseMs = waiting && bag ? parseUtc(bag.collectedAt) : null
+    const serverStartIso = detail.needleInAt ?? bag?.collectedAt ?? null
+    const bagBaseMs = waiting && serverStartIso ? parseUtc(serverStartIso) : null
     const baseMs = manualBaseMs ?? bagBaseMs
 
     const targetVolume = volumeMl(detail.targetVolumeMl)
@@ -55,23 +86,51 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
         volume > maxAllowedVolume
 
     const running = waiting && baseMs !== null
-    const base = waiting ? baseMs : bag ? parseUtc(bag.collectedAt) : null
-    const end = !waiting && detail.completedAt ? parseUtc(detail.completedAt) : null
-    const elapsed = useElapsed(base, end, running)
+    const base = waiting ? baseMs : serverStartIso ? parseUtc(serverStartIso) : null
+    const endIso = !waiting ? (detail.needleOutAt ?? detail.completedAt ?? null) : null
+    const end = endIso ? parseUtc(endIso) : null
+    const liveElapsed = useElapsed(base, end, running)
+    const elapsed = !waiting && detail.collectionDurationSeconds != null ? detail.collectionDurationSeconds : liveElapsed
+
+    const isSlowWarning = elapsed > SLOW_WARNING_SECONDS
+    const isCriticalSlow = elapsed > CRITICAL_SLOW_SECONDS
+    const sampleTubeVerified = Boolean(detail.sampleTubeVerified)
 
     const meta = SESSION_META[detail.status]
     const screening = detail.screeningSummary
 
     const handleStart = () => {
         if (isMutating) return
-        startM.mutate(detail.sessionId, {
-            onSuccess: (res) => {
-                setManualBaseMs(res.isNewBag ? Date.now() : parseUtc(res.collectedAt))
-                message.success(res.message)
-                setPreviewOpen(true)
+        if (!selectedBagLotId) {
+            message.warning('Vui lòng chọn Lô túi lấy máu còn hạn trước khi bắt đầu.')
+            return
+        }
+        startM.mutate(
+            { sessionId: detail.sessionId, bagLotId: selectedBagLotId },
+            {
+                onSuccess: (res) => {
+                    setManualBaseMs(res.needleInAt ? parseUtc(res.needleInAt) : Date.now())
+                    message.success(res.message)
+                    setPreviewOpen(true)
+                },
+                onError: (e) => message.error(parseApiError(e).message),
             },
-            onError: (e) => message.error(parseApiError(e).message),
-        })
+        )
+    }
+
+    const handleVerifySampleTube = async (overrideCode?: string) => {
+        const code = (overrideCode ?? tubeInput).trim()
+        if (!code) {
+            message.warning('Vui lòng quét hoặc nhập mã vạch ống mẫu xét nghiệm.')
+            return
+        }
+        try {
+            await verifyTubeM.mutateAsync({ sessionId: detail.sessionId, scannedBarcode: code })
+            message.success('Đã xác nhận khớp mã vạch túi máu và ống mẫu xét nghiệm!')
+            setTubeInput('')
+        } catch (err) {
+            message.error(parseApiError(err).message)
+        }
     }
 
     const closeAsync = async (status: 'COMPLETED' | 'ABORTED') => {
@@ -80,7 +139,11 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                 sessionId: detail.sessionId,
                 body:
                     status === 'COMPLETED'
-                        ? { status, actualVolumeMl: volume ?? targetVolume, collectionIncident: note.trim() || undefined }
+                        ? {
+                              status,
+                              actualVolumeMl: volume ?? targetVolume,
+                              collectionIncident: note.trim() || undefined,
+                          }
                         : { status, collectionIncident: note.trim() },
             })
             message.success(res.message)
@@ -93,16 +156,25 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
     const handleComplete = () => {
         if (isMutating || !bag) return
+        if (!sampleTubeVerified) {
+            message.warning('Vui lòng quét đối chiếu khớp mã vạch túi máu và ống mẫu trước khi hoàn tất.')
+            return
+        }
         if (volumeOutOfRange) {
             message.error(
                 `Thể tích thực tế phải nằm trong ngưỡng ±10% của chỉ định ${targetVolume} ml (${minAllowedVolume}–${maxAllowedVolume} ml). Nếu không đạt, vui lòng ghi nhận phản ứng bất lợi để hủy phiên.`,
             )
             return
         }
+        if (isCriticalSlow && !note.trim()) {
+            setNoteError(true)
+            message.error('Thời gian lấy máu vượt quá 15 phút — bắt buộc nhập lý do giải trình hoặc ghi nhận hủy phiên.')
+            return
+        }
         modal.confirm({
             title: 'Xác nhận hoàn tất phiên hiến máu?',
             icon: <CheckOutlined style={{ color: 'var(--c-primary)' }} />,
-            content: `Thể tích thu thập ghi nhận: ${volume} ml (chỉ định ${targetVolume} ml ±10%). Sau khi hoàn tất, phiên lấy máu sẽ được chốt và chuyển túi máu vào quy trình xử lý.`,
+            content: `Thể tích thu thập ghi nhận: ${volume} ml (chỉ định ${targetVolume} ml ±10%) - Thời lượng: ${fmtElapsed(elapsed)}. Sau khi hoàn tất, phiên lấy máu sẽ chốt và mở bước theo dõi hậu hiến.`,
             okText: 'Hoàn tất',
             cancelText: 'Kiểm tra lại',
             onOk: () => closeAsync('COMPLETED'),
@@ -181,6 +253,33 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
 
             <SectionCard>
                 <div className="ss-panel">
+                    {editable && !bag && (
+                        <div className="ss-field">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                <label style={{ fontWeight: 600 }}>Lô túi lấy máu *</label>
+                                <Button size="small" type="link" onClick={onOpenBagLots}>
+                                    Quản lý lô túi
+                                </Button>
+                            </div>
+                            <Select
+                                size="large"
+                                style={{ width: '100%' }}
+                                placeholder="Chọn lô túi lấy máu còn hạn sử dụng..."
+                                value={selectedBagLotId}
+                                onChange={setSelectedBagLotId}
+                                options={activeBagLots.map((l) => ({
+                                    value: l.bagLotId,
+                                    label: `${l.lotNumber} - ${BAG_TYPE_TEXT[l.bagType] ?? l.bagType} - ${l.anticoagulantType.replace('_', '-')} (Máu toàn phần ${l.wholeBloodLifeDays} ngày) - HSD lô: ${fmtDate(l.expiryDate)}`,
+                                }))}
+                            />
+                            {activeBagLots.length === 0 && (
+                                <span className="ss-err">
+                                    Chưa có lô túi lấy máu nào đang hoạt động. Bấm &quot;Quản lý lô túi&quot; để khai báo.
+                                </span>
+                            )}
+                        </div>
+                    )}
+
                     <h3 className="ss-h">Thể tích thu thập thực tế</h3>
                     {waiting ? (
                         <div className="ss-field">
@@ -219,28 +318,67 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                             description="Không thể bắt đầu lấy máu và in tem. Cần cập nhật nhóm máu (ABO + Rh) ở bước khám sàng lọc."
                         />
                     )}
-                    <h3 className="ss-h">Bộ đếm thời gian phiên</h3>
+
+                    <h3 className="ss-h">Bộ đếm thời gian phiên (Chọc kim → Rút kim)</h3>
                     <div className="ss-timer">
-                        <div className="ss-timer-value" aria-live="off">{fmtElapsed(elapsed)}</div>
-                        <div className="ss-muted">mm:ss — Thời gian lấy máu</div>
+                        <div
+                            className="ss-timer-value"
+                            style={{
+                                color: isCriticalSlow
+                                    ? 'var(--c-danger)'
+                                    : isSlowWarning
+                                      ? 'var(--c-warning)'
+                                      : undefined,
+                            }}
+                            aria-live="off"
+                        >
+                            {fmtElapsed(elapsed)}
+                        </div>
+                        <div className="ss-muted">
+                            mm:ss — Thời gian lấy máu
+                            {detail.needleInAt ? ` (Chọc kim: ${fmtDateTime(detail.needleInAt)})` : ''}
+                        </div>
                         {editable && (
                             <div className="ss-timer-actions">
                                 <Button
                                     type="primary"
                                     icon={<PlayCircleFilled />}
                                     loading={startM.isPending}
-                                    disabled={baseMs !== null || !!bag || missingBlood || isMutating}
+                                    disabled={baseMs !== null || !!bag || missingBlood || !selectedBagLotId || isMutating}
                                     onClick={handleStart}
                                 >
-                                    {baseMs !== null || bag ? 'Đang lấy máu' : 'Bắt đầu'}
+                                    {baseMs !== null || bag ? 'Đang lấy máu' : 'Bắt đầu (Chọc kim)'}
                                 </Button>
                             </div>
                         )}
                     </div>
 
+                    {isCriticalSlow ? (
+                        <Alert
+                            type="error"
+                            showIcon
+                            title="Cảnh báo đỏ: Thời gian lấy máu vượt quá 15 phút!"
+                            description="Theo Thông tư 26/2013/TT-BYT, máu lấy quá 15 phút có nguy cơ đông cục. Bắt buộc ghi rõ lý do giải trình / hạn chế chế phẩm vào ô ghi chú nếu vẫn hoàn tất, hoặc bấm Ghi nhận phản ứng bất lợi để hủy phiên."
+                        />
+                    ) : isSlowWarning || detail.isSlowCollectionWarning ? (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            title="Cảnh báo lấy máu chậm (> 12 phút)"
+                            description="Thời gian thu gom vượt quá 12 phút — lưu ý hạn chế tách tiểu cầu và huyết tương tươi đông lạnh theo TT 26/2013/TT-BYT."
+                        />
+                    ) : waiting ? (
+                        <Alert
+                            type="info"
+                            showIcon
+                            title="Thời gian lấy máu tiêu chuẩn: 8–10 phút (cảnh báo > 12 phút, tối đa 15 phút)"
+                            description="Dừng ngay nếu người hiến có dấu hiệu bất thường."
+                        />
+                    ) : null}
+
                     {bag && (
                         <>
-                            <h3 className="ss-h">Nhãn túi máu</h3>
+                            <h3 className="ss-h">Nhãn túi máu &amp; Đối chiếu ống mẫu xét nghiệm</h3>
                             <div className="ss-bag">
                                 <div className="ss-bag-code">
                                     <BarcodeSvg value={bag.barcode} height={48} />
@@ -251,17 +389,80 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                         CHƯA XÉT NGHIỆM – CẤM CẤP PHÁT LÂM SÀNG
                                     </StatusPill>
                                     <span>Thể tích túi: <b>{bag.volumeMl} ml</b></span>
-                                    <span>Thu thập: {fmtDateTime(bag.collectedAt)}</span>
+                                    {bag.bagLotNumber && (
+                                        <span>
+                                            Lô túi: <b>{bag.bagLotNumber}</b>
+                                            {bag.anticoagulantType ? ` (${bag.anticoagulantType.replace('_', '-')})` : ''}
+                                        </span>
+                                    )}
+                                    <span>
+                                        Thu thập: {fmtDateTime(bag.collectedAt)}
+                                        {bag.expiredAt ? ` - HSD: ${fmtDate(bag.expiredAt)}` : ''}
+                                    </span>
                                     <Button icon={<PrinterOutlined />} onClick={() => setPreviewOpen(true)}>
                                         Xem trước &amp; in tem
                                     </Button>
                                 </div>
                             </div>
+
+                            {waiting && (
+                                <div
+                                    style={{
+                                        padding: 12,
+                                        borderRadius: 10,
+                                        border: `1px solid ${sampleTubeVerified ? 'var(--c-success)' : 'var(--c-warning)'}`,
+                                        background: 'var(--c-surface-muted)',
+                                        display: 'grid',
+                                        gap: 8,
+                                    }}
+                                >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                        <span style={{ fontWeight: 600, fontSize: 13 }}>
+                                            Đối chiếu mã vạch túi máu &amp; ống mẫu xét nghiệm
+                                        </span>
+                                        {sampleTubeVerified ? (
+                                            <StatusPill tone="success">
+                                                <CheckCircleOutlined /> Đã khớp ({fmtDateTime(detail.sampleTubeVerifiedAt)})
+                                            </StatusPill>
+                                        ) : (
+                                            <StatusPill tone="warning">Chưa đối chiếu (Bắt buộc trước khi hoàn tất)</StatusPill>
+                                        )}
+                                    </div>
+                                    {editable && !sampleTubeVerified && (
+                                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                            <Input
+                                                style={{ flex: 1, minWidth: 220 }}
+                                                prefix={<ScanOutlined />}
+                                                placeholder="Quét hoặc nhập mã vạch dán trên ống mẫu..."
+                                                value={tubeInput}
+                                                onChange={(e) => setTubeInput(e.target.value)}
+                                                onPressEnter={() => void handleVerifySampleTube()}
+                                            />
+                                            <Button
+                                                type="primary"
+                                                loading={verifyTubeM.isPending}
+                                                onClick={() => void handleVerifySampleTube()}
+                                            >
+                                                Xác nhận khớp
+                                            </Button>
+                                            <Button
+                                                size="middle"
+                                                disabled={verifyTubeM.isPending}
+                                                onClick={() => void handleVerifySampleTube(bag.barcode)}
+                                            >
+                                                Khớp nhanh bằng mã túi
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </>
                     )}
 
                     <div className="ss-field">
-                        <label htmlFor="ss-note">Ghi chú sự cố / quan sát</label>
+                        <label htmlFor="ss-note">
+                            Ghi chú sự cố / quan sát {isCriticalSlow ? '(Bắt buộc do > 15 phút)' : ''}
+                        </label>
                         <Input.TextArea
                             id="ss-note"
                             rows={3}
@@ -276,24 +477,19 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                 setNoteError(false)
                             }}
                         />
-                        {noteError && <span className="ss-err">Bắt buộc nhập khi ghi nhận phản ứng bất lợi</span>}
+                        {noteError && (
+                            <span className="ss-err">
+                                Bắt buộc nhập ghi chú khi ghi nhận phản ứng bất lợi hoặc thời gian lấy vượt 15 phút
+                            </span>
+                        )}
                     </div>
-
-                    {waiting && (
-                        <Alert
-                            type="warning"
-                            showIcon
-                            title="Thời gian lấy máu tiêu chuẩn: 8–10 phút"
-                            description="Dừng ngay nếu người hiến có dấu hiệu bất thường."
-                        />
-                    )}
 
                     {!waiting && (
                         <Alert
                             type={detail.status === 'COMPLETED' ? 'success' : 'error'}
                             showIcon
                             title={detail.status === 'COMPLETED' ? 'Phiên lấy máu đã hoàn tất' : 'Phiên lấy máu đã bị hủy do sự cố'}
-                            description={`${detail.phlebotomistName ?? '—'} - ${fmtDateTime(detail.completedAt)}`}
+                            description={`${detail.phlebotomistName ?? '—'} - ${fmtDateTime(detail.completedAt)} - Thời lượng: ${fmtElapsed(elapsed)}`}
                         />
                     )}
 
@@ -312,11 +508,13 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                                 type="primary"
                                 icon={<CheckOutlined />}
                                 loading={completeM.isPending}
-                                disabled={!bag || volumeOutOfRange || isMutating}
+                                disabled={!bag || !sampleTubeVerified || volumeOutOfRange || isMutating}
                                 title={
                                     !bag
                                         ? 'Bấm "Bắt đầu" và in tem trước khi hoàn tất'
-                                        : volumeOutOfRange
+                                        : !sampleTubeVerified
+                                          ? 'Vui lòng xác nhận đối chiếu khớp mã vạch ống mẫu trước khi hoàn tất'
+                                          : volumeOutOfRange
                                             ? `Thể tích thực tế phải trong khoảng ${minAllowedVolume}–${maxAllowedVolume} ml (±10%)`
                                             : undefined
                                 }
@@ -330,6 +528,10 @@ export default function SessionWorkspace({ detail, canEdit, onClosed }: Props) {
                     {!canEdit && waiting && <div className="ss-muted">Bạn chỉ có quyền xem phiên lấy máu.</div>}
                 </div>
             </SectionCard>
+
+            {detail.status === 'COMPLETED' && (
+                <PostDonationSection detail={detail} canEdit={canEdit} />
+            )}
 
             {bag && <LabelPreviewModal open={previewOpen} bag={bag} onClose={() => setPreviewOpen(false)} />}
         </>

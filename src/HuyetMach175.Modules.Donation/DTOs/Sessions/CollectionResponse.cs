@@ -16,6 +16,18 @@ public class CollectionResponse
     [JsonPropertyName("completedAt")]
     public DateTime CompletedAt { get; set; }
 
+    [JsonPropertyName("needleInAt")]
+    public DateTime? NeedleInAt { get; set; }
+
+    [JsonPropertyName("needleOutAt")]
+    public DateTime? NeedleOutAt { get; set; }
+
+    [JsonPropertyName("collectionDurationSeconds")]
+    public int? CollectionDurationSeconds { get; set; }
+
+    [JsonPropertyName("isSlowCollectionWarning")]
+    public bool IsSlowCollectionWarning { get; set; }
+
     [JsonPropertyName("bloodBagId")]
     public string? BloodBagId { get; set; }
 

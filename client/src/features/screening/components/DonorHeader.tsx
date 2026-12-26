@@ -19,6 +19,14 @@ export default function DonorHeader({ detail }: { detail: SurveyDetail }) {
                     <div className="sc-donor-meta">
                         <span>{d.donorCode} - CCCD {d.citizenId} - {d.gender} - {d.age} tuổi</span>
                         <BloodGroupTag value={fmtBlood(d.bloodType, d.rhFactor)} size="sm" />
+                        {d.isPermanentlyDeferred && (
+                            <StatusPill tone="danger" dot={false}>Cấm hiến vĩnh viễn</StatusPill>
+                        )}
+                        {!d.isPermanentlyDeferred && d.deferredUntil && new Date(d.deferredUntil) > new Date() && (
+                            <StatusPill tone="warning" dot={false}>
+                                Tạm hoãn đến {fmtDate(d.deferredUntil)}
+                            </StatusPill>
+                        )}
                     </div>
                     <div className="sc-donor-meta">
                         <span>

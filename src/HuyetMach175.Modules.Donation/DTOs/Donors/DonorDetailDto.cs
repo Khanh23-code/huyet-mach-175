@@ -15,5 +15,9 @@ public class DonorDetailDto
     public RhFactor? RhFactor { get; set; }
     public int TotalDonations { get; set; }
     public DateOnly? LastDonationDate { get; set; }
+    public bool IsPermanentlyDeferred { get; set; }
+    public DateOnly? DeferredUntil { get; set; }
+    public string? DeferralReasonCode { get; set; }
+    public string? PermanentDeferralReason { get; set; }
     public List<DonorHistoryItemDto> DonationHistory { get; set; } = new();
 }

@@ -49,6 +49,17 @@ public class UpdateClinicalScreeningRequest
     [MaxLength(500, ErrorMessage = "Lý do tạm hoãn/từ chối không được vượt quá 500 ký tự.")]
     public string? DeferralReason { get; set; }
 
+    [JsonPropertyName("deferralUntil")]
+    public DateOnly? DeferralUntil { get; set; }
+
+    [JsonPropertyName("deferralReasonCode")]
+    [MaxLength(50, ErrorMessage = "Mã lý do tạm hoãn/cấm hiến tối đa 50 ký tự.")]
+    public string? DeferralReasonCode { get; set; }
+
+    [JsonPropertyName("preliminaryBloodType")]
+    [MaxLength(10, ErrorMessage = "Nhóm máu sơ bộ tối đa 10 ký tự.")]
+    public string? PreliminaryBloodType { get; set; }
+
     [JsonPropertyName("targetVolumeMl")]
     public TargetVolume? TargetVolumeMl { get; set; }
 

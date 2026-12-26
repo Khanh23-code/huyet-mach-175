@@ -48,6 +48,7 @@ export const campaignSchema = z
             .min(1, 'Sức chứa tối đa phải lớn hơn 0')
             .optional()
             .nullable(),
+        requireRapidHbsAg: z.boolean().optional(),
         slots: z.array(slotSchema),
     })
     .superRefine((v, ctx) => {

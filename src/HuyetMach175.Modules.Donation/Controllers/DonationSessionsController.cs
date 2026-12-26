@@ -112,27 +112,42 @@ public class DonationSessionsController : ControllerBase
 
     [HttpPost("{id:guid}/start")]
     [HasPermission("SESSION_EDIT")]
-    [EndpointSummary("Bắt đầu lấy máu và sinh túi máu (barcode)")]
+    [EndpointSummary("Bắt đầu lấy máu (chọn lô túi, ghi giờ chọc kim và sinh barcode)")]
     [EndpointDescription(
-        "KTV bấm bắt đầu lấy máu: hệ thống tạo túi máu `NEWLY_COLLECTED` gắn với phiên và trả về barcode để in tem dán lên túi trước khi cắm kim.\n\n" +
-        "**Quy tắc nghiệp vụ:**\n" +
-        "- Chỉ phiên đang `WAITING_COLLECTION` mới được bắt đầu.\n" +
-        "- Idempotent: gọi lại sẽ trả về túi đã tạo (`isNewBag = false`), không tạo túi mới.\n" +
-        "- Thể tích ban đầu của túi = thể tích mục tiêu Bác sĩ chỉ định, được cập nhật thành thể tích thực tế khi hoàn tất.\n\n" +
-        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **SESSION_EDIT**.\n\n" +
-        "**HTTP Response:**\n" +
-        "- 200 OK: Trả về thông tin túi máu và barcode.\n" +
-        "- 400 BadRequest: Phiên không còn ở trạng thái chờ lấy máu.\n" +
-        "- 401 Unauthorized / 403 Forbidden / 404 NotFound."
-    )]
+        "KTV chọn Lô túi lấy máu (`bagLotId`) còn hạn và bấm bắt đầu lấy máu: hệ thống ghi `needleInAt`, sinh túi `NEWLY_COLLECTED` gắn `bagLotId`, tính hạn dùng theo chất chống đông (CPD: 21 ngày, CPDA-1/SAGM: 35 ngày) và trả barcode.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **SESSION_EDIT**.")]
     [ProducesResponseType(typeof(StartCollectionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> StartCollection([FromRoute] Guid id)
+    public async Task<IActionResult> StartCollection([FromRoute] Guid id, [FromBody] StartCollectionRequest? request = null)
     {
-        var result = await _sessionsService.StartCollectionAsync(id, User.GetUserId());
+        var result = await _sessionsService.StartCollectionAsync(id, User.GetUserId(), request?.BagLotId);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/verify-sample-tube")]
+    [HasPermission("SESSION_EDIT")]
+    [EndpointSummary("Quét đối chiếu khớp mã vạch túi máu và ống mẫu xét nghiệm")]
+    [ProducesResponseType(typeof(SessionDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> VerifySampleTube([FromRoute] Guid id, [FromBody] VerifySampleTubeRequest request)
+    {
+        var result = await _sessionsService.VerifySampleTubeAsync(id, request, User.GetUserId());
+        return Ok(result);
+    }
+
+    [HttpPut("{id:guid}/post-donation")]
+    [HasPermission("SESSION_EDIT")]
+    [EndpointSummary("Ghi nhận theo dõi hậu hiến máu (phản ứng sau hiến, xác nhận rời khu nghỉ, cấp giấy chứng nhận)")]
+    [ProducesResponseType(typeof(SessionDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdatePostDonation([FromRoute] Guid id, [FromBody] PostDonationRequest request)
+    {
+        var result = await _sessionsService.UpdatePostDonationAsync(id, request, User.GetUserId());
         return Ok(result);
     }
 }

@@ -53,6 +53,20 @@ public static class SessionMappings
             PhlebotomistId = session.PhlebotomistId,
             PhlebotomistName = phlebotomist?.FullName,
             CompletedAt = session.CompletedAt,
+            NeedleInAt = session.NeedleInAt,
+            NeedleOutAt = session.NeedleOutAt,
+            CollectionDurationSeconds = session.CollectionDurationSeconds,
+            IsSlowCollectionWarning = session.IsSlowCollectionWarning,
+            SampleTubeVerified = session.SampleTubeVerified,
+            SampleTubeVerifiedAt = session.SampleTubeVerifiedAt,
+            PostDonationReactionSeverity = session.PostDonationReactionSeverity?.ToString(),
+            PostDonationReaction = session.PostDonationReaction,
+            RestConfirmedAt = session.RestConfirmedAt,
+            RestConfirmedByName = session.RestConfirmedByUser?.FullName,
+            CertificateIssuedAt = session.CertificateIssuedAt,
+            TransportHandoverId = session.TransportHandoverId,
+            TransportHandoverCode = session.TransportHandover?.HandoverCode,
+            CampaignName = appointment?.CampaignSlot?.Campaign?.CampaignName,
             BloodBagBarcode = bloodBag?.Barcode,
             BloodBag = bloodBag == null ? null : new SessionBloodBagDto
             {
@@ -61,7 +75,12 @@ public static class SessionMappings
                 BloodGroup = BloodBagLabel.GroupLabel(bloodBag.BloodType, bloodBag.RhFactor),
                 VolumeMl = bloodBag.VolumeMl,
                 CollectedAt = bloodBag.CollectedAt,
-                Status = bloodBag.Status.ToString()
+                ExpiredAt = bloodBag.ExpiredAt,
+                Status = bloodBag.Status.ToString(),
+                BagLotId = bloodBag.BagLotId,
+                BagLotNumber = bloodBag.BagLotNumber ?? bloodBag.BagLot?.LotNumber,
+                BagType = bloodBag.BagLot?.BagType.ToString(),
+                AnticoagulantType = bloodBag.BagLot?.AnticoagulantType.ToString()
             },
 
             Donor = new SessionDonorDto

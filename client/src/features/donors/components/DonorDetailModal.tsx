@@ -1,4 +1,4 @@
-import { Descriptions, Empty, Modal, Skeleton, Table } from 'antd'
+import { Alert, Descriptions, Empty, Modal, Skeleton, Table } from 'antd'
 import { STATUS_LABEL, STATUS_TONE, normalizeStatus } from '@/features/reception/format'
 import { BloodGroupTag, StatusPill } from '@/shared/components'
 import { useDonorDetail } from '../hooks'
@@ -22,6 +22,7 @@ export default function DonorDetailModal({ donorId, onClose }: Props) {
             onCancel={onClose}
             footer={null}
             width={860}
+            style={{ top: 24, paddingBottom: 24 }}
             destroyOnHidden
         >
             {isLoading ? (
@@ -30,6 +31,29 @@ export default function DonorDetailModal({ donorId, onClose }: Props) {
                 <Empty description="Không tải được thông tin người hiến" />
             ) : (
                 <>
+                    {donor.isPermanentlyDeferred && (
+                        <Alert
+                            type="error"
+                            showIcon
+                            style={{ marginBottom: 14 }}
+                            title="Người hiến thuộc diện CẤM HIẾN MÁU VĨNH VIỄN"
+                            description={
+                                donor.permanentDeferralReason ||
+                                'Hệ thống tự động chặn đặt lịch, tiếp nhận và khám sàng lọc theo TT 26/2013/TT-BYT.'
+                            }
+                        />
+                    )}
+                    {!donor.isPermanentlyDeferred &&
+                        donor.deferredUntil &&
+                        new Date(donor.deferredUntil) > new Date() && (
+                            <Alert
+                                type="warning"
+                                showIcon
+                                style={{ marginBottom: 14 }}
+                                title={`Đang trong thời gian tạm hoãn hiến máu đến ${fmtDate(donor.deferredUntil)}`}
+                                description={donor.permanentDeferralReason || undefined}
+                            />
+                        )}
                     <Descriptions column={2} size="small" bordered style={{ marginBottom: 16 }}>
                         <Descriptions.Item label="Họ và tên" span={2}>
                             <b>{donor.fullName}</b>

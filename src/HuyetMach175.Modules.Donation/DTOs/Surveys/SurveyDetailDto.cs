@@ -23,6 +23,9 @@ public class SurveyDetailDto
     [JsonPropertyName("campaignName")]
     public string? CampaignName { get; set; }
 
+    [JsonPropertyName("requireRapidHbsAg")]
+    public bool RequireRapidHbsAg { get; set; } = true;
+
     [JsonPropertyName("donor")]
     public SurveyDonorSummaryDto Donor { get; set; } = new();
 
@@ -85,6 +88,21 @@ public class SurveyClinicalDetailDto
 
     [JsonPropertyName("deferralReason")]
     public string? DeferralReason { get; set; }
+
+    [JsonPropertyName("deferralUntil")]
+    public DateOnly? DeferralUntil { get; set; }
+
+    [JsonPropertyName("preliminaryBloodType")]
+    public string? PreliminaryBloodType { get; set; }
+
+    [JsonPropertyName("rapidTestTechnicianId")]
+    public Guid? RapidTestTechnicianId { get; set; }
+
+    [JsonPropertyName("rapidTestTechnicianName")]
+    public string? RapidTestTechnicianName { get; set; }
+
+    [JsonPropertyName("rapidTestedAt")]
+    public DateTime? RapidTestedAt { get; set; }
 
     [JsonPropertyName("targetVolumeMl")]
     public string? TargetVolumeMl { get; set; }

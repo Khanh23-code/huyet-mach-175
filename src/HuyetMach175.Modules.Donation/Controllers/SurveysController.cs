@@ -122,6 +122,30 @@ public class SurveysController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPut("appointment/{appointmentId:guid}/rapid-test")]
+    [HasPermission("SCREENING_EDIT")]
+    [EndpointSummary("Nhập chỉ số sinh hiệu và kết quả test nhanh sàng lọc (KTV / Bác sĩ)")]
+    [EndpointDescription(
+        "Ghi nhận chỉ số sinh tồn (cân nặng, huyết áp, mạch, thân nhiệt), Hemoglobin, nhóm máu sơ bộ và kết quả test nhanh HBsAg trước khi Bác sĩ kết luận.\n\n" +
+        "**Quy tắc nghiệp vụ:**\n" +
+        "- Giữ nguyên trạng thái sàng lọc là `PENDING` để Bác sĩ (`SCREENING_APPROVE`) thẩm định và đưa ra kết luận cuối cùng.\n" +
+        "- Ghi nhận `rapidTestTechnicianId` và `rapidTestedAt`.\n" +
+        "- Nếu `rapidHbsAgNegative == false` (HBsAg dương tính), hệ thống tự động gắn cờ **Cấm hiến vĩnh viễn** trên hồ sơ người hiến theo TT 26/2013/TT-BYT.\n\n" +
+        "**Yêu cầu quyền truy cập:** Bearer Token với quyền **SCREENING_EDIT** (`PHLEBOTOMIST`, `SCREENING_DOCTOR`).")]
+    [ProducesResponseType(typeof(SurveyDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateRapidTest(
+        [FromRoute] Guid appointmentId,
+        [FromBody] UpdateRapidTestRequest request)
+    {
+        var technicianId = User.GetUserId();
+        var result = await _surveysService.UpdateRapidTestAsync(appointmentId, request, technicianId);
+        return Ok(result);
+    }
+
     [HttpPut("appointment/{appointmentId:guid}/clinical")]
     [HasPermission("SCREENING_APPROVE")]
     [EndpointSummary("Cập nhật kết quả khám lâm sàng và kết luận sàng lọc")]

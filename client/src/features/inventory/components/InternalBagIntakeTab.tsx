@@ -192,7 +192,7 @@ export default function InternalBagIntakeTab() {
                         type="success"
                         showIcon
                         title={`Đã tiếp nhận túi ${result.barcode} (${result.receivedTemperature}°C)`}
-                        description={`Túi đã chuyển sang trạng thái Chờ xét nghiệm (READY_TESTING) tại ${result.storageLocationName}.`}
+                        description={`Túi đã chuyển sang trạng thái Chờ xét nghiệm tại ${result.storageLocationName}.`}
                     />
                 )}
             </SectionCard>

@@ -42,4 +42,16 @@ public class SurveyDonorSummaryDto
 
     [JsonPropertyName("isEligible84Days")]
     public bool IsEligible84Days { get; set; }
+
+    [JsonPropertyName("isPermanentlyDeferred")]
+    public bool IsPermanentlyDeferred { get; set; }
+
+    [JsonPropertyName("deferredUntil")]
+    public DateOnly? DeferredUntil { get; set; }
+
+    [JsonPropertyName("deferralReasonCode")]
+    public string? DeferralReasonCode { get; set; }
+
+    [JsonPropertyName("permanentDeferralReason")]
+    public string? PermanentDeferralReason { get; set; }
 }
