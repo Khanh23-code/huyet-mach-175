@@ -16,6 +16,17 @@ public class RegisterExternalBloodBagRequest
     [JsonPropertyName("externalCode")]
     public string ExternalCode { get; set; } = string.Empty;
 
+    [JsonPropertyName("componentTypeCode")]
+    public ComponentCode ComponentTypeCode { get; set; } = ComponentCode.WB;
+
+    [MaxLength(30, ErrorMessage = "Mã DIN đơn vị ngoài tối đa 30 ký tự.")]
+    [JsonPropertyName("externalDin")]
+    public string? ExternalDin { get; set; }
+
+    [MaxLength(20, ErrorMessage = "Mã sản phẩm đơn vị ngoài tối đa 20 ký tự.")]
+    [JsonPropertyName("externalProductCode")]
+    public string? ExternalProductCode { get; set; }
+
     [Required(ErrorMessage = "Nhóm máu ABO là bắt buộc.")]
     [JsonPropertyName("bloodType")]
     public BloodType? BloodType { get; set; }
@@ -24,13 +35,16 @@ public class RegisterExternalBloodBagRequest
     [JsonPropertyName("rhFactor")]
     public RhFactor? RhFactor { get; set; }
 
-    [Range(100, 600, ErrorMessage = "Thể tích phải từ 100 đến 600 ml.")]
+    [Range(30, 600, ErrorMessage = "Thể tích phải từ 30 đến 600 ml.")]
     [JsonPropertyName("volumeMl")]
     public int VolumeMl { get; set; }
 
     [Required(ErrorMessage = "Thời gian thu thập là bắt buộc.")]
     [JsonPropertyName("collectedAt")]
     public DateTime CollectedAt { get; set; }
+
+    [JsonPropertyName("expiredAt")]
+    public DateTime? ExpiredAt { get; set; }
 
     [Required(ErrorMessage = "Nhiệt độ tiếp nhận là bắt buộc.")]
     [JsonPropertyName("receivedTemperature")]
@@ -39,4 +53,8 @@ public class RegisterExternalBloodBagRequest
     [Required(ErrorMessage = "Vị trí lưu trữ là bắt buộc.")]
     [JsonPropertyName("storageLocationId")]
     public Guid StorageLocationId { get; set; }
+
+    [MaxLength(500, ErrorMessage = "Ghi chú kiểm tra tiếp nhận tối đa 500 ký tự.")]
+    [JsonPropertyName("intakeInspectionNote")]
+    public string? IntakeInspectionNote { get; set; }
 }

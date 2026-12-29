@@ -98,6 +98,16 @@ public static class InventorySeeder
             },
             new StorageLocation
             {
+                RefrigeratorName = "Tủ đông biệt trữ huyết tương 1",
+                ShelfNumber = "Ngăn BT-FFP1",
+                TargetTemperature = -25.0m,
+                Zone = StorageZone.QUARANTINE,
+                MaxCapacity = 40,
+                IsFull = false,
+                IsActive = true
+            },
+            new StorageLocation
+            {
                 RefrigeratorName = "Tủ cách ly chờ hủy 1",
                 ShelfNumber = "Ngăn CH1",
                 TargetTemperature = 4.0m,

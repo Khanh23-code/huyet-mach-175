@@ -11,4 +11,6 @@ public interface IBloodBagsService
     Task<TransitionBagStatusResponse> TransitionStatusAsync(TransitionBagStatusRequest request, Guid userId, string? ipAddress);
     Task<RecentStatusLogsResponse> GetRecentStatusLogsAsync(int limit);
     Task<RegisterExternalBloodBagResponse> RegisterExternalBloodBagAsync(RegisterExternalBloodBagRequest request, Guid userId, string? ipAddress);
+    Task<PagedResult<ExternalPendingRetypingDto>> GetExternalPendingRetypingAsync(string? search, int pageNumber, int pageSize);
+    Task<ConfirmExternalBloodGroupResponse> ConfirmExternalBloodGroupAsync(Guid bagId, ConfirmExternalBloodGroupRequest request, Guid userId, string? ipAddress);
 }

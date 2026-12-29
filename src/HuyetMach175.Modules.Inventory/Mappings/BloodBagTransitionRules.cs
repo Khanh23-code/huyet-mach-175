@@ -12,9 +12,11 @@ public sealed record BloodBagUnlockContext(
     bool HasPassedLabTest,
     bool HasDiscardReturn,
     bool HasPendingReturnInspection,
-    bool IsExternalBag)
+    bool IsExternalBag,
+    bool IsConfirmatoryTyped = false,
+    bool IsTtiBlocked = false)
 {
-    public static readonly BloodBagUnlockContext Empty = new(false, false, false, false, false, false);
+    public static readonly BloodBagUnlockContext Empty = new(false, false, false, false, false, false, false, false);
 
     public string? GetUnlockBlockReason(BagStatus? targetStatus = null)
     {
@@ -23,24 +25,32 @@ public sealed record BloodBagUnlockContext(
             return "Túi máu đang nằm trong một biên bản tiêu hủy đang chờ xử lý. Vui lòng hoàn tất hoặc rút biên bản tiêu hủy trước khi mở khóa.";
         }
 
-        if (HasFailedOrPositiveLabTest)
+        if (IsTtiBlocked || HasFailedOrPositiveLabTest)
         {
-            return "Túi máu có kết quả xét nghiệm sàng lọc KHÔNG ĐẠT (FAILED) hoặc dương tính tác nhân truyền nhiễm (TTI). Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
+            return "Túi máu có kết quả xét nghiệm sàng lọc KHÔNG ĐẠT hoặc dương tính tác nhân truyền nhiễm. Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
         }
 
         if (HasDiscardReturn)
         {
-            return "Túi máu đã bị kiểm định hoàn trả kết luận TIÊU HỦY (DISCARD). Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
+            return "Túi máu đã bị kiểm định hoàn trả kết luận TIÊU HỦY. Tuyệt đối cấm mở khóa; bắt buộc lập biên bản tiêu hủy.";
         }
 
         if (HasPendingReturnInspection)
         {
-            return "Túi máu đang nằm trong phiếu hoàn trả chờ kiểm định (PENDING_INSPECTION). Vui lòng xử lý qua màn hình Kiểm định hoàn trả thay vì mở khóa thủ công.";
+            return "Túi máu đang nằm trong phiếu hoàn trả chờ kiểm định. Vui lòng xử lý qua màn hình Kiểm định hoàn trả thay vì mở khóa thủ công.";
         }
 
-        if (targetStatus == BagStatus.AVAILABLE && !HasPassedLabTest && !IsExternalBag)
+        if (targetStatus == BagStatus.AVAILABLE)
         {
-            return "Túi máu chưa có kết quả xét nghiệm sàng lọc ĐẠT (PASSED), không thể mở khóa trực tiếp sang Sẵn sàng (AVAILABLE). Chỉ có thể chuyển về Chờ xét nghiệm (READY_TESTING).";
+            if (IsExternalBag && !IsConfirmatoryTyped)
+            {
+                return "Túi máu nguồn ngoài chưa hoàn tất định nhóm máu xác nhận lại khớp nhãn gốc, chưa thể mở khóa đưa vào kho sẵn sàng.";
+            }
+
+            if (!HasPassedLabTest && !IsExternalBag)
+            {
+                return "Túi máu chưa có kết quả xét nghiệm sàng lọc ĐẠT đã được phê duyệt, không thể mở khóa trực tiếp sang Sẵn sàng. Chỉ có thể chuyển về Chờ xét nghiệm.";
+            }
         }
 
         return null;
@@ -142,6 +152,16 @@ public static class BloodBagTransitionRules
                 throw new HttpException(StatusCodes.Status400BadRequest,
                     "Bắt buộc nhập ghi chú (lý do thẩm định) khi mở khóa túi máu từ trạng thái Tạm khóa (LOCKED).");
             }
+        }
+
+        // Chốt chặn 8b: Túi nguồn ngoài phải hoàn tất định nhóm xác nhận lại trước khi vào kho sẵn sàng
+        if (targetStatus == BagStatus.AVAILABLE &&
+            (bag.IsExternal || !string.IsNullOrWhiteSpace(bag.ExternalUnitName)) &&
+            !bag.IsConfirmatoryTyped)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Túi máu nguồn ngoài chưa hoàn tất bước Định nhóm máu xác nhận lại khớp nhãn gốc, không thể đưa vào kho sẵn sàng.");
         }
 
         // Chốt chặn 9: State Machine whitelist (không wildcard, không đường vòng cấp phát)

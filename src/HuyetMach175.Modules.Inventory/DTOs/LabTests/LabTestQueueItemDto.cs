@@ -35,6 +35,15 @@ public class LabTestQueueItemDto
     [JsonPropertyName("expectedBloodGroup")]
     public string ExpectedBloodGroup { get; set; } = string.Empty;
 
+    [JsonPropertyName("isDonorLabConfirmedBloodGroup")]
+    public bool IsDonorLabConfirmedBloodGroup { get; set; }
+
+    [JsonPropertyName("donorConfirmedBloodGroup")]
+    public string? DonorConfirmedBloodGroup { get; set; }
+
+    [JsonPropertyName("isExternal")]
+    public bool IsExternal { get; set; }
+
     [JsonPropertyName("storageLocationId")]
     public Guid? StorageLocationId { get; set; }
 

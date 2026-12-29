@@ -7,9 +7,11 @@ using HuyetMach175.Modules.Inventory.DTOs.Common;
 using HuyetMach175.Modules.Inventory.Mappings;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
+using HuyetMach175.SharedKernel.Notifications;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using HuyetMach175.Modules.Inventory.Processing;
 
 namespace HuyetMach175.Modules.Inventory.Services;
@@ -18,11 +20,19 @@ public class BloodBagsService : IBloodBagsService
 {
     private readonly ApplicationDbContext _context;
     private readonly IMemoryCache? _cache;
+    private readonly INotificationIngestionService? _notificationService;
+    private readonly ILogger<BloodBagsService>? _logger;
 
-    public BloodBagsService(ApplicationDbContext context, IMemoryCache? cache = null)
+    public BloodBagsService(
+        ApplicationDbContext context,
+        IMemoryCache? cache = null,
+        INotificationIngestionService? notificationService = null,
+        ILogger<BloodBagsService>? logger = null)
     {
         _context = context;
         _cache = cache;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task<ReceiveBloodBagResponse> ReceiveBloodBagAsync(ReceiveBloodBagRequest request, Guid userId, string? ipAddress)
@@ -198,10 +208,7 @@ public class BloodBagsService : IBloodBagsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Đơn vị cung cấp và mã túi của đơn vị ngoài không được để trống.");
         }
 
-        if (request.ReceivedTemperature < 2.0m || request.ReceivedTemperature > 10.0m)
-        {
-            throw new HttpException(StatusCodes.Status400BadRequest, $"Nhiệt độ tiếp nhận không đạt chuẩn an toàn ({request.ReceivedTemperature:0.#}°C). Phải nằm trong khoảng từ 2.0°C đến 10.0°C.");
-        }
+        ValidateExternalIntakeTemperature(request.ComponentTypeCode, request.ReceivedTemperature);
 
         var now = DateTime.UtcNow;
         var collectedAt = ToUtc(request.CollectedAt);
@@ -211,24 +218,32 @@ public class BloodBagsService : IBloodBagsService
             throw new HttpException(StatusCodes.Status400BadRequest, "Thời gian thu thập không được ở tương lai.");
         }
 
-        var wb = await _context.BloodComponentTypes
-            .FirstOrDefaultAsync(ct => ct.TypeCode == ComponentCode.WB);
+        var componentType = await _context.BloodComponentTypes
+            .FirstOrDefaultAsync(ct => ct.TypeCode == request.ComponentTypeCode);
 
-        if (wb == null)
+        if (componentType == null)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Hệ thống chưa thiết lập loại chế phẩm máu toàn phần (WB).");
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Hệ thống chưa thiết lập loại chế phẩm '{request.ComponentTypeCode}'.");
         }
 
-        var expiredAt = collectedAt.AddDays(wb.LifeDays);
+        var expiredAt = request.ExpiredAt.HasValue
+            ? ToUtc(request.ExpiredAt.Value)
+            : collectedAt.AddDays(componentType.LifeDays);
+
+        if (expiredAt <= collectedAt)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Hạn sử dụng phải lớn hơn thời gian thu thập.");
+        }
+
         if (expiredAt <= now)
         {
-            throw new HttpException(StatusCodes.Status400BadRequest, "Túi máu đã quá hạn sử dụng theo thời gian thu thập, không thể tiếp nhận.");
+            throw new HttpException(StatusCodes.Status400BadRequest, "Túi máu đã quá hạn sử dụng, không thể tiếp nhận.");
         }
 
         var location = await _context.StorageLocations
             .FirstOrDefaultAsync(l => l.LocationId == request.StorageLocationId);
 
-        await ValidateIntakeLocationAsync(location, request.StorageLocationId, wb, "tiếp nhận ngoài viện");
+        await ValidateIntakeLocationAsync(location, request.StorageLocationId, componentType, "tiếp nhận ngoài viện");
 
         var locationName = $"{location!.RefrigeratorName} - {location.ShelfNumber}";
 
@@ -246,6 +261,9 @@ public class BloodBagsService : IBloodBagsService
 
         var bloodType = request.BloodType!.Value;
         var rhFactor = request.RhFactor!.Value;
+        var externalDin = string.IsNullOrWhiteSpace(request.ExternalDin) ? null : request.ExternalDin.Trim();
+        var externalProductCode = string.IsNullOrWhiteSpace(request.ExternalProductCode) ? null : request.ExternalProductCode.Trim();
+        var inspectionNote = string.IsNullOrWhiteSpace(request.IntakeInspectionNote) ? null : request.IntakeInspectionNote.Trim();
 
         var bag = new BloodBag
         {
@@ -253,7 +271,7 @@ public class BloodBagsService : IBloodBagsService
             Barcode = $"EXT-TMP-{Guid.NewGuid():N}",
             SessionId = null,
             ParentBagId = null,
-            ComponentTypeId = wb.ComponentTypeId,
+            ComponentTypeId = componentType.ComponentTypeId,
             LocationId = location.LocationId,
             BloodType = bloodType,
             RhFactor = rhFactor,
@@ -261,8 +279,15 @@ public class BloodBagsService : IBloodBagsService
             CollectedAt = collectedAt,
             ExpiredAt = expiredAt,
             Status = BagStatus.READY_TESTING,
+            IsExternal = true,
             ExternalUnitName = unitName,
             ExternalCode = externalCode,
+            ExternalDin = externalDin,
+            ExternalProductCode = externalProductCode,
+            Din = externalDin,
+            ReceivedTemperature = request.ReceivedTemperature,
+            IsConfirmatoryTyped = false,
+            IntakeInspectionNote = inspectionNote,
             CreatedAt = now
         };
 
@@ -278,7 +303,7 @@ public class BloodBagsService : IBloodBagsService
             var bloodGroup = InventoryProcessing.FormatBloodGroup(bloodType, rhFactor);
 
             var externalChangeReason = AuditLogHelper.TruncateSafe(
-                $"Tiếp nhận túi máu ngoài từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ bàn giao: {request.ReceivedTemperature:0.#}°C. Vị trí lưu trữ: {locationName}.");
+                $"Tiếp nhận túi máu nguồn ngoài ({componentType.TypeName}) từ '{unitName}' (mã gốc: {externalCode}). Nhiệt độ: {request.ReceivedTemperature:0.#}°C. Vị trí: {locationName}.");
 
             var externalAuditLog = new AuditLog
             {
@@ -289,11 +314,14 @@ public class BloodBagsService : IBloodBagsService
                 NewState = JsonSerializer.Serialize(new
                 {
                     barcode = bag.Barcode,
+                    componentType = componentType.TypeCode.ToString(),
                     status = BagStatus.READY_TESTING.ToString(),
                     bloodGroup,
                     volumeMl = bag.VolumeMl,
                     externalUnitName = unitName,
                     externalCode,
+                    externalDin,
+                    externalProductCode,
                     locationId = location.LocationId,
                     receivedTemperature = request.ReceivedTemperature
                 }),
@@ -322,12 +350,17 @@ public class BloodBagsService : IBloodBagsService
             {
                 BagId = bag.BagId,
                 Barcode = bag.Barcode,
-                ComponentTypeName = wb.TypeName,
+                ComponentTypeCode = componentType.TypeCode.ToString(),
+                ComponentTypeName = componentType.TypeName,
                 BloodGroup = bloodGroup,
                 VolumeMl = bag.VolumeMl,
                 Status = bag.Status.ToString(),
                 ExternalUnitName = unitName,
                 ExternalCode = externalCode,
+                ExternalDin = externalDin,
+                ExternalProductCode = externalProductCode,
+                IsConfirmatoryTyped = false,
+                IntakeInspectionNote = inspectionNote,
                 StorageLocationId = location.LocationId,
                 StorageLocationName = locationName,
                 ReceivedTemperature = request.ReceivedTemperature,
@@ -335,12 +368,305 @@ public class BloodBagsService : IBloodBagsService
                 ExpiredAt = bag.ExpiredAt,
                 ReceivedAt = now,
                 ReceivedBy = userId,
-                Message = $"Đã khởi tạo mã {bag.Barcode}. Túi máu ở trạng thái READY_TESTING, sẵn sàng xét nghiệm."
+                Message = $"Đã tiếp nhận túi {componentType.TypeName} mã {bag.Barcode}. Túi đang ở kho Biệt trữ chờ định nhóm máu xác nhận lại."
             };
         }
         catch (DbUpdateException)
         {
             throw new HttpException(StatusCodes.Status409Conflict, $"Không thể lưu túi máu: mã '{externalCode}' của đơn vị '{unitName}' có thể vừa được tiếp nhận bởi người khác.");
+        }
+    }
+
+    public async Task<PagedResult<ExternalPendingRetypingDto>> GetExternalPendingRetypingAsync(string? search, int pageNumber, int pageSize)
+    {
+        if (pageNumber < 1)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Số trang phải lớn hơn hoặc bằng 1.");
+        }
+
+        if (pageSize < 1 || pageSize > 100)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Kích thước trang phải từ 1 đến 100.");
+        }
+
+        var now = DateTime.UtcNow;
+
+        var query = _context.BloodBags
+            .AsNoTracking()
+            .Include(b => b.ComponentType)
+            .Include(b => b.Location)
+            .Where(b =>
+                (b.IsExternal || b.ExternalUnitName != null) &&
+                !b.IsConfirmatoryTyped &&
+                b.Status == BagStatus.READY_TESTING);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var kw = search.Trim();
+            query = query.Where(b =>
+                EF.Functions.ILike(b.Barcode, $"%{kw}%") ||
+                (b.ExternalUnitName != null && EF.Functions.ILike(b.ExternalUnitName, $"%{kw}%")) ||
+                (b.ExternalCode != null && EF.Functions.ILike(b.ExternalCode, $"%{kw}%")) ||
+                (b.ExternalDin != null && EF.Functions.ILike(b.ExternalDin, $"%{kw}%")));
+        }
+
+        var totalCount = await query.CountAsync();
+
+        var bags = await query
+            .OrderBy(b => b.ExpiredAt)
+            .ThenByDescending(b => b.CreatedAt)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        var items = bags.Select(b => new ExternalPendingRetypingDto
+        {
+            BagId = b.BagId,
+            Barcode = b.Barcode,
+            ExternalUnitName = b.ExternalUnitName ?? string.Empty,
+            ExternalCode = b.ExternalCode ?? string.Empty,
+            ExternalDin = b.ExternalDin,
+            ExternalProductCode = b.ExternalProductCode,
+            ComponentTypeCode = b.ComponentType?.TypeCode.ToString() ?? string.Empty,
+            ComponentTypeName = b.ComponentType?.TypeName ?? string.Empty,
+            LabelBloodType = b.BloodType.ToString(),
+            LabelRhFactor = b.RhFactor.ToString(),
+            LabelBloodGroup = BloodBagMappings.FormatBloodGroup(b.BloodType, b.RhFactor),
+            VolumeMl = b.VolumeMl,
+            ReceivedTemperature = b.ReceivedTemperature,
+            StorageLocationName = b.Location != null ? $"{b.Location.RefrigeratorName} - {b.Location.ShelfNumber}" : null,
+            CollectedAt = b.CollectedAt,
+            ExpiredAt = b.ExpiredAt,
+            IntakeInspectionNote = b.IntakeInspectionNote,
+            IsExpired = b.ExpiredAt <= now
+        }).ToList();
+
+        return new PagedResult<ExternalPendingRetypingDto>
+        {
+            Items = items,
+            TotalCount = totalCount,
+            PageNumber = pageNumber,
+            PageSize = pageSize
+        };
+    }
+
+    public async Task<ConfirmExternalBloodGroupResponse> ConfirmExternalBloodGroupAsync(
+        Guid bagId,
+        ConfirmExternalBloodGroupRequest request,
+        Guid userId,
+        string? ipAddress)
+    {
+        if (bagId == Guid.Empty)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "ID túi máu không hợp lệ.");
+        }
+
+        if (!request.AboForward.HasValue || !request.AboReverse.HasValue || !request.ConfirmedRhFactor.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc nhập đầy đủ định nhóm ABO 2 phương pháp và yếu tố Rh.");
+        }
+
+        if (request.AboForward.Value != request.AboReverse.Value)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Bất đồng định nhóm ABO 2 phương pháp: Huyết thanh mẫu ({request.AboForward.Value}) khác Hồng cầu mẫu ({request.AboReverse.Value}).");
+        }
+
+        if (request.ConfirmedRhFactor.Value == RhFactor.NEGATIVE && !request.WeakDResult.HasValue)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                "Khi định nhóm Rh âm tính (-), bắt buộc nhập kết quả xét nghiệm Weak D.");
+        }
+
+        var bag = await _context.BloodBags
+            .Include(b => b.ComponentType)
+            .Include(b => b.Location)
+            .FirstOrDefaultAsync(b => b.BagId == bagId);
+
+        if (bag == null)
+        {
+            throw new HttpException(StatusCodes.Status404NotFound, $"Không tìm thấy túi máu #{bagId}.");
+        }
+
+        if (!bag.IsExternal && string.IsNullOrWhiteSpace(bag.ExternalUnitName))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Chức năng định nhóm xác nhận lại chỉ áp dụng cho túi máu nguồn ngoài.");
+        }
+
+        if (bag.IsConfirmatoryTyped)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu '{bag.Barcode}' đã được định nhóm xác nhận trước đó.");
+        }
+
+        if (bag.Status != BagStatus.READY_TESTING)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Chỉ túi máu nguồn ngoài đang chờ xét nghiệm mới có thể thực hiện định nhóm xác nhận lại.");
+        }
+
+        var now = DateTime.UtcNow;
+        if (bag.ExpiredAt <= now)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, $"Túi máu '{bag.Barcode}' đã hết hạn sử dụng.");
+        }
+
+        var effectiveAbo = request.AboForward.Value;
+        var effectiveRh = request.ConfirmedRhFactor.Value == RhFactor.NEGATIVE && request.WeakDResult == TestResult.POSITIVE
+            ? RhFactor.POSITIVE
+            : request.ConfirmedRhFactor.Value;
+
+        var labelGroup = BloodBagMappings.FormatBloodGroup(bag.BloodType, bag.RhFactor);
+        var confirmedGroup = BloodBagMappings.FormatBloodGroup(effectiveAbo, effectiveRh);
+        var matched = bag.BloodType == effectiveAbo && bag.RhFactor == effectiveRh && request.WeakDResult != TestResult.GRAYZONE;
+
+        var oldStatus = bag.Status;
+        string changeReason;
+        string userMessage;
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        if (matched)
+        {
+            bag.IsExternal = true;
+            bag.IsConfirmatoryTyped = true;
+            bag.ConfirmatoryTypedBy = userId;
+            bag.ConfirmatoryTypedAt = now;
+            bag.IsLabConfirmedBloodGroup = true;
+            bag.Status = BagStatus.TESTED_PASSED;
+            changeReason = $"Định nhóm xác nhận lại túi nguồn ngoài {bag.Barcode} KHỚP nhãn gốc ({confirmedGroup}). Túi chuyển sang Đạt xét nghiệm để sẵn sàng nhập kho.";
+            userMessage = $"Định nhóm xác nhận túi {bag.Barcode} KHỚP nhãn gốc ({confirmedGroup}). Túi đã đủ điều kiện chuyển sang Kho an toàn.";
+        }
+        else
+        {
+            bag.IsExternal = true;
+            bag.IsConfirmatoryTyped = false;
+            bag.Status = BagStatus.LOCKED;
+            bag.BlockReasonCode = "EXTERNAL_RETYPING_MISMATCH";
+            bag.DiscardReason = $"Lệch nhóm máu khi định nhóm xác nhận lại túi nguồn ngoài: nhãn gốc ghi {labelGroup}, kết quả định nhóm lại là {confirmedGroup}.";
+            changeReason = $"CẢNH BÁO LỆCH NHÓM MÁU TÚI NGUỒN NGOÀI: Túi {bag.Barcode} (từ {bag.ExternalUnitName}, mã gốc {bag.ExternalCode}) ghi {labelGroup} nhưng định nhóm lại là {confirmedGroup}. Túi đã bị KHÓA ngay lập tức.";
+            userMessage = $"CẢNH BÁO: Kết quả định nhóm lại ({confirmedGroup}) LỆCH so với nhãn gốc ({labelGroup})! Túi máu {bag.Barcode} đã bị KHÓA cách ly để điều tra và phản hồi đơn vị cung cấp.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Notes))
+        {
+            changeReason = AuditLogHelper.TruncateSafe($"{changeReason} Ghi chú: {request.Notes.Trim()}", 500) ?? changeReason;
+        }
+
+        var auditLog = new AuditLog
+        {
+            TableName = "blood_bags",
+            RecordId = bag.BagId,
+            ActionType = ActionType.STATUS_CHANGE,
+            OldState = JsonSerializer.Serialize(new { status = oldStatus.ToString(), labelBloodGroup = labelGroup, isConfirmatoryTyped = false }),
+            NewState = JsonSerializer.Serialize(new
+            {
+                status = bag.Status.ToString(),
+                confirmedBloodGroup = confirmedGroup,
+                matched,
+                isConfirmatoryTyped = bag.IsConfirmatoryTyped,
+                blockReasonCode = bag.BlockReasonCode
+            }),
+            PerformedBy = userId,
+            IpAddress = ipAddress,
+            ChangeReason = AuditLogHelper.TruncateSafe(changeReason),
+            CreatedAt = now
+        };
+        _context.AuditLogs.Add(auditLog);
+        await _context.SaveChangesAsync();
+
+        _context.BloodBagStatusLogs.Add(AuditLogHelper.CreateBagStatusLog(
+            bag.BagId,
+            oldStatus,
+            bag.Status,
+            userId,
+            auditLog.LogId,
+            AuditLogHelper.TruncateSafe(changeReason),
+            now,
+            reasonCode: matched ? "EXTERNAL_RETYPING_MATCHED" : "EXTERNAL_RETYPING_MISMATCH"));
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        if (!matched && _notificationService != null)
+        {
+            try
+            {
+                await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                    Title: $"[KHẨN] Túi nguồn ngoài {bag.Barcode} lệch nhóm máu khi định nhóm lại",
+                    Content: $"Túi {bag.Barcode} (đơn vị cung cấp: {bag.ExternalUnitName}, mã gốc: {bag.ExternalCode}) ghi nhãn {labelGroup} nhưng định nhóm xác nhận lại là {confirmedGroup}. Túi đã bị khóa cách ly ngay lập tức.",
+                    NotificationType: "EXTERNAL_RETYPING_MISMATCH",
+                    SourceModule: "Inventory",
+                    RoleCodes: new[] { "BB_HEAD", "INVENTORY_TECH" },
+                    PermissionCode: "INVENTORY_EDIT",
+                    SourceEventId: bag.BagId,
+                    DeduplicationKeyPrefix: $"external-retype-mismatch:{bag.BagId}",
+                    ResourceType: "BLOOD_BAG",
+                    ResourceId: bag.BagId,
+                    ActionPath: "/inventory/stock",
+                    Priority: NotificationPriority.Critical,
+                    EnqueueEmail: true,
+                    EmailCategoryLabel: "Cảnh báo lệch nhóm máu nguồn ngoài",
+                    EmailCtaLabel: "Kiểm tra túi bị khóa",
+                    RequiresAck: true));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể gửi thông báo lệch nhóm máu túi nguồn ngoài {Barcode}.", bag.Barcode);
+            }
+        }
+
+        var userName = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync();
+
+        return new ConfirmExternalBloodGroupResponse
+        {
+            BagId = bag.BagId,
+            Barcode = bag.Barcode,
+            LabelBloodGroup = labelGroup,
+            ConfirmedBloodGroup = confirmedGroup,
+            Matched = matched,
+            NewStatus = bag.Status.ToString(),
+            ConfirmatoryTypedAt = now,
+            ConfirmatoryTypedByName = userName ?? $"KTV #{userId}",
+            Message = userMessage
+        };
+    }
+
+    private static void ValidateExternalIntakeTemperature(ComponentCode componentCode, decimal temperature)
+    {
+        switch (componentCode)
+        {
+            case ComponentCode.WB:
+            case ComponentCode.PRBC:
+                if (temperature < 2.0m || temperature > 10.0m)
+                {
+                    throw new HttpException(
+                        StatusCodes.Status400BadRequest,
+                        $"Nhiệt độ tiếp nhận ({temperature:0.#}°C) không đạt chuẩn vận chuyển 2.0°C – 10.0°C cho máu toàn phần / khối hồng cầu.");
+                }
+                break;
+
+            case ComponentCode.PLT:
+                if (temperature < 20.0m || temperature > 24.0m)
+                {
+                    throw new HttpException(
+                        StatusCodes.Status400BadRequest,
+                        $"Nhiệt độ tiếp nhận ({temperature:0.#}°C) không đạt chuẩn vận chuyển 20.0°C – 24.0°C cho khối tiểu cầu.");
+                }
+                break;
+
+            case ComponentCode.FFP:
+                if (temperature > -18.0m || temperature < -80.0m)
+                {
+                    throw new HttpException(
+                        StatusCodes.Status400BadRequest,
+                        $"Nhiệt độ tiếp nhận ({temperature:0.#}°C) không đạt chuẩn bảo quản đông lạnh (≤ -18.0°C) cho huyết tương tươi đông lạnh.");
+                }
+                break;
         }
     }
 
@@ -452,17 +778,26 @@ public class BloodBagsService : IBloodBagsService
                 tr.HbvResult,
                 tr.HcvResult,
                 tr.SyphilisResult,
-                tr.IrregularAntibody
+                tr.MalariaResult,
+                tr.IrregularAntibody,
+                tr.NatHiv,
+                tr.NatHbv,
+                tr.NatHcv,
+                tr.ApprovedAt
             })
             .ToListAsync();
 
-        var hasFailedOrPositiveLabTest = labTests.Any(tr =>
+        var hasFailedOrPositiveLabTest = bag.IsTtiBlocked || labTests.Any(tr =>
             tr.OverallConclusion == OverallConclusion.FAILED ||
             tr.HivResult == TestResult.POSITIVE ||
             tr.HbvResult == TestResult.POSITIVE ||
             tr.HcvResult == TestResult.POSITIVE ||
             tr.SyphilisResult == TestResult.POSITIVE ||
-            tr.IrregularAntibody == TestResult.POSITIVE);
+            tr.MalariaResult == TestResult.POSITIVE ||
+            tr.IrregularAntibody == TestResult.POSITIVE ||
+            tr.NatHiv == TestResult.POSITIVE ||
+            tr.NatHbv == TestResult.POSITIVE ||
+            tr.NatHcv == TestResult.POSITIVE);
 
         var hasPassedLabTest = !hasFailedOrPositiveLabTest &&
             labTests.Any(tr => tr.OverallConclusion == OverallConclusion.PASSED);
@@ -475,7 +810,7 @@ public class BloodBagsService : IBloodBagsService
 
         var hasDiscardReturn = returnActions.Any(a => a == ReturnFinalAction.DISCARD);
         var hasPendingReturnInspection = returnActions.Any(a => a == ReturnFinalAction.PENDING_INSPECTION);
-        var isExternalBag = !string.IsNullOrWhiteSpace(bag.ExternalUnitName);
+        var isExternalBag = bag.IsExternal || !string.IsNullOrWhiteSpace(bag.ExternalUnitName);
 
         return new BloodBagUnlockContext(
             hasActiveDisposal,
@@ -483,7 +818,9 @@ public class BloodBagsService : IBloodBagsService
             hasPassedLabTest,
             hasDiscardReturn,
             hasPendingReturnInspection,
-            isExternalBag);
+            isExternalBag,
+            bag.IsConfirmatoryTyped,
+            bag.IsTtiBlocked);
     }
 
     public async Task<TransitionBagStatusResponse> TransitionStatusAsync(TransitionBagStatusRequest request, Guid userId, string? ipAddress)

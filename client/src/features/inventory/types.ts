@@ -49,23 +49,33 @@ export interface ReceiveBloodBagResponse {
 export interface RegisterExternalRequest {
     externalUnitName: string
     externalCode: string
+    componentTypeCode: ComponentCode
+    externalDin?: string
+    externalProductCode?: string
     bloodType: 'A' | 'B' | 'AB' | 'O'
     rhFactor: 'POSITIVE' | 'NEGATIVE'
     volumeMl: number
     collectedAt: string // ISO UTC
+    expiredAt?: string // ISO UTC
     receivedTemperature: number
     storageLocationId: string
+    intakeInspectionNote?: string
 }
 
 export interface RegisterExternalResponse {
     bagId: string
     barcode: string
+    componentTypeCode?: string
     componentTypeName: string
     bloodGroup: string
     volumeMl: number
     status: string
     externalUnitName: string
     externalCode: string
+    externalDin?: string | null
+    externalProductCode?: string | null
+    isConfirmatoryTyped?: boolean
+    intakeInspectionNote?: string | null
     storageLocationId: string
     storageLocationName: string
     receivedTemperature: number

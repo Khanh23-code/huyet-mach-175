@@ -167,17 +167,7 @@ public class BloodBagsController : ControllerBase
 
     [HttpPost("external")]
     [HasPermission("INVENTORY_EDIT")]
-    [EndpointSummary("Khởi tạo mã định danh cho túi máu tiếp nhận từ đơn vị ngoài")]
-    [EndpointDescription(
-        "Tạo túi máu toàn phần (WB) nhận từ đơn vị ngoài, sinh barcode `EXT-{yyyyMMdd}-{BagId:D6}`, lưu vào tủ và chuyển thẳng sang READY_TESTING.\n\n" +
-        "**Quy tắc nghiệp vụ:**\n" +
-        "- Bắt buộc: đơn vị cung cấp, mã túi gốc của đơn vị ngoài (chống nhận trùng theo cặp đơn vị + mã), nhóm máu, thể tích, thời gian thu thập, nhiệt độ tiếp nhận (2.0 đến 10.0°C), vị trí lưu trữ.\n" +
-        "- Hạn dùng = thời gian thu thập + `life_days` của WB. Từ chối nếu đã quá hạn.\n" +
-        "- Vị trí lưu trữ phải đang hoạt động, chưa đầy và có nhiệt độ mục tiêu phù hợp với WB.\n" +
-        "- Nhóm máu khai báo chỉ là dự kiến, xét nghiệm sẽ khẳng định lại.\n" +
-        "- Ghi `audit_logs` (INSERT).\n\n" +
-        "**Yêu cầu quyền truy cập:** **INVENTORY_EDIT**.\n\n" +
-        "**HTTP Response:** 200 OK, 400 dữ liệu không hợp lệ, 404 không thấy vị trí, 409 trùng mã túi ngoài.")]
+    [EndpointSummary("Tiếp nhận túi máu nguồn ngoài đa chế phẩm (WB, PRBC, FFP, PLT)")]
     [ProducesResponseType(typeof(RegisterExternalBloodBagResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -189,6 +179,40 @@ public class BloodBagsController : ControllerBase
         var userId = User.GetUserId();
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var result = await _bloodBagsService.RegisterExternalBloodBagAsync(request, userId, ipAddress);
+        return Ok(result);
+    }
+
+    [HttpGet("external/pending-retyping")]
+    [HasPermission("LAB_VIEW")]
+    [EndpointSummary("Lấy danh sách túi máu nguồn ngoài chờ định nhóm máu xác nhận lại")]
+    [ProducesResponseType(typeof(PagedResult<ExternalPendingRetypingDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetExternalPendingRetyping(
+        [FromQuery] string? search,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 50)
+    {
+        var result = await _bloodBagsService.GetExternalPendingRetypingAsync(search, pageNumber, pageSize);
+        return Ok(result);
+    }
+
+    [HttpPost("{bagId:guid}/confirmatory-typing")]
+    [HasPermission("LAB_EDIT")]
+    [EndpointSummary("Định nhóm máu xác nhận lại (Confirmatory Re-typing) cho túi máu nguồn ngoài")]
+    [ProducesResponseType(typeof(ConfirmExternalBloodGroupResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ConfirmExternalBloodGroup(
+        [FromRoute] Guid bagId,
+        [FromBody] ConfirmExternalBloodGroupRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _bloodBagsService.ConfirmExternalBloodGroupAsync(bagId, request, userId, ipAddress);
         return Ok(result);
     }
 }
