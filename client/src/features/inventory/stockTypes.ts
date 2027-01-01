@@ -270,3 +270,70 @@ export type RelocatableBag = Pick<
     | 'blockReasonCode'
     | 'isTtiBlocked'
 >
+
+export type StockCountStatus = 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+export type StockCountItemMatchStatus = 'MATCHED' | 'MISSING' | 'UNEXPECTED' | 'WRONG_LOCATION'
+
+export interface StockCountSessionSummary {
+    stockCountId: string
+    sessionCode: string
+    locationId?: string | null
+    locationName: string
+    status: StockCountStatus
+    expectedBagsCount: number
+    scannedBagsCount: number
+    matchedBagsCount: number
+    missingBagsCount: number
+    wrongLocationBagsCount: number
+    unexpectedBagsCount: number
+    notes?: string | null
+    startedBy: string
+    startedByName: string
+    startedAt: string
+    completedBy?: string | null
+    completedByName?: string | null
+    completedAt?: string | null
+}
+
+export interface StockCountItem {
+    itemId: string
+    bagId?: string | null
+    barcode: string
+    bloodGroup?: string | null
+    componentTypeName?: string | null
+    volumeMl?: number | null
+    bagStatus?: string | null
+    expectedLocationId?: string | null
+    expectedLocationName?: string | null
+    actualLocationId?: string | null
+    actualLocationName?: string | null
+    matchStatus: StockCountItemMatchStatus
+    scannedAt?: string | null
+    scannedByName?: string | null
+    notes?: string | null
+}
+
+export interface StockCountSessionDetail extends StockCountSessionSummary {
+    items: StockCountItem[]
+    message?: string | null
+}
+
+export interface ScanStockCountResult {
+    scannedItem: StockCountItem
+    session: StockCountSessionDetail
+    message: string
+}
+
+export interface CreateStockCountSessionRequest {
+    locationId?: string | null
+    notes?: string
+}
+
+export interface ScanStockCountBarcodeRequest {
+    barcode: string
+    notes?: string
+}
+
+export interface CloseStockCountSessionRequest {
+    notes?: string
+}

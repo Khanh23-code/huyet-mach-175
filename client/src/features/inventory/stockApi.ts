@@ -9,8 +9,10 @@ import type {
     StorageTemperatureLog,
 } from './types'
 import type {
-    BagQuery, BagScan, BloodBag, BloodComponentTypeConfig, ExpiringQuery, ExpiringSoonBag,
-    InventorySummary, LocationQuery, RelocateRequest, RelocateResponse, StatusLogsResponse,
+    BagQuery, BagScan, BloodBag, BloodComponentTypeConfig, CloseStockCountSessionRequest,
+    CreateStockCountSessionRequest, ExpiringQuery, ExpiringSoonBag, InventorySummary,
+    LocationQuery, RelocateRequest, RelocateResponse, ScanStockCountBarcodeRequest,
+    ScanStockCountResult, StatusLogsResponse, StockCountSessionDetail, StockCountSessionSummary,
     StorageLocationInput, TransitionRequest, TransitionResponse, UpdateBloodComponentTypeRequest,
 } from './stockTypes'
 
@@ -91,4 +93,31 @@ export const componentTypesConfigApi = {
         axiosClient
             .put<BloodComponentTypeConfig>(`/api/inventory/blood-component-types/${id}`, body)
             .then((r) => r.data),
+}
+
+export const stockCountsApi = {
+    list: (params?: { locationId?: string; status?: string; pageNumber?: number; pageSize?: number }) =>
+        axiosClient
+            .get<PagedResult<StockCountSessionSummary>>('/api/inventory/stock-counts', { params })
+            .then((r) => r.data),
+
+    getById: (id: string) =>
+        axiosClient.get<StockCountSessionDetail>(`/api/inventory/stock-counts/${id}`).then((r) => r.data),
+
+    create: (body: CreateStockCountSessionRequest) =>
+        axiosClient.post<StockCountSessionDetail>('/api/inventory/stock-counts', body).then((r) => r.data),
+
+    scan: (id: string, body: ScanStockCountBarcodeRequest) =>
+        axiosClient.post<ScanStockCountResult>(`/api/inventory/stock-counts/${id}/scan`, body).then((r) => r.data),
+
+    removeItem: (id: string, itemId: string) =>
+        axiosClient
+            .delete<StockCountSessionDetail>(`/api/inventory/stock-counts/${id}/items/${itemId}`)
+            .then((r) => r.data),
+
+    complete: (id: string, body: CloseStockCountSessionRequest) =>
+        axiosClient.post<StockCountSessionDetail>(`/api/inventory/stock-counts/${id}/complete`, body).then((r) => r.data),
+
+    cancel: (id: string, body: CloseStockCountSessionRequest) =>
+        axiosClient.post<StockCountSessionDetail>(`/api/inventory/stock-counts/${id}/cancel`, body).then((r) => r.data),
 }

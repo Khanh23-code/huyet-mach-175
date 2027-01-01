@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { parseApiError } from '@/services/apiError'
-import { componentTypesConfigApi, locationsApi, stockApi } from './stockApi'
+import { componentTypesConfigApi, locationsApi, stockApi, stockCountsApi } from './stockApi'
 import {
     acquireOfflineSyncLock,
     isOfflineExpired,
@@ -18,8 +18,9 @@ import type {
     ResolveColdChainIncidentRequest,
 } from './types'
 import type {
-    BagQuery, ExpiringQuery, LocationQuery, OfflineTransition, RelocateRequest, StorageLocationInput,
-    TransitionRequest, UpdateBloodComponentTypeRequest,
+    BagQuery, CloseStockCountSessionRequest, CreateStockCountSessionRequest, ExpiringQuery,
+    LocationQuery, OfflineTransition, RelocateRequest, ScanStockCountBarcodeRequest,
+    StorageLocationInput, TransitionRequest, UpdateBloodComponentTypeRequest,
 } from './stockTypes'
 
 // Mọi key nằm dưới ['inventory', ...] để mutation cũ/mới invalidate chung.
@@ -156,6 +157,69 @@ export const useRelocateBag = () => {
 export const useTransitionBag = () => {
     const done = useInvalidate()
     return useMutation({ mutationFn: (b: TransitionRequest) => stockApi.transition(b), onSuccess: done })
+}
+
+export const useStockCountSessions = (params?: {
+    locationId?: string
+    status?: string
+    pageNumber?: number
+    pageSize?: number
+}) =>
+    useQuery({
+        queryKey: ['inventory', 'stock-counts', params],
+        queryFn: () => stockCountsApi.list(params),
+        placeholderData: keepPreviousData,
+    })
+
+export const useStockCountDetail = (stockCountId: string | null) =>
+    useQuery({
+        queryKey: ['inventory', 'stock-counts', 'detail', stockCountId],
+        queryFn: () => stockCountsApi.getById(stockCountId as string),
+        enabled: Boolean(stockCountId),
+    })
+
+export const useCreateStockCount = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (body: CreateStockCountSessionRequest) => stockCountsApi.create(body),
+        onSuccess: done,
+    })
+}
+
+export const useScanStockCountBarcode = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { stockCountId: string; body: ScanStockCountBarcodeRequest }) =>
+            stockCountsApi.scan(p.stockCountId, p.body),
+        onSuccess: done,
+    })
+}
+
+export const useRemoveStockCountItem = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { stockCountId: string; itemId: string }) =>
+            stockCountsApi.removeItem(p.stockCountId, p.itemId),
+        onSuccess: done,
+    })
+}
+
+export const useCompleteStockCount = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { stockCountId: string; body: CloseStockCountSessionRequest }) =>
+            stockCountsApi.complete(p.stockCountId, p.body),
+        onSuccess: done,
+    })
+}
+
+export const useCancelStockCount = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { stockCountId: string; body: CloseStockCountSessionRequest }) =>
+            stockCountsApi.cancel(p.stockCountId, p.body),
+        onSuccess: done,
+    })
 }
 
 /** Gửi lại các lệnh trong hàng đợi ngoại tuyến (có kiểm tra TTL 2 giờ & khóa đa tab). */

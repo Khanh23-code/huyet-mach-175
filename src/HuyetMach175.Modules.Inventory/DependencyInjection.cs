@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddScoped<ILabTestsService, LabTestsService>();
         services.AddScoped<IBloodProcessingService, BloodProcessingService>();
         services.AddScoped<IBloodDisposalsService, BloodDisposalsService>();
+        services.AddScoped<IStockCountsService, StockCountsService>();
 
         services.AddHostedService<BloodBagExpirationWorker>();
         services.AddHostedService<BloodBagExpiringSoonWorker>();
