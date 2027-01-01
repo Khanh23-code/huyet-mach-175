@@ -123,4 +123,70 @@ public class StorageLocationsController : ControllerBase
         await _storageLocationsService.DeleteStorageLocationAsync(id, userId, ipAddress);
         return NoContent();
     }
+
+    [HttpGet("{id:guid}/temperature-logs")]
+    [HasPermission("INVENTORY_VIEW")]
+    [EndpointSummary("Xem nhật ký nhiệt độ định kỳ của một tủ/ngăn bảo quản")]
+    [ProducesResponseType(typeof(List<StorageTemperatureLogDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTemperatureLogs([FromRoute] Guid id, [FromQuery] int limit = 50)
+    {
+        var result = await _storageLocationsService.GetTemperatureLogsAsync(id, limit);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/temperature-logs")]
+    [HasPermission("INVENTORY_EDIT")]
+    [EndpointSummary("Ghi nhận số đo nhiệt độ định kỳ cho tủ/ngăn bảo quản")]
+    [ProducesResponseType(typeof(StorageTemperatureLogDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RecordTemperatureLog([FromRoute] Guid id, [FromBody] RecordStorageTemperatureRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _storageLocationsService.RecordTemperatureLogAsync(id, request, userId, ipAddress);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/quarantine-excursion")]
+    [HasPermission("INVENTORY_EDIT")]
+    [EndpointSummary("Phong tỏa hàng loạt toàn bộ túi máu trong tủ khi xảy ra sự cố chuỗi lạnh")]
+    [ProducesResponseType(typeof(ColdChainExcursionIncidentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> QuarantineExcursion([FromRoute] Guid id, [FromBody] QuarantineExcursionRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _storageLocationsService.QuarantineExcursionAsync(id, request, userId, ipAddress);
+        return Ok(result);
+    }
+
+    [HttpGet("cold-chain-incidents")]
+    [HasPermission("INVENTORY_VIEW")]
+    [EndpointSummary("Lấy danh sách biên bản sự cố chuỗi lạnh")]
+    [ProducesResponseType(typeof(List<ColdChainExcursionIncidentDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetColdChainIncidents([FromQuery] Guid? locationId, [FromQuery] string? status)
+    {
+        var result = await _storageLocationsService.GetColdChainIncidentsAsync(locationId, status);
+        return Ok(result);
+    }
+
+    [HttpPost("cold-chain-incidents/{incidentId:guid}/resolve")]
+    [HasPermission("INVENTORY_APPROVE")]
+    [EndpointSummary("Trưởng khoa xác nhận khắc phục và đóng biên bản sự cố chuỗi lạnh")]
+    [ProducesResponseType(typeof(ColdChainExcursionIncidentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ResolveColdChainIncident(
+        [FromRoute] Guid incidentId,
+        [FromBody] ResolveColdChainIncidentRequest request)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _storageLocationsService.ResolveColdChainIncidentAsync(incidentId, request, userId, ipAddress);
+        return Ok(result);
+    }
 }

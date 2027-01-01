@@ -16,6 +16,65 @@ export interface StorageLocation {
     isActive: boolean
     currentBagsCount: number
     expiringSoonBagsCount: number
+    latestRecordedTemperature?: number | null
+    latestRecordedAt?: string | null
+    latestTempOutOfRange?: boolean
+    hasOpenExcursion?: boolean
+}
+
+export interface StorageTemperatureLog {
+    logId: string
+    locationId: string
+    locationName: string
+    targetTemperature: number
+    recordedTemperature: number
+    isOutOfRange: boolean
+    allowedRangeLabel: string
+    recordedBy: string
+    recordedByName: string
+    recordedAt: string
+    notes?: string | null
+}
+
+export interface RecordStorageTemperatureRequest {
+    recordedTemperature: number
+    recordedAt?: string
+    notes?: string
+}
+
+export type ColdChainIncidentStatus = 'OPEN' | 'RESOLVED'
+
+export interface ColdChainExcursionIncident {
+    incidentId: string
+    incidentCode: string
+    locationId: string
+    locationName: string
+    targetTemperature: number
+    observedTemperature: number
+    startedAt: string
+    detectedAt: string
+    affectedBagsCount: number
+    status: ColdChainIncidentStatus
+    reason: string
+    resolutionNotes?: string | null
+    reportedBy: string
+    reportedByName: string
+    resolvedBy?: string | null
+    resolvedByName?: string | null
+    resolvedAt?: string | null
+    createdAt: string
+    message?: string | null
+}
+
+export interface QuarantineExcursionRequest {
+    observedTemperature: number
+    startedAt: string
+    reason: string
+}
+
+export interface ResolveColdChainIncidentRequest {
+    postRepairTemperature: number
+    resolutionNotes: string
 }
 
 /** Rút gọn từ BloodBagDto, dùng để giải thích vì sao túi không điều chế được. */

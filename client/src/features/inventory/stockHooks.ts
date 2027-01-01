@@ -13,6 +13,11 @@ import {
 } from './offlineQueue'
 import { isNetworkError } from '@/shared/utils/network'
 import type {
+    QuarantineExcursionRequest,
+    RecordStorageTemperatureRequest,
+    ResolveColdChainIncidentRequest,
+} from './types'
+import type {
     BagQuery, ExpiringQuery, LocationQuery, OfflineTransition, RelocateRequest, StorageLocationInput,
     TransitionRequest, UpdateBloodComponentTypeRequest,
 } from './stockTypes'
@@ -76,6 +81,46 @@ export const useUpdateLocation = () => {
 export const useDeleteLocation = () => {
     const done = useInvalidate()
     return useMutation({ mutationFn: (id: string) => locationsApi.remove(id), onSuccess: done })
+}
+
+export const useTemperatureLogs = (locationId: string | null, limit = 50) =>
+    useQuery({
+        queryKey: ['inventory', 'temperature-logs', locationId, limit],
+        queryFn: () => locationsApi.temperatureLogs(locationId as string, limit),
+        enabled: Boolean(locationId),
+    })
+
+export const useRecordTemperature = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { locationId: string; body: RecordStorageTemperatureRequest }) =>
+            locationsApi.recordTemperature(p.locationId, p.body),
+        onSuccess: done,
+    })
+}
+
+export const useQuarantineExcursion = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { locationId: string; body: QuarantineExcursionRequest }) =>
+            locationsApi.quarantineExcursion(p.locationId, p.body),
+        onSuccess: done,
+    })
+}
+
+export const useColdChainIncidents = (params?: { locationId?: string; status?: string }) =>
+    useQuery({
+        queryKey: ['inventory', 'cold-chain-incidents', params],
+        queryFn: () => locationsApi.coldChainIncidents(params),
+    })
+
+export const useResolveColdChainIncident = () => {
+    const done = useInvalidate()
+    return useMutation({
+        mutationFn: (p: { incidentId: string; body: ResolveColdChainIncidentRequest }) =>
+            locationsApi.resolveColdChainIncident(p.incidentId, p.body),
+        onSuccess: done,
+    })
 }
 
 export const useBloodComponentTypesConfig = () =>

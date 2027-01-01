@@ -34,4 +34,16 @@ public class StorageLocationDto
 
     [JsonPropertyName("expiringSoonBagsCount")]
     public int ExpiringSoonBagsCount { get; set; }
+
+    [JsonPropertyName("latestRecordedTemperature")]
+    public decimal? LatestRecordedTemperature { get; set; }
+
+    [JsonPropertyName("latestRecordedAt")]
+    public DateTime? LatestRecordedAt { get; set; }
+
+    [JsonPropertyName("latestTempOutOfRange")]
+    public bool LatestTempOutOfRange { get; set; }
+
+    [JsonPropertyName("hasOpenExcursion")]
+    public bool HasOpenExcursion { get; set; }
 }

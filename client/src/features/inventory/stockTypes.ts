@@ -22,6 +22,8 @@ export interface BloodBag {
     storageLocationName?: string | null
     locationZone?: StorageZone | null
     requiresZoneRelocation?: boolean
+    blockReasonCode?: string | null
+    isTtiBlocked?: boolean
     collectedAt: string
     expiredAt: string
     createdAt: string
@@ -88,6 +90,8 @@ export interface ExpiringSoonBag {
     storageLocationName?: string | null
     locationZone?: StorageZone | null
     requiresZoneRelocation?: boolean
+    blockReasonCode?: string | null
+    isTtiBlocked?: boolean
     collectedAt: string
     expiredAt: string
     daysRemaining: number
@@ -193,6 +197,8 @@ export interface BagScan {
     collectedAt: string
     locationZone?: StorageZone | null
     requiresZoneRelocation?: boolean
+    blockReasonCode?: string | null
+    isTtiBlocked?: boolean
     storageLocation?: { locationId: string; locationName: string; zone?: StorageZone } | null
     timeline: TimelineStep[]
 }
@@ -215,6 +221,8 @@ export interface TransitionResponse {
     currentStatusLabel: string
     locationZone?: StorageZone | null
     requiresZoneRelocation?: boolean
+    blockReasonCode?: string | null
+    isTtiBlocked?: boolean
     storageLocation?: { locationId: string; locationName: string; zone?: StorageZone } | null
     updatedAt: string
     message: string
@@ -259,4 +267,6 @@ export type RelocatableBag = Pick<
     | 'status'
     | 'locationZone'
     | 'requiresZoneRelocation'
+    | 'blockReasonCode'
+    | 'isTtiBlocked'
 >

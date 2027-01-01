@@ -30,6 +30,12 @@ public static class BagRules
     public static bool IsZoneCompatibleWithStatus(StorageZone zone, BagStatus status) =>
         BloodComponentStorageRules.IsZoneCompatibleWithStatus(zone, status);
 
+    public static bool CanHoldLockedBagInQuarantine(BloodBag bag, DateTime nowUtc) =>
+        BloodComponentStorageRules.CanHoldLockedBagInQuarantine(bag, nowUtc);
+
+    public static bool IsZoneCompatibleWithBag(StorageZone zone, BloodBag bag, DateTime nowUtc) =>
+        BloodComponentStorageRules.IsZoneCompatibleWithBag(zone, bag, nowUtc);
+
     public static string StorageZoneHint(StorageZone zone) =>
         BloodComponentStorageRules.StorageZoneHint(zone);
 }

@@ -53,6 +53,12 @@ public class BloodBagDto
     [JsonPropertyName("requiresZoneRelocation")]
     public bool RequiresZoneRelocation { get; set; }
 
+    [JsonPropertyName("blockReasonCode")]
+    public string? BlockReasonCode { get; set; }
+
+    [JsonPropertyName("isTtiBlocked")]
+    public bool IsTtiBlocked { get; set; }
+
     [JsonPropertyName("collectedAt")]
     public DateTime CollectedAt { get; set; }
 

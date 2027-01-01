@@ -9,7 +9,7 @@ public static class BloodBagMappings
 {
     public static bool RequiresZoneRelocation(this BloodBag bag) =>
         bag.Location != null &&
-        !BagRules.IsZoneCompatibleWithStatus(bag.Location.Zone, bag.Status);
+        !BagRules.IsZoneCompatibleWithBag(bag.Location.Zone, bag, DateTime.UtcNow);
 
     public static string FormatBloodGroup(BloodType bloodType, RhFactor rhFactor)
     {
@@ -74,6 +74,8 @@ public static class BloodBagMappings
         StorageLocationName = b.Location != null ? $"{b.Location.RefrigeratorName} - {b.Location.ShelfNumber}" : null,
         LocationZone = b.Location?.Zone,
         RequiresZoneRelocation = b.RequiresZoneRelocation(),
+        BlockReasonCode = b.BlockReasonCode,
+        IsTtiBlocked = b.IsTtiBlocked,
         CollectedAt = b.CollectedAt,
         ExpiredAt = b.ExpiredAt,
         CreatedAt = b.CreatedAt,
@@ -193,6 +195,8 @@ public static class BloodBagMappings
             CollectedAt = bag.CollectedAt,
             LocationZone = bag.Location?.Zone,
             RequiresZoneRelocation = bag.RequiresZoneRelocation(),
+            BlockReasonCode = bag.BlockReasonCode,
+            IsTtiBlocked = bag.IsTtiBlocked,
             StorageLocation = bag.Location != null
                 ? new StorageLocationSummaryDto
                 {

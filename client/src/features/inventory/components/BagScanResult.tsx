@@ -91,6 +91,8 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
             status: bag.currentStatus,
             locationZone: currentZone,
             requiresZoneRelocation: misplaced,
+            blockReasonCode: bag.blockReasonCode ?? null,
+            isTtiBlocked: bag.isTtiBlocked ?? false,
         })
     }
 
@@ -168,7 +170,7 @@ export default function BagScanResult({ bag, onChanged, onQueued }: Props) {
                     icon={<WarningOutlined />}
                     title={
                         bag.currentStatus === 'LOCKED'
-                            ? 'Cảnh báo: Túi đã khóa (LOCKED) nhưng chưa chuyển sang tủ Cách ly chờ hủy (Biohazard)'
+                            ? 'Cảnh báo: Túi đã tạm khóa nhưng chưa chuyển sang tủ Cách ly phù hợp'
                             : 'Cảnh báo: Túi máu đang nằm lệch phân vùng lưu trữ'
                     }
                     description={

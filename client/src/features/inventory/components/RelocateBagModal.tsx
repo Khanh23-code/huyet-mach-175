@@ -26,12 +26,25 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
     const requiredZone = bag ? getRequiredZoneForBagStatus(bag.status) : null
     const requiredZoneInfo = requiredZone ? storageZoneMeta(requiredZone) : null
     const isMisplaced = bag ? isBagMisplacedZone(bag) : false
+    const canRelocateToBackupQuarantine = Boolean(
+        bag &&
+            bag.status === 'LOCKED' &&
+            !bag.isTtiBlocked &&
+            bag.blockReasonCode === 'TEMP_EXCURSION',
+    )
 
     const options = useMemo(
         () =>
             (data?.items ?? [])
                 .filter((l) => {
                     if (!l.isActive || l.isFull || isLocationAtCapacity(l) || l.locationId === bag?.storageLocationId) return false
+                    if (canRelocateToBackupQuarantine) {
+                        if (l.zone === 'DISPOSAL_HOLD') return true
+                        if (l.zone === 'QUARANTINE') {
+                            return isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature, componentTypes)
+                        }
+                        return false
+                    }
                     if (requiredZone && l.zone !== requiredZone) return false
                     if (requiredZone !== 'DISPOSAL_HOLD') {
                         return isLocationSuitable(bag?.componentTypeCode as ComponentCode, l.targetTemperature, componentTypes)
@@ -46,7 +59,7 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
                         label: `${l.refrigeratorName} - ${l.shelfNumber} (${l.targetTemperature}°C - ${zoneShort}${cap})`,
                     }
                 }),
-        [data, bag, requiredZone, componentTypes],
+        [data, bag, requiredZone, canRelocateToBackupQuarantine, componentTypes],
     )
 
     const close = () => {
@@ -107,7 +120,14 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
                         </div>
                     </dl>
 
-                    {requiredZoneInfo && (
+                    {canRelocateToBackupQuarantine ? (
+                        <Alert
+                            type="info"
+                            showIcon
+                            title="Túi đang Tạm khóa do sự cố chuỗi lạnh — cho phép chuyển cứu lạnh vào tủ Biệt trữ"
+                            description={`Bạn có thể di dời túi sang ngăn tủ Biệt trữ đúng dải nhiệt (${tempHint || 'phù hợp chế phẩm'}) để bảo quản lạnh tạm trong lúc chờ thẩm định, hoặc chuyển sang tủ Cách ly chờ hủy. Trạng thái túi vẫn giữ nguyên là Tạm khóa.`}
+                        />
+                    ) : requiredZoneInfo ? (
                         <Alert
                             type={isMisplaced ? 'warning' : 'info'}
                             showIcon
@@ -122,7 +142,7 @@ export default function RelocateBagModal({ bag, onClose, onRelocated }: Props) {
                                     : `Túi ở trạng thái "${statusMeta(bag.status).label}" chỉ được chuyển sang ngăn tủ thuộc phân vùng ${requiredZoneInfo.label}${tempHint ? ` với nhiệt độ phù hợp (${tempHint})` : ''}.`
                             }
                         />
-                    )}
+                    ) : null}
 
                     <div className="stk-field">
                         <label>Vị trí mới <span className="stk-req">*</span></label>

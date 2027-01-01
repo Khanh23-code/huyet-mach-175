@@ -1,6 +1,13 @@
 import { axiosClient } from '@/services/axiosClient'
 import type { PagedResult } from '@/shared/types/api'
-import type { StorageLocation } from './types'
+import type {
+    ColdChainExcursionIncident,
+    QuarantineExcursionRequest,
+    RecordStorageTemperatureRequest,
+    ResolveColdChainIncidentRequest,
+    StorageLocation,
+    StorageTemperatureLog,
+} from './types'
 import type {
     BagQuery, BagScan, BloodBag, BloodComponentTypeConfig, ExpiringQuery, ExpiringSoonBag,
     InventorySummary, LocationQuery, RelocateRequest, RelocateResponse, StatusLogsResponse,
@@ -41,6 +48,36 @@ export const locationsApi = {
         axiosClient.put<StorageLocation>(`/api/inventory/storage-locations/${id}`, body).then((r) => r.data),
 
     remove: (id: string) => axiosClient.delete(`/api/inventory/storage-locations/${id}`).then(() => undefined),
+
+    temperatureLogs: (id: string, limit = 50) =>
+        axiosClient
+            .get<StorageTemperatureLog[]>(`/api/inventory/storage-locations/${id}/temperature-logs`, {
+                params: { limit },
+            })
+            .then((r) => r.data),
+
+    recordTemperature: (id: string, body: RecordStorageTemperatureRequest) =>
+        axiosClient
+            .post<StorageTemperatureLog>(`/api/inventory/storage-locations/${id}/temperature-logs`, body)
+            .then((r) => r.data),
+
+    quarantineExcursion: (id: string, body: QuarantineExcursionRequest) =>
+        axiosClient
+            .post<ColdChainExcursionIncident>(`/api/inventory/storage-locations/${id}/quarantine-excursion`, body)
+            .then((r) => r.data),
+
+    coldChainIncidents: (params?: { locationId?: string; status?: string }) =>
+        axiosClient
+            .get<ColdChainExcursionIncident[]>('/api/inventory/storage-locations/cold-chain-incidents', { params })
+            .then((r) => r.data),
+
+    resolveColdChainIncident: (incidentId: string, body: ResolveColdChainIncidentRequest) =>
+        axiosClient
+            .post<ColdChainExcursionIncident>(
+                `/api/inventory/storage-locations/cold-chain-incidents/${incidentId}/resolve`,
+                body,
+            )
+            .then((r) => r.data),
 }
 
 export const componentTypesConfigApi = {
