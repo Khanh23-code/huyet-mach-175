@@ -186,23 +186,30 @@ public class BloodDisposalsController : ControllerBase
     [HasPermission("DISPOSAL_EDIT")]
     [EndpointSummary("Xác nhận đã tiêu hủy vật lý lô túi máu")]
     [EndpointDescription(
-        "BBNK xác nhận đã tiêu hủy vật lý sau khi biên bản được lãnh đạo phê duyệt.\n\n" +
+        "BBNK xác nhận đã tiêu hủy vật lý sau khi biên bản được lãnh đạo phê duyệt, kèm đầy đủ thông tin pháp lý thực thi.\n\n" +
         "**Quy tắc nghiệp vụ:**\n" +
         "- Chỉ áp dụng cho biên bản ở trạng thái **APPROVED**.\n" +
-        "- Biên bản chuyển sang **DISPOSED**, toàn bộ túi máu trong lô chuyển sang **DISCARDED** và giải phóng vị trí lưu trữ (`LocationId = null`).\n" +
+        "- Bắt buộc chọn phương pháp tiêu hủy (`AUTOCLAVE`, `INCINERATION`, `LICENSED_CONTRACTOR`, `OTHER`) và nhập họ tên người chứng kiến (`witnessName`).\n" +
+        "- Nếu chọn `LICENSED_CONTRACTOR` (bàn giao đơn vị xử lý chất thải y tế) thì bắt buộc nhập số biên bản bàn giao chất thải y tế (`wasteHandoverDocNo`).\n" +
+        "- Biên bản chuyển sang **DISPOSED**, lưu người thực thi (`disposedBy`), thời điểm tiêu hủy (`disposedAt`), toàn bộ túi máu trong lô chuyển sang **DISCARDED** và giải phóng vị trí lưu trữ (`LocationId = null`).\n" +
         "- Ghi vết đầy đủ vào `audit_logs` và `blood_bag_status_logs`.\n\n" +
         "**Yêu cầu quyền truy cập:** **DISPOSAL_EDIT**.\n\n" +
-        "**HTTP Response:** 200 OK, 400 biên bản không ở trạng thái APPROVED, 404 không tìm thấy biên bản.")]
+        "**HTTP Response:**\n" +
+        "- 200 OK: Xác nhận tiêu hủy vật lý thành công.\n" +
+        "- 400 BadRequest: Thiếu thông tin thực thi bắt buộc hoặc biên bản không ở trạng thái APPROVED.\n" +
+        "- 401 Unauthorized: Chưa đăng nhập hoặc token không hợp lệ.\n" +
+        "- 403 Forbidden: Không có quyền DISPOSAL_EDIT.\n" +
+        "- 404 NotFound: Không tìm thấy biên bản.")]
     [ProducesResponseType(typeof(DisposalDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ExecuteDisposal([FromRoute] Guid id)
+    public async Task<IActionResult> ExecuteDisposal([FromRoute] Guid id, [FromBody] ExecuteDisposalRequest request)
     {
         var userId = User.GetUserId();
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
-        var result = await _bloodDisposalsService.ExecuteDisposalAsync(id, userId, ipAddress);
+        var result = await _bloodDisposalsService.ExecuteDisposalAsync(id, request, userId, ipAddress);
         return Ok(result);
     }
 }

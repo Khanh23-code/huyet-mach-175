@@ -11,5 +11,5 @@ public interface IBloodDisposalsService
     Task<DisposalDetailDto> CancelDisposalAsync(Guid id, CancelDisposalRequest? request, Guid userId, string? ipAddress);
     Task<DisposalDetailDto> ApproveDisposalAsync(Guid id, ApproveDisposalRequest request, Guid userId, string? ipAddress);
     Task<PagedResult<DisposalCandidateDto>> GetDisposalCandidatesAsync(DisposalCandidateFilterDto filter);
-    Task<DisposalDetailDto> ExecuteDisposalAsync(Guid id, Guid userId, string? ipAddress);
+    Task<DisposalDetailDto> ExecuteDisposalAsync(Guid id, ExecuteDisposalRequest request, Guid userId, string? ipAddress);
 }

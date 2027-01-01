@@ -58,9 +58,41 @@ export default function DisposalDetailDrawer({ id, onClose, actions }: Props) {
                         </div>
                     </dl>
 
-                    {data.notes && <Alert type="info" showIcon title="Ghi chú" description={<span style={{ whiteSpace: 'pre-line' }}>{data.notes}</span>} />}
+                    {data.notes && <Alert type="info" showIcon title="Ghi chú đề xuất" description={<span style={{ whiteSpace: 'pre-line' }}>{data.notes}</span>} />}
                     {data.rejectionReason && (
                         <Alert type="error" showIcon title="Lý do từ chối" description={data.rejectionReason} />
+                    )}
+
+                    {(data.status === 'DISPOSED' || data.disposedAt) && (
+                        <div>
+                            <div style={{ fontWeight: 600, marginBottom: 8 }}>Thông tin thực thi tiêu hủy vật lý</div>
+                            <dl className="inv-parent" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                                <div>
+                                    <dt>Người thực thi</dt>
+                                    <dd>{data.disposedByName || '—'}</dd>
+                                </div>
+                                <div>
+                                    <dt>Thời điểm tiêu hủy</dt>
+                                    <dd>{data.disposedAt ? fmtDateTime(data.disposedAt) : '—'}</dd>
+                                </div>
+                                <div>
+                                    <dt>Phương pháp tiêu hủy</dt>
+                                    <dd>{data.disposalMethodText || '—'}</dd>
+                                </div>
+                                <div>
+                                    <dt>Người chứng kiến</dt>
+                                    <dd>{data.witnessName || '—'}</dd>
+                                </div>
+                                <div>
+                                    <dt>Số biên bản chất thải y tế</dt>
+                                    <dd>{data.wasteHandoverDocNo ? <span className="inv-mono">{data.wasteHandoverDocNo}</span> : '—'}</dd>
+                                </div>
+                                <div>
+                                    <dt>Ghi chú thực thi</dt>
+                                    <dd style={{ whiteSpace: 'pre-line' }}>{data.executionNotes || '—'}</dd>
+                                </div>
+                            </dl>
+                        </div>
                     )}
 
                     <Table<DisposalItem>
@@ -72,7 +104,11 @@ export default function DisposalDetailDrawer({ id, onClose, actions }: Props) {
                         columns={[
                             { title: 'Barcode', dataIndex: 'barcode', render: (v: string) => <span className="inv-mono">{v}</span> },
                             { title: 'Nhóm máu', dataIndex: 'bloodGroup', width: 90, render: (v: string) => <BloodGroupTag value={v} size="sm" /> },
-                            { title: 'Chế phẩm', dataIndex: 'componentTypeCode', width: 90 },
+                            {
+                                title: 'Chế phẩm',
+                                dataIndex: 'componentTypeName',
+                                render: (_: unknown, item) => item.componentTypeName || item.componentTypeCode,
+                            },
                             { title: 'Thể tích', dataIndex: 'volumeMl', width: 90, render: (v: number) => `${v} ml` },
                             { title: 'Trước khi khóa', dataIndex: 'previousStatusText' },
                             { title: 'Hiện tại', dataIndex: 'currentBagStatusText' },

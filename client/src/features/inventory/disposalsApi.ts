@@ -9,6 +9,7 @@ import type {
     DisposalDetail,
     DisposalFilter,
     DisposalRecord,
+    ExecuteDisposalRequest,
 } from './disposalsTypes'
 
 const base = '/api/blood-disposals'
@@ -31,5 +32,6 @@ export const disposalsApi = {
     approve: (id: string, body: ApproveDisposalRequest) =>
         axiosClient.patch<DisposalDetail>(`${base}/${id}/approval`, body).then((r) => r.data),
 
-    execute: (id: string) => axiosClient.patch<DisposalDetail>(`${base}/${id}/execute`).then((r) => r.data),
+    execute: (id: string, body: ExecuteDisposalRequest) =>
+        axiosClient.patch<DisposalDetail>(`${base}/${id}/execute`, body).then((r) => r.data),
 }

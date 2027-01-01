@@ -6,6 +6,7 @@ export type DisposalReason =
     | 'COLD_CHAIN_BREACH'
     | 'OTHER'
 export type DisposalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'DISPOSED' | 'REJECTED' | 'CANCELLED'
+export type DisposalMethod = 'AUTOCLAVE' | 'INCINERATION' | 'LICENSED_CONTRACTOR' | 'OTHER'
 
 export interface DisposalRecord {
     disposalId: string
@@ -25,6 +26,14 @@ export interface DisposalRecord {
     approvedByName?: string | null
     approvedAt?: string | null
     rejectionReason?: string | null
+    disposedBy?: string | null
+    disposedByName?: string | null
+    disposedAt?: string | null
+    disposalMethod?: DisposalMethod | null
+    disposalMethodText?: string | null
+    witnessName?: string | null
+    wasteHandoverDocNo?: string | null
+    executionNotes?: string | null
 }
 
 export interface DisposalItem {
@@ -93,4 +102,11 @@ export interface CreateDisposalResponse {
 export interface ApproveDisposalRequest {
     isApproved: boolean
     rejectionReason?: string
+}
+
+export interface ExecuteDisposalRequest {
+    disposalMethod: DisposalMethod
+    witnessName: string
+    wasteHandoverDocNo?: string
+    executionNotes?: string
 }

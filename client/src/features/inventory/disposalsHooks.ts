@@ -1,6 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { disposalsApi } from './disposalsApi'
-import type { ApproveDisposalRequest, CandidateFilter, CreateDisposalRequest, DisposalFilter } from './disposalsTypes'
+import type {
+    ApproveDisposalRequest,
+    CandidateFilter,
+    CreateDisposalRequest,
+    DisposalFilter,
+    ExecuteDisposalRequest,
+} from './disposalsTypes'
 
 export const useDisposals = (filter: DisposalFilter, options?: { refetchInterval?: number | false }) =>
     useQuery({
@@ -40,4 +46,5 @@ export const useCancelDisposal = () =>
 export const useApproveDisposal = () =>
     useInvalidating((v: { id: string; body: ApproveDisposalRequest }) => disposalsApi.approve(v.id, v.body))
 
-export const useExecuteDisposal = () => useInvalidating((id: string) => disposalsApi.execute(id))
+export const useExecuteDisposal = () =>
+    useInvalidating((v: { id: string; body: ExecuteDisposalRequest }) => disposalsApi.execute(v.id, v.body))

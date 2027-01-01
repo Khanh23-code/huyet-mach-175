@@ -40,7 +40,15 @@ public static class BloodDisposalMappings
             ApprovedBy = r.ApprovedBy,
             ApprovedByName = r.ApprovedByUser?.FullName,
             ApprovedAt = r.ApprovedAt,
-            RejectionReason = r.RejectionReason
+            RejectionReason = r.RejectionReason,
+            DisposedBy = r.DisposedBy,
+            DisposedByName = r.DisposedByUser?.FullName,
+            DisposedAt = r.DisposedAt,
+            DisposalMethod = r.DisposalMethod?.ToString(),
+            DisposalMethodText = r.DisposalMethod.HasValue ? FormatDisposalMethodText(r.DisposalMethod.Value) : null,
+            WitnessName = r.WitnessName,
+            WasteHandoverDocNo = r.WasteHandoverDocNo,
+            ExecutionNotes = r.ExecutionNotes
         };
     }
 
@@ -65,6 +73,14 @@ public static class BloodDisposalMappings
             ApprovedByName = r.ApprovedByUser?.FullName,
             ApprovedAt = r.ApprovedAt,
             RejectionReason = r.RejectionReason,
+            DisposedBy = r.DisposedBy,
+            DisposedByName = r.DisposedByUser?.FullName,
+            DisposedAt = r.DisposedAt,
+            DisposalMethod = r.DisposalMethod?.ToString(),
+            DisposalMethodText = r.DisposalMethod.HasValue ? FormatDisposalMethodText(r.DisposalMethod.Value) : null,
+            WitnessName = r.WitnessName,
+            WasteHandoverDocNo = r.WasteHandoverDocNo,
+            ExecutionNotes = r.ExecutionNotes,
             Items = r.Items.Select(ToItemDto).ToList()
         };
 
@@ -117,6 +133,15 @@ public static class BloodDisposalMappings
         DisposalStatus.REJECTED => "Từ chối tiêu hủy",
         DisposalStatus.CANCELLED => "Đã hủy yêu cầu",
         _ => status.ToString()
+    };
+
+    public static string FormatDisposalMethodText(DisposalMethod method) => method switch
+    {
+        DisposalMethod.AUTOCLAVE => "Hấp tiệt trùng (Autoclave)",
+        DisposalMethod.INCINERATION => "Đốt lò tiêu hủy y tế",
+        DisposalMethod.LICENSED_CONTRACTOR => "Bàn giao đơn vị xử lý chất thải y tế",
+        DisposalMethod.OTHER => "Phương pháp khác",
+        _ => method.ToString()
     };
 
     public static string FormatBagStatusText(BagStatus status) => status switch

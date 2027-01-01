@@ -49,6 +49,7 @@ public class BloodDisposalsService : IBloodDisposalsService
                 .ThenInclude(i => i.BloodBag)
             .Include(r => r.RequestedByUser)
             .Include(r => r.ApprovedByUser)
+            .Include(r => r.DisposedByUser)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -126,6 +127,7 @@ public class BloodDisposalsService : IBloodDisposalsService
                     .ThenInclude(b => b!.Location)
             .Include(r => r.RequestedByUser)
             .Include(r => r.ApprovedByUser)
+            .Include(r => r.DisposedByUser)
             .FirstOrDefaultAsync(r => r.DisposalId == id);
 
         if (r == null)
@@ -702,11 +704,51 @@ public class BloodDisposalsService : IBloodDisposalsService
         };
     }
 
-    public async Task<DisposalDetailDto> ExecuteDisposalAsync(Guid id, Guid userId, string? ipAddress)
+    public async Task<DisposalDetailDto> ExecuteDisposalAsync(Guid id, ExecuteDisposalRequest request, Guid userId, string? ipAddress)
     {
         if (id == Guid.Empty)
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Mã biên bản đề xuất tiêu hủy không hợp lệ.");
+        }
+
+        if (request == null || !request.DisposalMethod.HasValue || !Enum.IsDefined(request.DisposalMethod.Value))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Vui lòng chọn phương pháp tiêu hủy hợp lệ.");
+        }
+
+        var witnessName = request.WitnessName?.Trim();
+        if (string.IsNullOrWhiteSpace(witnessName))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Vui lòng nhập họ tên người chứng kiến tiêu hủy.");
+        }
+
+        if (witnessName.Length > 150)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Tên người chứng kiến không được vượt quá 150 ký tự.");
+        }
+
+        var wasteHandoverDocNo = string.IsNullOrWhiteSpace(request.WasteHandoverDocNo)
+            ? null
+            : request.WasteHandoverDocNo.Trim();
+
+        if (wasteHandoverDocNo is { Length: > 100 })
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Số biên bản bàn giao chất thải y tế không được vượt quá 100 ký tự.");
+        }
+
+        if (request.DisposalMethod.Value == DisposalMethod.LICENSED_CONTRACTOR && string.IsNullOrWhiteSpace(wasteHandoverDocNo))
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest,
+                "Vui lòng nhập số biên bản bàn giao chất thải y tế khi chọn phương pháp bàn giao đơn vị xử lý.");
+        }
+
+        var executionNotes = string.IsNullOrWhiteSpace(request.ExecutionNotes)
+            ? null
+            : request.ExecutionNotes.Trim();
+
+        if (executionNotes is { Length: > 500 })
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Ghi chú thực thi không được vượt quá 500 ký tự.");
         }
 
         var record = await _context.BloodDisposalRecords
@@ -726,9 +768,18 @@ public class BloodDisposalsService : IBloodDisposalsService
         }
 
         var now = DateTime.UtcNow;
+        var method = request.DisposalMethod.Value;
+        var methodText = BloodDisposalMappings.FormatDisposalMethodText(method);
+
         using var transaction = await _context.Database.BeginTransactionAsync();
 
         record.Status = DisposalStatus.DISPOSED;
+        record.DisposedBy = userId;
+        record.DisposedAt = now;
+        record.DisposalMethod = method;
+        record.WitnessName = witnessName;
+        record.WasteHandoverDocNo = wasteHandoverDocNo;
+        record.ExecutionNotes = executionNotes;
 
         var bagTransitions = new List<(BloodBag Bag, BagStatus FromStatus, BagStatus ToStatus)>();
 
@@ -746,6 +797,7 @@ public class BloodDisposalsService : IBloodDisposalsService
         }
 
         var disposedVolumeMl = record.Items.Sum(i => i.BloodBag?.VolumeMl ?? 0);
+        var docSuffix = string.IsNullOrWhiteSpace(wasteHandoverDocNo) ? string.Empty : $", Số BB chất thải: {wasteHandoverDocNo}";
         var auditLog = new AuditLog
         {
             TableName = "blood_disposal_records",
@@ -756,12 +808,20 @@ public class BloodDisposalsService : IBloodDisposalsService
             {
                 status = record.Status.ToString(),
                 disposedBy = userId,
+                disposedAt = now,
+                disposalMethod = method.ToString(),
+                disposalMethodText = methodText,
+                witnessName,
+                wasteHandoverDocNo,
+                executionNotes,
                 totalBags = record.Items.Count,
                 totalVolumeMl = disposedVolumeMl
             }),
             PerformedBy = userId,
             IpAddress = ipAddress,
-            ChangeReason = $"Xác nhận đã tiêu hủy vật lý biên bản {record.DisposalCode}. {record.Items.Count} túi máu ({disposedVolumeMl} ml) chuyển sang DISCARDED.",
+            ChangeReason = AuditLogHelper.TruncateSafe(
+                $"Xác nhận đã tiêu hủy vật lý biên bản {record.DisposalCode}. {record.Items.Count} túi máu ({disposedVolumeMl} ml) chuyển sang DISCARDED. Phương pháp: {methodText}, Chứng kiến: {witnessName}{docSuffix}.")
+                ?? $"Xác nhận đã tiêu hủy vật lý biên bản {record.DisposalCode}.",
             CreatedAt = now
         };
 
@@ -772,7 +832,7 @@ public class BloodDisposalsService : IBloodDisposalsService
             bagTransitions,
             userId,
             auditLog.LogId,
-            $"Tiêu hủy vật lý theo biên bản {record.DisposalCode} ({BloodDisposalMappings.FormatDisposalReasonText(record.Reason)}).",
+            $"Tiêu hủy vật lý theo biên bản {record.DisposalCode} ({BloodDisposalMappings.FormatDisposalReasonText(record.Reason)} - {methodText}, Chứng kiến: {witnessName}{docSuffix}).",
             now);
 
         await _context.SaveChangesAsync();

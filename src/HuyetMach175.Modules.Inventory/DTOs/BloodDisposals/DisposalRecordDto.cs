@@ -54,4 +54,28 @@ public class DisposalRecordDto
 
     [JsonPropertyName("rejectionReason")]
     public string? RejectionReason { get; set; }
+
+    [JsonPropertyName("disposedBy")]
+    public Guid? DisposedBy { get; set; }
+
+    [JsonPropertyName("disposedByName")]
+    public string? DisposedByName { get; set; }
+
+    [JsonPropertyName("disposedAt")]
+    public DateTime? DisposedAt { get; set; }
+
+    [JsonPropertyName("disposalMethod")]
+    public string? DisposalMethod { get; set; }
+
+    [JsonPropertyName("disposalMethodText")]
+    public string? DisposalMethodText { get; set; }
+
+    [JsonPropertyName("witnessName")]
+    public string? WitnessName { get; set; }
+
+    [JsonPropertyName("wasteHandoverDocNo")]
+    public string? WasteHandoverDocNo { get; set; }
+
+    [JsonPropertyName("executionNotes")]
+    public string? ExecutionNotes { get; set; }
 }

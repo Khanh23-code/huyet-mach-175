@@ -7,7 +7,8 @@ import { SectionCard, StatusPill } from '@/shared/components'
 import { useCancelDisposal, useDisposals, useExecuteDisposal } from '../disposalsHooks'
 import { DISPOSAL_STATUS_TONE, STATUS_OPTIONS } from '../disposalsFormat'
 import DisposalDetailDrawer from './DisposalDetailDrawer'
-import type { DisposalRecord } from '../disposalsTypes'
+import ExecuteDisposalModal from './ExecuteDisposalModal'
+import type { DisposalRecord, ExecuteDisposalRequest } from '../disposalsTypes'
 
 interface Props {
     canEdit: boolean
@@ -20,6 +21,10 @@ export default function DisposalRecordsPanel({ canEdit }: Props) {
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
     const [openId, setOpenId] = useState<string | null>(null)
+    const [executingRecord, setExecutingRecord] = useState<Pick<
+        DisposalRecord,
+        'disposalId' | 'disposalCode' | 'totalBags' | 'totalVolumeMl' | 'reasonText'
+    > | null>(null)
 
     const { data, isLoading, isFetching } = useDisposals({ status, pageNumber: page, pageSize })
     const cancel = useCancelDisposal()
@@ -35,17 +40,20 @@ export default function DisposalRecordsPanel({ canEdit }: Props) {
         }
     }
 
-    const doExecute = async (id: string) => {
+    const doExecute = async (id: string, body: ExecuteDisposalRequest) => {
         try {
-            await execute.mutateAsync(id)
-            message.success('Đã ghi nhận tiêu hủy, các túi chuyển sang trạng thái Đã hủy')
+            await execute.mutateAsync({ id, body })
+            message.success('Đã ghi nhận biên bản tiêu hủy vật lý, các túi chuyển sang trạng thái Đã tiêu hủy')
+            setExecutingRecord(null)
             setOpenId(null)
         } catch (e) {
             message.error(parseApiError(e).message)
         }
     }
 
-    const actionsFor = (r: Pick<DisposalRecord, 'disposalId' | 'status'>) => (
+    const actionsFor = (
+        r: Pick<DisposalRecord, 'disposalId' | 'disposalCode' | 'totalBags' | 'totalVolumeMl' | 'reasonText' | 'status'>,
+    ) => (
         <>
             {canEdit && r.status === 'PENDING_APPROVAL' && (
                 <Popconfirm
@@ -59,15 +67,9 @@ export default function DisposalRecordsPanel({ canEdit }: Props) {
                 </Popconfirm>
             )}
             {canEdit && r.status === 'APPROVED' && (
-                <Popconfirm
-                    title="Xác nhận đã tiêu hủy vật lý?"
-                    description="Các túi sẽ chuyển sang trạng thái Đã hủy và không thể hoàn tác."
-                    okText="Xác nhận"
-                    cancelText="Không"
-                    onConfirm={() => doExecute(r.disposalId)}
-                >
-                    <Button type="primary" loading={execute.isPending}>Xác nhận đã tiêu hủy</Button>
-                </Popconfirm>
+                <Button type="primary" onClick={() => setExecutingRecord(r)}>
+                    Xác nhận đã tiêu hủy
+                </Button>
             )}
         </>
     )
@@ -143,6 +145,12 @@ export default function DisposalRecordsPanel({ canEdit }: Props) {
                 id={openId}
                 onClose={() => setOpenId(null)}
                 actions={(d) => <Space>{actionsFor(d)}</Space>}
+            />
+            <ExecuteDisposalModal
+                record={executingRecord}
+                submitting={execute.isPending}
+                onClose={() => setExecutingRecord(null)}
+                onSubmit={doExecute}
             />
         </SectionCard>
     )

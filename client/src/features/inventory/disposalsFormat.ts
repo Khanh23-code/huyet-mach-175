@@ -1,5 +1,5 @@
 import type { StatusPillTone } from '@/shared/components'
-import type { DisposalReason, DisposalStatus } from './disposalsTypes'
+import type { DisposalMethod, DisposalReason, DisposalStatus } from './disposalsTypes'
 
 export const REASON_OPTIONS: { value: DisposalReason; label: string }[] = [
     { value: 'INFECTIOUS_POSITIVE', label: 'Dương tính bệnh truyền nhiễm' },
@@ -25,6 +25,13 @@ export const STATUS_COLOR: Record<DisposalStatus, string> = {
     REJECTED: 'red',
     CANCELLED: 'default',
 }
+
+export const DISPOSAL_METHOD_OPTIONS: { value: DisposalMethod; label: string }[] = [
+    { value: 'AUTOCLAVE', label: 'Hấp tiệt trùng (Autoclave)' },
+    { value: 'INCINERATION', label: 'Đốt lò tiêu hủy y tế' },
+    { value: 'LICENSED_CONTRACTOR', label: 'Bàn giao đơn vị xử lý chất thải y tế' },
+    { value: 'OTHER', label: 'Phương pháp khác' },
+]
 
 export const DISPOSAL_STATUS_TONE: Record<DisposalStatus, StatusPillTone> = {
     PENDING_APPROVAL: 'warning',
