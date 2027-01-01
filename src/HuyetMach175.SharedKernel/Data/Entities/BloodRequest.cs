@@ -19,6 +19,9 @@ public class BloodRequest
     [Column("doctor_id")]
     public Guid? DoctorId { get; set; }
 
+    [Column("patient_id")]
+    public Guid? PatientId { get; set; }
+
     [Required]
     [MaxLength(50)]
     [Column("patient_code")]
@@ -29,11 +32,28 @@ public class BloodRequest
     [Column("patient_name")]
     public string PatientName { get; set; } = string.Empty;
 
+    [MaxLength(10)]
+    [Column("patient_gender")]
+    public string? PatientGender { get; set; }
+
+    [Column("patient_date_of_birth")]
+    public DateOnly? PatientDateOfBirth { get; set; }
+
     [Column("patient_blood_type")]
-    public BloodType PatientBloodType { get; set; }
+    public BloodType? PatientBloodType { get; set; }
 
     [Column("patient_rh")]
-    public RhFactor PatientRh { get; set; }
+    public RhFactor? PatientRh { get; set; }
+
+    [Column("has_recent_transfusion_or_pregnancy")]
+    public bool HasRecentTransfusionOrPregnancy { get; set; } = false;
+
+    [Column("issuance_mode")]
+    public IssuanceMode IssuanceMode { get; set; } = IssuanceMode.FULL_CROSSMATCH;
+
+    [MaxLength(200)]
+    [Column("physician_emergency_approval")]
+    public string? PhysicianEmergencyApproval { get; set; }
 
     [Column("urgency_level")]
     public UrgencyLevel UrgencyLevel { get; set; }
@@ -55,7 +75,12 @@ public class BloodRequest
     [ForeignKey(nameof(DoctorId))]
     public User? Doctor { get; set; }
 
+    [ForeignKey(nameof(PatientId))]
+    public Patient? Patient { get; set; }
+
     public ICollection<BloodRequestItem> Items { get; set; } = new List<BloodRequestItem>();
     public ICollection<BloodAllocation> Allocations { get; set; } = new List<BloodAllocation>();
     public ICollection<BloodHandoverSession> HandoverSessions { get; set; } = new List<BloodHandoverSession>();
+    public ICollection<PatientBloodSample> PatientBloodSamples { get; set; } = new List<PatientBloodSample>();
+    public ICollection<CrossmatchTest> CrossmatchTests { get; set; } = new List<CrossmatchTest>();
 }

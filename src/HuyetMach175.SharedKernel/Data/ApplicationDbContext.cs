@@ -41,6 +41,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<ComponentPoolMapping> ComponentPoolMappings => Set<ComponentPoolMapping>();
     public DbSet<LabelPrintLog> LabelPrintLogs => Set<LabelPrintLog>();
 
+    public DbSet<Patient> Patients => Set<Patient>();
+    public DbSet<PatientBloodSample> PatientBloodSamples => Set<PatientBloodSample>();
+    public DbSet<PatientImmunohematologyTest> PatientImmunohematologyTests => Set<PatientImmunohematologyTest>();
+    public DbSet<CrossmatchTest> CrossmatchTests => Set<CrossmatchTest>();
+
     public DbSet<BloodRequest> BloodRequests => Set<BloodRequest>();
     public DbSet<BloodRequestItem> BloodRequestItems => Set<BloodRequestItem>();
     public DbSet<BloodAllocation> BloodAllocations => Set<BloodAllocation>();

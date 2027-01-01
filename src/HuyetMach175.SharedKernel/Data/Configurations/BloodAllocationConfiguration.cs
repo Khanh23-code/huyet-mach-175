@@ -25,9 +25,16 @@ public class BloodAllocationConfiguration : IEntityTypeConfiguration<BloodAlloca
             .HasForeignKey(ba => ba.IssuedBy)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasIndex(ba => new { ba.Status, ba.ReservationExpiresAt });
+
         builder.HasOne(ba => ba.ReceivedByUser)
             .WithMany(u => u.ReceivedAllocations)
             .HasForeignKey(ba => ba.ReceivedBy)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(ba => ba.Crossmatch)
+            .WithMany()
+            .HasForeignKey(ba => ba.CrossmatchId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

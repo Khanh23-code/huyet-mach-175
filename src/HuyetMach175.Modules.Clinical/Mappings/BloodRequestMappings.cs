@@ -121,7 +121,7 @@ public static class BloodRequestMappings
         };
     }
 
-    public static AllocatedBagSummaryDto ToAllocatedBagSummaryDto(this BloodBag bag, BloodType recipientBloodType, RhFactor recipientRh)
+    public static AllocatedBagSummaryDto ToAllocatedBagSummaryDto(this BloodBag bag, BloodType? recipientBloodType, RhFactor? recipientRh)
     {
         return new AllocatedBagSummaryDto
         {
@@ -130,7 +130,9 @@ public static class BloodRequestMappings
             BloodType = BloodCompatibilityRules.FormatBloodGroup(bag.BloodType, bag.RhFactor),
             VolumeMl = bag.VolumeMl,
             ExpiresAt = bag.ExpiredAt,
-            IsExactMatch = BloodCompatibilityRules.IsExactMatch(recipientBloodType, recipientRh, bag.BloodType, bag.RhFactor)
+            IsExactMatch = recipientBloodType.HasValue
+                && recipientRh.HasValue
+                && BloodCompatibilityRules.IsExactMatch(recipientBloodType.Value, recipientRh.Value, bag.BloodType, bag.RhFactor)
         };
     }
 

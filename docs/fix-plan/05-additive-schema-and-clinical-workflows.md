@@ -18,7 +18,7 @@
 
 ---
 
-## NHÓM 5B — MỞ RỘNG KHO MÁU, XÉT NGHIỆM 5 TÁC NHÂN + NAT, NGUỒN NGOÀI & CHUỖI LẠNH (`INVENTORY`)
+## [x] NHÓM 5B — MỞ RỘNG KHO MÁU, XÉT NGHIỆM 5 TÁC NHÂN + NAT, NGUỒN NGOÀI & CHUỖI LẠNH (`INVENTORY`)
 
 | Thứ tự | Mã Audit | Entity / Module đích | Việc cần làm cụ thể | Tương thích ngược |
 | :---: | :--- | :--- | :--- | :--- |

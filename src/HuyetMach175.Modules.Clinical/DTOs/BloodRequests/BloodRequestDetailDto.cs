@@ -12,8 +12,8 @@ public class BloodRequestDetailDto
     public string? DepartmentName { get; set; }
     public string PatientCode { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
-    public BloodType PatientBloodType { get; set; }
-    public RhFactor PatientRh { get; set; }
+    public BloodType? PatientBloodType { get; set; }
+    public RhFactor? PatientRh { get; set; }
     public UrgencyLevel UrgencyLevel { get; set; }
     public string? Diagnosis { get; set; }
     public RequestStatus Status { get; set; }

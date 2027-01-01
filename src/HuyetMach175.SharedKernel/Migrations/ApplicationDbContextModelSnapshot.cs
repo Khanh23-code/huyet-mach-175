@@ -167,6 +167,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("bag_id");
 
+                    b.Property<Guid?>("CrossmatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("crossmatch_id");
+
+                    b.Property<DateTime?>("ExpiryWarningNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expiry_warning_notified_at");
+
                     b.Property<DateTime?>("IssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
@@ -182,6 +190,10 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
+
+                    b.Property<DateTime?>("ReservationExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reservation_expires_at");
 
                     b.Property<DateTime>("ReservedAt")
                         .HasColumnType("timestamp with time zone")
@@ -203,6 +215,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasDatabaseName("uq_active_allocation_per_bag")
                         .HasFilter("status IN ('RESERVED', 'ISSUED')");
 
+                    b.HasIndex("CrossmatchId");
+
                     b.HasIndex("IssuedBy");
 
                     b.HasIndex("ReceivedBy");
@@ -210,6 +224,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasIndex("RequestId");
 
                     b.HasIndex("ReservedBy");
+
+                    b.HasIndex("Status", "ReservationExpiresAt");
 
                     b.ToTable("blood_allocations");
                 });
@@ -883,8 +899,16 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
 
-                    b.Property<string>("PatientBloodType")
+                    b.Property<bool>("HasRecentTransfusionOrPregnancy")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_recent_transfusion_or_pregnancy");
+
+                    b.Property<string>("IssuanceMode")
                         .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("issuance_mode");
+
+                    b.Property<string>("PatientBloodType")
                         .HasColumnType("text")
                         .HasColumnName("patient_blood_type");
 
@@ -894,6 +918,19 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("patient_code");
 
+                    b.Property<DateOnly?>("PatientDateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("patient_date_of_birth");
+
+                    b.Property<string>("PatientGender")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("patient_gender");
+
+                    b.Property<Guid?>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
                     b.Property<string>("PatientName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -901,9 +938,13 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasColumnName("patient_name");
 
                     b.Property<string>("PatientRh")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("patient_rh");
+
+                    b.Property<string>("PhysicianEmergencyApproval")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("physician_emergency_approval");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(255)
@@ -929,6 +970,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.HasKey("RequestId");
 
                     b.HasIndex("DoctorId");
+
+                    b.HasIndex("PatientId");
 
                     b.HasIndex("RequestCode")
                         .IsUnique();
@@ -1396,6 +1439,102 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasDatabaseName("ux_component_pool_mappings_pair");
 
                     b.ToTable("component_pool_mappings");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.CrossmatchTest", b =>
+                {
+                    b.Property<Guid>("CrossmatchId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("crossmatch_id");
+
+                    b.Property<string>("AhgGelcardResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("ahg_gelcard_result");
+
+                    b.Property<Guid>("AllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
+
+                    b.Property<string>("AutoControlResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("auto_control_result");
+
+                    b.Property<Guid>("BagId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bag_id");
+
+                    b.Property<string>("Incubation37CResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("incubation_37c_result");
+
+                    b.Property<bool>("IsRetrospective")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_retrospective");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OverallResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("overall_result");
+
+                    b.Property<DateTime>("PerformedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("performed_at");
+
+                    b.Property<Guid>("PerformedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("performed_by");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Saline22CResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("saline_22c_result");
+
+                    b.Property<Guid>("SampleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sample_id");
+
+                    b.Property<DateTime?>("SegmentRetentionUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("segment_retention_until");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("CrossmatchId");
+
+                    b.HasIndex("AllocationId");
+
+                    b.HasIndex("BagId");
+
+                    b.HasIndex("OverallResult");
+
+                    b.HasIndex("PerformedBy");
+
+                    b.HasIndex("RequestId");
+
+                    b.HasIndex("SampleId");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("crossmatch_tests");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Department", b =>
@@ -2092,6 +2231,235 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasFilter("notification_id IS NOT NULL");
 
                     b.ToTable("notification_delivery");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Patient", b =>
+                {
+                    b.Property<Guid>("PatientId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("ConfirmedBloodType")
+                        .HasColumnType("text")
+                        .HasColumnName("confirmed_blood_type");
+
+                    b.Property<string>("ConfirmedRh")
+                        .HasColumnType("text")
+                        .HasColumnName("confirmed_rh");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("gender");
+
+                    b.Property<bool>("HasIrregularAntibody")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_irregular_antibody");
+
+                    b.Property<string>("HistoryNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("history_notes");
+
+                    b.Property<string>("PatientCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("patient_code");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("PatientId");
+
+                    b.HasIndex("FullName");
+
+                    b.HasIndex("PatientCode")
+                        .IsUnique();
+
+                    b.ToTable("patients");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PatientBloodSample", b =>
+                {
+                    b.Property<Guid>("SampleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("sample_id");
+
+                    b.Property<DateTime>("CollectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("collected_at");
+
+                    b.Property<string>("Condition")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("condition");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("HasRecentTransfusionOrPregnancy")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_recent_transfusion_or_pregnancy");
+
+                    b.Property<bool>("IsAcceptable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_acceptable");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<Guid>("ReceivedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("received_by");
+
+                    b.Property<string>("RejectionNotes")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("rejection_notes");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTime>("RetentionUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retention_until");
+
+                    b.Property<string>("SampleCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("sample_code");
+
+                    b.Property<string>("StorageLocationNote")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("storage_location_note");
+
+                    b.HasKey("SampleId");
+
+                    b.HasIndex("ReceivedBy");
+
+                    b.HasIndex("RequestId");
+
+                    b.HasIndex("SampleCode")
+                        .IsUnique();
+
+                    b.HasIndex("PatientId", "ReceivedAt");
+
+                    b.ToTable("patient_blood_samples");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PatientImmunohematologyTest", b =>
+                {
+                    b.Property<Guid>("TestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("test_id");
+
+                    b.Property<string>("AboForward")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("abo_forward");
+
+                    b.Property<string>("AboReverse")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("abo_reverse");
+
+                    b.Property<string>("AntibodyDetails")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("antibody_details");
+
+                    b.Property<string>("AntibodyScreenResult")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("antibody_screen_result");
+
+                    b.Property<string>("ConfirmedBloodType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("confirmed_blood_type");
+
+                    b.Property<string>("ConfirmedRh")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("confirmed_rh");
+
+                    b.Property<string>("DiscrepancyNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("discrepancy_notes");
+
+                    b.Property<bool>("HasHistoricalDiscrepancy")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_historical_discrepancy");
+
+                    b.Property<bool>("IsHistoricalDiscrepancyResolved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_historical_discrepancy_resolved");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<DateTime>("PerformedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("performed_at");
+
+                    b.Property<Guid>("PerformedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("performed_by");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("SampleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sample_id");
+
+                    b.HasKey("TestId");
+
+                    b.HasIndex("PerformedBy");
+
+                    b.HasIndex("RequestId");
+
+                    b.HasIndex("SampleId");
+
+                    b.HasIndex("PatientId", "PerformedAt");
+
+                    b.ToTable("patient_immunohematology_tests");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Permission", b =>
@@ -2799,6 +3167,11 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.CrossmatchTest", "Crossmatch")
+                        .WithMany()
+                        .HasForeignKey("CrossmatchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("HuyetMach175.Api.Data.Entities.User", "IssuedByUser")
                         .WithMany("IssuedAllocations")
                         .HasForeignKey("IssuedBy")
@@ -2822,6 +3195,8 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .IsRequired();
 
                     b.Navigation("Bag");
+
+                    b.Navigation("Crossmatch");
 
                     b.Navigation("IssuedByUser");
 
@@ -3034,7 +3409,14 @@ namespace HuyetMach175.SharedKernel.Migrations
                         .HasForeignKey("DoctorId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("HuyetMach175.Api.Data.Entities.Patient", "Patient")
+                        .WithMany("BloodRequests")
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodRequestItem", b =>
@@ -3207,6 +3589,56 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("SourceBag");
                 });
 
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.CrossmatchTest", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodAllocation", "Allocation")
+                        .WithMany()
+                        .HasForeignKey("AllocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodBag", "Bag")
+                        .WithMany()
+                        .HasForeignKey("BagId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "PerformedByUser")
+                        .WithMany()
+                        .HasForeignKey("PerformedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodRequest", "Request")
+                        .WithMany("CrossmatchTests")
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.PatientBloodSample", "Sample")
+                        .WithMany("CrossmatchTests")
+                        .HasForeignKey("SampleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "UpdatedByUser")
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Allocation");
+
+                    b.Navigation("Bag");
+
+                    b.Navigation("PerformedByUser");
+
+                    b.Navigation("Request");
+
+                    b.Navigation("Sample");
+
+                    b.Navigation("UpdatedByUser");
+                });
+
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.DonationAppointment", b =>
                 {
                     b.HasOne("HuyetMach175.Api.Data.Entities.Donor", "Donor")
@@ -3345,6 +3777,66 @@ namespace HuyetMach175.SharedKernel.Migrations
                     b.Navigation("Donor");
 
                     b.Navigation("Notification");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PatientBloodSample", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.Patient", "Patient")
+                        .WithMany("BloodSamples")
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "ReceivedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReceivedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodRequest", "Request")
+                        .WithMany("PatientBloodSamples")
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("ReceivedByUser");
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PatientImmunohematologyTest", b =>
+                {
+                    b.HasOne("HuyetMach175.Api.Data.Entities.Patient", "Patient")
+                        .WithMany("ImmunohematologyTests")
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.User", "PerformedByUser")
+                        .WithMany()
+                        .HasForeignKey("PerformedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.BloodRequest", "Request")
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HuyetMach175.Api.Data.Entities.PatientBloodSample", "Sample")
+                        .WithMany("ImmunohematologyTests")
+                        .HasForeignKey("SampleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("PerformedByUser");
+
+                    b.Navigation("Request");
+
+                    b.Navigation("Sample");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PreScreeningSurvey", b =>
@@ -3586,9 +4078,13 @@ namespace HuyetMach175.SharedKernel.Migrations
                 {
                     b.Navigation("Allocations");
 
+                    b.Navigation("CrossmatchTests");
+
                     b.Navigation("HandoverSessions");
 
                     b.Navigation("Items");
+
+                    b.Navigation("PatientBloodSamples");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.BloodReturnBatch", b =>
@@ -3633,6 +4129,22 @@ namespace HuyetMach175.SharedKernel.Migrations
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Notification", b =>
                 {
                     b.Navigation("Deliveries");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Patient", b =>
+                {
+                    b.Navigation("BloodRequests");
+
+                    b.Navigation("BloodSamples");
+
+                    b.Navigation("ImmunohematologyTests");
+                });
+
+            modelBuilder.Entity("HuyetMach175.Api.Data.Entities.PatientBloodSample", b =>
+                {
+                    b.Navigation("CrossmatchTests");
+
+                    b.Navigation("ImmunohematologyTests");
                 });
 
             modelBuilder.Entity("HuyetMach175.Api.Data.Entities.Permission", b =>

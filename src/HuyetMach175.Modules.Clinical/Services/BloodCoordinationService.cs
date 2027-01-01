@@ -70,13 +70,15 @@ public class BloodCoordinationService : IBloodCoordinationService
             .Where(i => i.ComponentTypeId == componentTypeId
                      && i.Request != null
                      && i.Request.Status == RequestStatus.PENDING
+                     && i.Request.PatientBloodType.HasValue
+                     && i.Request.PatientRh.HasValue
                      && !i.IsFulfilledWithinTolerance
                      && i.RequestedVolumeMl > i.AllocatedVolumeMl)
-            .GroupBy(i => new { i.Request!.PatientBloodType, i.Request.PatientRh })
+            .GroupBy(i => new { BloodType = i.Request!.PatientBloodType!.Value, RhFactor = i.Request.PatientRh!.Value })
             .Select(g => new
             {
-                BloodType = g.Key.PatientBloodType,
-                RhFactor = g.Key.PatientRh,
+                g.Key.BloodType,
+                g.Key.RhFactor,
                 VolumeMl = g.Sum(x => x.RequestedVolumeMl - x.AllocatedVolumeMl),
                 Units = g.Sum(x => x.RequestedUnits > x.AllocatedUnits ? x.RequestedUnits - x.AllocatedUnits : 1)
             })
@@ -234,14 +236,15 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         var now = DateTime.UtcNow;
+        var (targetBloodType, targetRh) = ResolveEffectivePatientBloodGroup(bloodRequest, requestItem.ComponentType);
         var effectiveRhOverride = allowEmergencyRhOverride
             && bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY
-            && bloodRequest.PatientRh == RhFactor.NEGATIVE;
+            && targetRh == RhFactor.NEGATIVE;
 
         var compatibleGroups = BloodCompatibilityRules.GetCompatibleDonorGroups(
             requestItem.ComponentType,
-            bloodRequest.PatientBloodType,
-            bloodRequest.PatientRh,
+            targetBloodType,
+            targetRh,
             includeCompatible,
             effectiveRhOverride);
 
@@ -271,8 +274,8 @@ public class BloodCoordinationService : IBloodCoordinationService
                 Bag = b,
                 Eval = BloodCompatibilityRules.EvaluateCompatibility(
                     requestItem.ComponentType,
-                    bloodRequest.PatientBloodType,
-                    bloodRequest.PatientRh,
+                    targetBloodType,
+                    targetRh,
                     b.BloodType,
                     b.RhFactor,
                     effectiveRhOverride)
@@ -282,8 +285,8 @@ public class BloodCoordinationService : IBloodCoordinationService
             .ThenBy(x => x.Bag.ExpiredAt)
             .ThenBy(x => x.Bag.BagId)
             .Select(x => x.Bag.ToAvailableBagDto(
-                bloodRequest.PatientBloodType,
-                bloodRequest.PatientRh,
+                targetBloodType,
+                targetRh,
                 requestItem.ComponentType,
                 effectiveRhOverride))
             .ToList();
@@ -685,6 +688,8 @@ public class BloodCoordinationService : IBloodCoordinationService
 
         var warnings = new Dictionary<Guid, string?>();
 
+        var (targetBloodType, targetRh) = ResolveEffectivePatientBloodGroup(bloodRequest, requestItem.ComponentType);
+
         foreach (var bag in bags)
         {
             if (bag.ComponentTypeId != requestItem.ComponentTypeId)
@@ -694,8 +699,8 @@ public class BloodCoordinationService : IBloodCoordinationService
 
             var eval = BloodCompatibilityRules.EvaluateCompatibility(
                 requestItem.ComponentType,
-                bloodRequest.PatientBloodType,
-                bloodRequest.PatientRh,
+                targetBloodType,
+                targetRh,
                 bag.BloodType,
                 bag.RhFactor,
                 allowEmergencyRhOverride);
@@ -756,5 +761,23 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         return (bags, warnings);
+    }
+
+    private static (BloodType BloodType, RhFactor RhFactor) ResolveEffectivePatientBloodGroup(
+        BloodRequest bloodRequest,
+        BloodComponentType? componentType)
+    {
+        if (bloodRequest.PatientBloodType.HasValue && bloodRequest.PatientRh.HasValue)
+        {
+            return (bloodRequest.PatientBloodType.Value, bloodRequest.PatientRh.Value);
+        }
+
+        if (bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY)
+        {
+            return BloodCompatibilityRules.ResolveUnknownEmergencyTargetGroup(componentType);
+        }
+
+        throw new HttpException(StatusCodes.Status400BadRequest,
+            $"Phiếu yêu cầu {bloodRequest.RequestCode} chưa có đầy đủ nhóm máu người bệnh.");
     }
 }

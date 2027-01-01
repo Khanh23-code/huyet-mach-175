@@ -44,6 +44,33 @@ public static class BloodCompatibilityRules
         return $"{bloodType}{rhSymbol}";
     }
 
+    public static string FormatBloodGroup(BloodType? bloodType, RhFactor? rhFactor)
+    {
+        if (!bloodType.HasValue || !rhFactor.HasValue)
+        {
+            return "Chưa rõ";
+        }
+
+        return FormatBloodGroup(bloodType.Value, rhFactor.Value);
+    }
+
+    /// <summary>
+    /// Xác định nhóm máu đích cấp cứu toàn cầu khi bệnh nhân tối khẩn chưa rõ nhóm máu:
+    /// - Hồng cầu / Máu toàn phần: ưu tiên O Rh(-) (nam hoặc nữ >= 50 tuổi có thể bật ngoại lệ cấp cứu sang O Rh+).
+    /// - Huyết tương / Tiểu cầu: nhóm AB (không có kháng thể anti-A/anti-B).
+    /// </summary>
+    public static (BloodType BloodType, RhFactor RhFactor) ResolveUnknownEmergencyTargetGroup(BloodComponentType? componentType)
+    {
+        var ruleType = componentType?.CompatibilityRuleType
+            ?? ResolveRuleType(componentType?.TypeCode ?? ComponentCode.WB);
+
+        return ruleType switch
+        {
+            CompatibilityRuleType.PLASMA or CompatibilityRuleType.PLATELET => (BloodType.AB, RhFactor.POSITIVE),
+            _ => (BloodType.O, RhFactor.NEGATIVE)
+        };
+    }
+
     public static bool IsExactMatch(BloodType recipientBloodType, RhFactor recipientRh, BloodType donorBloodType, RhFactor donorRh)
     {
         return recipientBloodType == donorBloodType && recipientRh == donorRh;

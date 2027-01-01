@@ -23,6 +23,15 @@ public class BloodAllocation
     [Column("reserved_at")]
     public DateTime ReservedAt { get; set; } = DateTime.UtcNow;
 
+    [Column("reservation_expires_at")]
+    public DateTime? ReservationExpiresAt { get; set; }
+
+    [Column("expiry_warning_notified_at")]
+    public DateTime? ExpiryWarningNotifiedAt { get; set; }
+
+    [Column("crossmatch_id")]
+    public Guid? CrossmatchId { get; set; }
+
     [Column("issued_by")]
     public Guid? IssuedBy { get; set; }
 
@@ -49,6 +58,9 @@ public class BloodAllocation
 
     [ForeignKey(nameof(ReceivedBy))]
     public User? ReceivedByUser { get; set; }
+
+    [ForeignKey(nameof(CrossmatchId))]
+    public CrossmatchTest? Crossmatch { get; set; }
 
     public ICollection<BloodReturn> BloodReturns { get; set; } = new List<BloodReturn>();
 }

@@ -327,3 +327,39 @@ public enum ColdChainIncidentStatus
     OPEN,
     RESOLVED
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum IssuanceMode
+{
+    FULL_CROSSMATCH,
+    URGENT_PENDING_AHG,
+    EMERGENCY_BYPASS
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PatientSampleCondition
+{
+    ACCEPTABLE,
+    HEMOLYZED,
+    CLOTTED,
+    INSUFFICIENT_VOLUME,
+    UNLABELED_OR_MISMATCHED,
+    EXPIRED
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CrossmatchPhaseResult
+{
+    PENDING,
+    COMPATIBLE,
+    INCOMPATIBLE
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CrossmatchOverallResult
+{
+    PENDING,
+    COMPATIBLE,
+    PARTIAL_22C_COMPATIBLE,
+    INCOMPATIBLE
+}
