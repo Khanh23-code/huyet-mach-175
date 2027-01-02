@@ -62,6 +62,11 @@ public class BloodHandoversService : IBloodHandoversService
                     request.RequestId,
                     now);
 
+                var bagById = bags.ToDictionary(b => b.BagId);
+                BloodHandoverProcessing.ValidateCrossmatchForDispatch(
+                    bloodRequest,
+                    allocations.Select(a => (a, bagById.GetValueOrDefault(a.BagId))));
+
                 var sessionCode = await BloodRequestProcessing.GenerateHandoverSessionCodeAsync(_context, now);
                 var expiresAt = now.AddMinutes(request.TimeoutMinutes);
 
@@ -444,6 +449,10 @@ public class BloodHandoversService : IBloodHandoversService
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Không thể chốt xuất lô chứa túi máu đã hết hạn sử dụng: {string.Join(", ", expiredBags)}.");
         }
+
+        BloodHandoverProcessing.ValidateCrossmatchForDispatch(
+            session.Request,
+            scannedItems.Select(i => (i.Allocation!, i.Bag)));
 
         var expiresAt = now.AddMinutes(timeoutMinutes);
         session.Status = HandoverSessionStatus.DISPATCHED;
@@ -1068,6 +1077,7 @@ public class BloodHandoversService : IBloodHandoversService
         var allocationsQuery = _context.BloodAllocations
             .AsNoTracking()
             .Include(a => a.ReservedByUser)
+            .Include(a => a.Crossmatch)
             .Include(a => a.Bag)
                 .ThenInclude(b => b!.ComponentType)
             .Include(a => a.Bag)

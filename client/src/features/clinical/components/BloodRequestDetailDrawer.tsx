@@ -164,6 +164,22 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                                 Túi: {bagInfo.label}
                             </StatusPill>
                         )}
+                        {row.crossmatchStatusText && (
+                            <StatusPill
+                                tone={
+                                    row.crossmatchStatus === 'COMPATIBLE'
+                                        ? 'success'
+                                        : row.crossmatchStatus === 'PARTIAL_22C_COMPATIBLE'
+                                          ? 'warning'
+                                          : row.crossmatchStatus === 'INCOMPATIBLE'
+                                            ? 'danger'
+                                            : 'info'
+                                }
+                                dot={false}
+                            >
+                                Hòa hợp: {row.crossmatchStatusText}
+                            </StatusPill>
+                        )}
                     </div>
                 )
             },

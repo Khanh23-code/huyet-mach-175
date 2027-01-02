@@ -217,7 +217,11 @@ public static class BloodRequestMappings
                     ReservedByName = a.ReservedByUser?.FullName,
                     IssuedAt = a.IssuedAt,
                     IssuedByName = a.IssuedByUser?.FullName,
-                    ReceivedByName = a.ReceivedByUser?.FullName
+                    ReceivedByName = a.ReceivedByUser?.FullName,
+                    CrossmatchStatus = a.Crossmatch?.OverallResult,
+                    CrossmatchStatusText = a.Crossmatch != null
+                        ? Services.CrossmatchService.FormatCrossmatchOverallText(a.Crossmatch.OverallResult)
+                        : null
                 })
                 .ToList()
         };

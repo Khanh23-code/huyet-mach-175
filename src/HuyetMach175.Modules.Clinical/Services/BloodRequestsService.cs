@@ -531,6 +531,8 @@ public class BloodRequestsService : IBloodRequestsService
                 .ThenInclude(a => a.IssuedByUser)
             .Include(r => r.Allocations)
                 .ThenInclude(a => a.ReceivedByUser)
+            .Include(r => r.Allocations)
+                .ThenInclude(a => a.Crossmatch)
             .FirstOrDefaultAsync(r => r.RequestId == id);
 
         if (bloodRequest == null)

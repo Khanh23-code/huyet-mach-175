@@ -139,6 +139,8 @@ export interface BloodRequestAllocationDto {
     issuedAt?: string
     issuedByName?: string
     receivedByName?: string
+    crossmatchStatus?: 'PENDING' | 'COMPATIBLE' | 'PARTIAL_22C_COMPATIBLE' | 'INCOMPATIBLE' | null
+    crossmatchStatusText?: string | null
 }
 
 export interface BloodRequestDetailDto {

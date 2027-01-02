@@ -22,4 +22,6 @@ public class BloodRequestAllocationDto
     public DateTime? IssuedAt { get; set; }
     public string? IssuedByName { get; set; }
     public string? ReceivedByName { get; set; }
+    public CrossmatchOverallResult? CrossmatchStatus { get; set; }
+    public string? CrossmatchStatusText { get; set; }
 }

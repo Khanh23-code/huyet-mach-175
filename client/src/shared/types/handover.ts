@@ -140,6 +140,10 @@ export interface ReservedHandoverBagDto {
     reservedByName?: string | null
     activeSessionId?: string | null
     activeSessionCode?: string | null
+    crossmatchStatus?: 'PENDING' | 'COMPATIBLE' | 'PARTIAL_22C_COMPATIBLE' | 'INCOMPATIBLE' | null
+    crossmatchStatusText?: string
+    canDispatchByCrossmatch?: boolean
+    crossmatchBlockReason?: string | null
 }
 
 export interface ReservedHandoverRequestDto {

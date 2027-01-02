@@ -11,6 +11,7 @@ import type {
     ReservedHandoverBagDto,
     ReservedHandoverRequestDto,
 } from '../../types'
+import { getCrossmatchOverallMeta } from '../../crossmatchTypes'
 import { URGENCY_FILTER_OPTIONS } from './handoverConstants'
 import { useExpandableRows } from './useExpandableRows'
 
@@ -269,6 +270,7 @@ export default function ReservedRequestsTab({
                 title: 'VỊ TRÍ LƯU TRỮ',
                 dataIndex: 'locationName',
                 key: 'locationName',
+                width: 210,
                 render: (loc?: string | null) =>
                     loc ? <StatusPill tone="info" dot={false}>{loc}</StatusPill> : <span style={{ color: 'var(--c-text-subtle)' }}>—</span>,
             },
@@ -329,9 +331,34 @@ export default function ReservedRequestsTab({
                 },
             },
             {
+                title: 'HÒA HỢP (CROSS-MATCH)',
+                key: 'crossmatch',
+                width: 190,
+                render: (_, bag) => {
+                    const meta = getCrossmatchOverallMeta(bag.crossmatchStatus)
+                    const tone =
+                        bag.crossmatchStatus
+                            ? meta.tone
+                            : bag.canDispatchByCrossmatch
+                              ? 'danger'
+                              : 'warning'
+                    return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                            <Tooltip title={bag.crossmatchBlockReason || undefined}>
+                                <span>
+                                    <StatusPill tone={tone} dot={false}>
+                                        {bag.crossmatchStatusText || meta.label}
+                                    </StatusPill>
+                                </span>
+                            </Tooltip>
+                        </div>
+                    )
+                },
+            },
+            {
                 title: 'TRẠNG THÁI LÔ',
                 key: 'sessionState',
-                width: 190,
+                width: 210,
                 render: (_, bag) => {
                     const activeSession = pendingBagSessionMap.get(bag.barcode.trim().toLowerCase())
                     const sessionCode = activeSession?.batchCode || activeSession?.sessionCode || bag.activeSessionCode
@@ -348,7 +375,8 @@ export default function ReservedRequestsTab({
                 title: 'THAO TÁC',
                 key: 'actions',
                 align: 'right',
-                width: 120,
+                fixed: 'right',
+                width: 110,
                 render: (_, bag) => {
                     const activeSession = pendingBagSessionMap.get(bag.barcode.trim().toLowerCase())
                     const sessionId = activeSession?.handoverSessionId || bag.activeSessionId
@@ -389,6 +417,7 @@ export default function ReservedRequestsTab({
                             dataSource={record.bags}
                             rowKey="bagId"
                             pagination={false}
+                            scroll={{ x: 1480 }}
                         />
                     </div>
                 </div>

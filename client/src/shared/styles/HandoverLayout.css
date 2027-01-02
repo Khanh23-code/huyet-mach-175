@@ -433,6 +433,8 @@
     display: grid;
     grid-template-rows: 0fr;
     opacity: 0;
+    min-width: 0;
+    max-width: 100%;
     transition:
         grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
         opacity 0.22s ease;
@@ -446,10 +448,14 @@
 .handover-expand-collapse__inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .handover-expand-collapse__content {
     padding: 12px 16px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
 }
 
 .handover-bag-actions-stack {

@@ -36,6 +36,7 @@ public static class BloodHandoverProcessing
                     .ThenInclude(i => i.ComponentType)
             .Include(s => s.Items)
                 .ThenInclude(i => i.Allocation)
+                    .ThenInclude(a => a!.Crossmatch)
             .Include(s => s.Items)
                 .ThenInclude(i => i.Bag)
                     .ThenInclude(b => b!.ComponentType)
@@ -122,6 +123,7 @@ public static class BloodHandoverProcessing
 
         var bagIds = bags.Select(b => b.BagId).ToList();
         var allocations = await context.BloodAllocations
+            .Include(a => a.Crossmatch)
             .Include(a => a.Request)
                 .ThenInclude(r => r!.Doctor)
                     .ThenInclude(d => d!.Department)
@@ -450,6 +452,33 @@ public static class BloodHandoverProcessing
             IsRead = false,
             CreatedAt = nowUtc
         };
+    }
+
+    public static void ValidateCrossmatchForDispatch(
+        BloodRequest bloodRequest,
+        IEnumerable<(BloodAllocation Allocation, BloodBag? Bag)> items)
+    {
+        var blocked = new List<string>();
+
+        foreach (var (allocation, bag) in items)
+        {
+            var (canDispatch, blockReason) = Services.CrossmatchService.EvaluateAllocationDispatchReadiness(
+                bloodRequest.IssuanceMode,
+                allocation.Crossmatch);
+
+            if (!canDispatch)
+            {
+                var barcode = bag?.Barcode ?? allocation.BagId.ToString();
+                blocked.Add($"{barcode} ({blockReason})");
+            }
+        }
+
+        if (blocked.Count > 0)
+        {
+            throw new HttpException(
+                StatusCodes.Status400BadRequest,
+                $"Chặn xuất kho do chưa đạt điều kiện phản ứng hòa hợp (Cross-match): {string.Join("; ", blocked)}.");
+        }
     }
 
     public static AuditLog BuildAuditLog(

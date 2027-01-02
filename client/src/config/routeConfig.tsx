@@ -63,6 +63,12 @@ export const ROUTE_GROUPS: RouteGroup[] = [
             { key: 'bag-scan', label: 'Quét vòng đời túi máu', path: '/inventory/scan', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
             { key: 'stock', label: 'Tồn kho & kiểm kê', path: '/inventory/stock', requiredPermission: PERMISSIONS.INVENTORY_VIEW },
             { key: 'lab-tests', label: 'Xét nghiệm túi máu', path: '/inventory/lab-tests', requiredPermission: PERMISSIONS.LAB_VIEW },
+            {
+                key: 'crossmatch',
+                label: 'Xét nghiệm hòa hợp',
+                path: '/inventory/crossmatch',
+                requiredPermission: [PERMISSIONS.LAB_VIEW, PERMISSIONS.BLOOD_REQUEST_APPROVE],
+            },
             { key: 'processing', label: 'Điều chế chế phẩm', path: '/inventory/processing', requiredPermission: PERMISSIONS.PROCESSING_VIEW },
             { key: 'disposals', label: 'Xử lý hủy túi máu', path: '/inventory/disposals', requiredPermission: PERMISSIONS.DISPOSAL_VIEW },
             { key: 'disposal-approvals', label: 'Phê duyệt biên bản hủy', path: '/inventory/disposal-approvals', requiredPermission: PERMISSIONS.DISPOSAL_APPROVE },

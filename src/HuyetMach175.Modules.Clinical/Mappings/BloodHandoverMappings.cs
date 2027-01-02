@@ -161,6 +161,16 @@ public static class BloodHandoverMappings
         DateTime nowUtc)
     {
         var bag = allocation.Bag!;
+        var issuanceMode = allocation.Request?.IssuanceMode ?? IssuanceMode.FULL_CROSSMATCH;
+        var (canDispatch, blockReason) = Services.CrossmatchService.EvaluateAllocationDispatchReadiness(
+            issuanceMode,
+            allocation.Crossmatch);
+        var crossmatchText = allocation.Crossmatch != null
+            ? Services.CrossmatchService.FormatCrossmatchOverallText(allocation.Crossmatch.OverallResult)
+            : issuanceMode == IssuanceMode.EMERGENCY_BYPASS
+                ? "Chưa hòa hợp (Tối khẩn)"
+                : "Chưa thực hiện hòa hợp";
+
         return new ReservedHandoverBagDto
         {
             AllocationId = allocation.AllocationId,
@@ -180,7 +190,11 @@ public static class BloodHandoverMappings
             ReservationExpiresAt = ReservationExpirationWorker.GetEffectiveExpiresAt(allocation),
             ReservedByName = allocation.ReservedByUser?.FullName,
             ActiveSessionId = activeSession?.SessionId,
-            ActiveSessionCode = activeSession?.SessionCode
+            ActiveSessionCode = activeSession?.SessionCode,
+            CrossmatchStatus = allocation.Crossmatch?.OverallResult,
+            CrossmatchStatusText = crossmatchText,
+            CanDispatchByCrossmatch = canDispatch,
+            CrossmatchBlockReason = blockReason
         };
     }
 }

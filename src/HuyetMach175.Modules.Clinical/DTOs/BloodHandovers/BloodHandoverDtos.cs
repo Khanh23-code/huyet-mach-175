@@ -223,6 +223,10 @@ public class ReservedHandoverBagDto
     public string? ReservedByName { get; set; }
     public Guid? ActiveSessionId { get; set; }
     public string? ActiveSessionCode { get; set; }
+    public CrossmatchOverallResult? CrossmatchStatus { get; set; }
+    public string CrossmatchStatusText { get; set; } = string.Empty;
+    public bool CanDispatchByCrossmatch { get; set; }
+    public string? CrossmatchBlockReason { get; set; }
 }
 
 public class ReservedHandoverRequestDto
