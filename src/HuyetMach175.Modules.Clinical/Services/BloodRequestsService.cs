@@ -35,7 +35,14 @@ public class BloodRequestsService : IBloodRequestsService
     {
         await BloodRequestProcessing.EnsureActiveUserAsync(_context, doctorId, "Thông tin bác sĩ đăng nhập không hợp lệ.");
 
-        var (patientCode, patientName) = BloodRequestProcessing.ValidateCreateBloodRequest(request);
+        var header = BloodRequestProcessing.ValidateCreateBloodRequest(request);
+        var (resolvedPatientId, resolvedPatientCode, resolvedPatientName, resolvedGender, resolvedDob) =
+            await ResolvePatientSnapshotAsync(
+                request.PatientId,
+                header.PatientCode,
+                header.PatientName,
+                header.PatientGender,
+                request.PatientDateOfBirth);
 
         var componentTypeIds = request.Items.Select(i => i.ComponentTypeId).Distinct().ToList();
         var componentTypesById = await _context.BloodComponentTypes
@@ -74,11 +81,17 @@ public class BloodRequestsService : IBloodRequestsService
                 {
                     RequestCode = requestCode,
                     DoctorId = doctorId,
-                    PatientCode = patientCode,
-                    PatientName = patientName,
+                    PatientId = resolvedPatientId,
+                    PatientCode = resolvedPatientCode,
+                    PatientName = resolvedPatientName,
+                    PatientGender = resolvedGender,
+                    PatientDateOfBirth = resolvedDob,
                     PatientBloodType = request.PatientBloodType,
                     PatientRh = request.PatientRh,
                     UrgencyLevel = request.UrgencyLevel,
+                    HasRecentTransfusionOrPregnancy = request.HasRecentTransfusionOrPregnancy,
+                    IssuanceMode = header.IssuanceMode,
+                    PhysicianEmergencyApproval = header.PhysicianEmergencyApproval,
                     Diagnosis = request.Diagnosis?.Trim(),
                     Status = status,
                     CreatedAt = now
@@ -115,9 +128,15 @@ public class BloodRequestsService : IBloodRequestsService
                         doctorId = entity.DoctorId,
                         patientCode = entity.PatientCode,
                         patientName = entity.PatientName,
+                        patientId = entity.PatientId,
+                        patientGender = entity.PatientGender,
+                        patientDateOfBirth = entity.PatientDateOfBirth,
                         patientBloodType = entity.PatientBloodType?.ToString(),
                         patientRh = entity.PatientRh?.ToString(),
                         urgencyLevel = entity.UrgencyLevel.ToString(),
+                        hasRecentTransfusionOrPregnancy = entity.HasRecentTransfusionOrPregnancy,
+                        issuanceMode = entity.IssuanceMode.ToString(),
+                        physicianEmergencyApproval = entity.PhysicianEmergencyApproval,
                         status = entity.Status.ToString(),
                         totalRequestedVolumeMl,
                         totalRequestedUnits = resolvedItems.Sum(i => i.RequestedUnits),
@@ -174,7 +193,14 @@ public class BloodRequestsService : IBloodRequestsService
 
         await BloodRequestProcessing.EnsureActiveUserAsync(_context, doctorId, "Thông tin bác sĩ đăng nhập không hợp lệ.");
 
-        var (patientCode, patientName) = BloodRequestProcessing.ValidateUpdateBloodRequest(request);
+        var header = BloodRequestProcessing.ValidateUpdateBloodRequest(request);
+        var (resolvedPatientId, resolvedPatientCode, resolvedPatientName, resolvedGender, resolvedDob) =
+            await ResolvePatientSnapshotAsync(
+                request.PatientId,
+                header.PatientCode,
+                header.PatientName,
+                header.PatientGender,
+                request.PatientDateOfBirth);
 
         var componentTypeIds = request.Items.Select(i => i.ComponentTypeId).Distinct().ToList();
         var componentTypesById = await _context.BloodComponentTypes
@@ -226,11 +252,17 @@ public class BloodRequestsService : IBloodRequestsService
         var updatedRows = await _context.BloodRequests
             .Where(r => r.RequestId == id && r.DoctorId == doctorId && r.Status == RequestStatus.DRAFT)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(r => r.PatientCode, patientCode)
-                .SetProperty(r => r.PatientName, patientName)
+                .SetProperty(r => r.PatientId, resolvedPatientId)
+                .SetProperty(r => r.PatientCode, resolvedPatientCode)
+                .SetProperty(r => r.PatientName, resolvedPatientName)
+                .SetProperty(r => r.PatientGender, resolvedGender)
+                .SetProperty(r => r.PatientDateOfBirth, resolvedDob)
                 .SetProperty(r => r.PatientBloodType, request.PatientBloodType)
                 .SetProperty(r => r.PatientRh, request.PatientRh)
                 .SetProperty(r => r.UrgencyLevel, request.UrgencyLevel)
+                .SetProperty(r => r.HasRecentTransfusionOrPregnancy, request.HasRecentTransfusionOrPregnancy)
+                .SetProperty(r => r.IssuanceMode, header.IssuanceMode)
+                .SetProperty(r => r.PhysicianEmergencyApproval, header.PhysicianEmergencyApproval)
                 .SetProperty(r => r.Diagnosis, diagnosisTrimmed));
 
         if (updatedRows == 0)
@@ -276,11 +308,17 @@ public class BloodRequestsService : IBloodRequestsService
             }),
             NewState = JsonSerializer.Serialize(new
             {
-                patientCode,
-                patientName,
-                patientBloodType = request.PatientBloodType.ToString(),
-                patientRh = request.PatientRh.ToString(),
+                patientId = resolvedPatientId,
+                patientCode = resolvedPatientCode,
+                patientName = resolvedPatientName,
+                patientGender = resolvedGender,
+                patientDateOfBirth = resolvedDob,
+                patientBloodType = request.PatientBloodType?.ToString(),
+                patientRh = request.PatientRh?.ToString(),
                 urgencyLevel = request.UrgencyLevel.ToString(),
+                hasRecentTransfusionOrPregnancy = request.HasRecentTransfusionOrPregnancy,
+                issuanceMode = header.IssuanceMode.ToString(),
+                physicianEmergencyApproval = header.PhysicianEmergencyApproval,
                 diagnosis = diagnosisTrimmed,
                 status = RequestStatus.DRAFT.ToString(),
                 totalRequestedVolumeMl,
@@ -335,6 +373,13 @@ public class BloodRequestsService : IBloodRequestsService
         {
             throw new HttpException(StatusCodes.Status400BadRequest, $"Phiếu yêu cầu nháp {existingRequest.RequestCode} chưa có chế phẩm máu hợp lệ để gửi.");
         }
+
+        BloodRequestProcessing.ValidateIssuanceRulesForSubmission(
+            existingRequest.PatientBloodType,
+            existingRequest.PatientRh,
+            existingRequest.UrgencyLevel,
+            existingRequest.IssuanceMode,
+            existingRequest.PhysicianEmergencyApproval);
 
         var updatedRows = await _context.BloodRequests
             .Where(r => r.RequestId == id && r.DoctorId == doctorId && r.Status == RequestStatus.DRAFT)
@@ -901,5 +946,50 @@ public class BloodRequestsService : IBloodRequestsService
         {
             _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu yêu cầu máu mới {RequestCode}.", requestCode);
         }
+    }
+
+    private async Task<(Guid? PatientId, string PatientCode, string PatientName, string? Gender, DateOnly? DateOfBirth)>
+        ResolvePatientSnapshotAsync(
+            Guid? requestedPatientId,
+            string fallbackPatientCode,
+            string fallbackPatientName,
+            string? requestedGender,
+            DateOnly? requestedDob)
+    {
+        if (requestedPatientId.HasValue && requestedPatientId.Value != Guid.Empty)
+        {
+            var patient = await _context.Patients
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.PatientId == requestedPatientId.Value);
+
+            if (patient == null)
+            {
+                throw new HttpException(StatusCodes.Status404NotFound,
+                    $"Không tìm thấy hồ sơ bệnh nhân với mã #{requestedPatientId.Value}.");
+            }
+
+            return (
+                patient.PatientId,
+                patient.PatientCode,
+                patient.FullName,
+                requestedGender ?? patient.Gender,
+                requestedDob ?? patient.DateOfBirth);
+        }
+
+        var matchedByCode = await _context.Patients
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => EF.Functions.ILike(p.PatientCode, fallbackPatientCode));
+
+        if (matchedByCode != null)
+        {
+            return (
+                matchedByCode.PatientId,
+                matchedByCode.PatientCode,
+                string.IsNullOrWhiteSpace(fallbackPatientName) ? matchedByCode.FullName : fallbackPatientName,
+                requestedGender ?? matchedByCode.Gender,
+                requestedDob ?? matchedByCode.DateOfBirth);
+        }
+
+        return (null, fallbackPatientCode, fallbackPatientName, requestedGender, requestedDob);
     }
 }

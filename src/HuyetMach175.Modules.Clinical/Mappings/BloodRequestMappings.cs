@@ -20,6 +20,14 @@ public static class BloodRequestMappings
         _ => 0
     };
 
+    public static string FormatIssuanceModeText(IssuanceMode mode) => mode switch
+    {
+        IssuanceMode.FULL_CROSSMATCH => "Hòa hợp đầy đủ (3 môi trường)",
+        IssuanceMode.URGENT_PENDING_AHG => "Khẩn cấp (chờ kết quả 37°C / AHG)",
+        IssuanceMode.EMERGENCY_BYPASS => "Tối khẩn (cấp ngay - chưa hòa hợp)",
+        _ => mode.ToString()
+    };
+
     public static ClinicalBloodRequestDto ToClinicalDto(this BloodRequest request)
     {
         return new ClinicalBloodRequestDto
@@ -27,10 +35,17 @@ public static class BloodRequestMappings
             RequestId = request.RequestId,
             RequestCode = request.RequestCode,
             DepartmentName = request.Doctor?.Department?.DepartmentName,
+            PatientId = request.PatientId,
             PatientCode = request.PatientCode,
             PatientName = request.PatientName,
+            PatientGender = request.PatientGender,
+            PatientDateOfBirth = request.PatientDateOfBirth,
             PatientBloodType = request.PatientBloodType,
             PatientRh = request.PatientRh,
+            HasRecentTransfusionOrPregnancy = request.HasRecentTransfusionOrPregnancy,
+            IssuanceMode = request.IssuanceMode,
+            IssuanceModeText = FormatIssuanceModeText(request.IssuanceMode),
+            PhysicianEmergencyApproval = request.PhysicianEmergencyApproval,
             TotalRequestedUnits = request.Items.Sum(i => i.RequestedUnits),
             TotalAllocatedUnits = request.Items.Sum(i => i.AllocatedUnits),
             TotalRequestedVolumeMl = request.Items.Sum(i => i.RequestedVolumeMl),
@@ -51,10 +66,17 @@ public static class BloodRequestMappings
             RequestCode = request.RequestCode,
             DepartmentName = request.Doctor?.Department?.DepartmentName,
             DoctorName = request.Doctor?.FullName,
+            PatientId = request.PatientId,
             PatientCode = request.PatientCode,
             PatientName = request.PatientName,
+            PatientGender = request.PatientGender,
+            PatientDateOfBirth = request.PatientDateOfBirth,
             PatientBloodType = request.PatientBloodType,
             PatientRh = request.PatientRh,
+            HasRecentTransfusionOrPregnancy = request.HasRecentTransfusionOrPregnancy,
+            IssuanceMode = request.IssuanceMode,
+            IssuanceModeText = FormatIssuanceModeText(request.IssuanceMode),
+            PhysicianEmergencyApproval = request.PhysicianEmergencyApproval,
             UrgencyLevel = request.UrgencyLevel,
             Status = request.Status,
             TotalRequestedUnits = request.Items.Sum(i => i.RequestedUnits),
@@ -147,10 +169,17 @@ public static class BloodRequestMappings
             DoctorName = request.Doctor?.FullName,
             DepartmentId = request.Doctor?.DepartmentId,
             DepartmentName = request.Doctor?.Department?.DepartmentName,
+            PatientId = request.PatientId,
             PatientCode = request.PatientCode,
             PatientName = request.PatientName,
+            PatientGender = request.PatientGender,
+            PatientDateOfBirth = request.PatientDateOfBirth,
             PatientBloodType = request.PatientBloodType,
             PatientRh = request.PatientRh,
+            HasRecentTransfusionOrPregnancy = request.HasRecentTransfusionOrPregnancy,
+            IssuanceMode = request.IssuanceMode,
+            IssuanceModeText = FormatIssuanceModeText(request.IssuanceMode),
+            PhysicianEmergencyApproval = request.PhysicianEmergencyApproval,
             UrgencyLevel = request.UrgencyLevel,
             Diagnosis = request.Diagnosis,
             Status = request.Status,

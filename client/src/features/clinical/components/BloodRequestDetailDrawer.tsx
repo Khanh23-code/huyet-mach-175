@@ -8,9 +8,9 @@ import { clinicalApi } from '../clinicalApi'
 import { useCancelBloodRequest, useClinicalRequestDetail } from '../hooks'
 import { ConfirmTransfusionModal } from './ConfirmTransfusionModal'
 import { RequestStatusStepper } from './RequestStatusStepper'
-import { getStatusMeta, getStatusTone } from '../format'
+import { getIssuanceModeMeta, getStatusMeta, getStatusTone } from '../format'
 import { formatBloodGroup } from '@/shared/formatters/medical'
-import { formatDateTime } from '@/shared/formatters/date'
+import { fmtDate, formatDateTime } from '@/shared/formatters/date'
 import { formatMl } from '@/shared/utils/volumePolicy'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
@@ -346,7 +346,24 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                                 <strong>{detail.patientName}</strong> ({detail.patientCode})
                             </Descriptions.Item>
                             <Descriptions.Item label="Nhóm máu BN">
-                                <BloodGroupTag value={formatBloodGroup(detail.patientBloodType, detail.patientRh)} />
+                                {detail.patientBloodType && detail.patientRh ? (
+                                    <BloodGroupTag value={formatBloodGroup(detail.patientBloodType, detail.patientRh)} />
+                                ) : (
+                                    <StatusPill tone="danger" dot={false}>Chưa rõ (Cấp cứu)</StatusPill>
+                                )}
+                            </Descriptions.Item>
+                            <Descriptions.Item label="Giới tính / Ngày sinh">
+                                {[
+                                    detail.patientGender,
+                                    detail.patientDateOfBirth ? fmtDate(detail.patientDateOfBirth) : null,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' - ') || 'Chưa cập nhật'}
+                            </Descriptions.Item>
+                            <Descriptions.Item label="Chế độ cấp phát">
+                                <StatusPill tone={getIssuanceModeMeta(detail.issuanceMode).tone} dot={false}>
+                                    {detail.issuanceModeText || getIssuanceModeMeta(detail.issuanceMode).label}
+                                </StatusPill>
                             </Descriptions.Item>
                             <Descriptions.Item label="Bác sĩ chỉ định">
                                 {detail.doctorName || 'Chưa cập nhật'}
@@ -362,6 +379,16 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
                                     {formatMl(detail.totalAllocatedVolumeMl)} / {formatMl(detail.totalRequestedVolumeMl)} ({detail.totalAllocatedUnits} túi)
                                 </strong>
                             </Descriptions.Item>
+                            <Descriptions.Item label="Tiền sử 3 tháng gần đây" span={detail.physicianEmergencyApproval ? 1 : 2}>
+                                {detail.hasRecentTransfusionOrPregnancy
+                                    ? 'Có truyền máu / mang thai trong 3 tháng (hạn mẫu 72 giờ)'
+                                    : 'Không ghi nhận'}
+                            </Descriptions.Item>
+                            {detail.physicianEmergencyApproval && (
+                                <Descriptions.Item label="Xác nhận cấp tối khẩn">
+                                    {detail.physicianEmergencyApproval}
+                                </Descriptions.Item>
+                            )}
                             <Descriptions.Item label="Chỉ định lâm sàng" span={2}>
                                 {detail.diagnosis || 'Không có ghi chú thêm'}
                             </Descriptions.Item>

@@ -1130,6 +1130,8 @@ public class BloodHandoversService : IBloodHandoversService
                     RequestCode = req.RequestCode,
                     RequestStatus = req.Status,
                     UrgencyLevel = req.UrgencyLevel,
+                    IssuanceMode = req.IssuanceMode,
+                    IssuanceModeText = BloodRequestMappings.FormatIssuanceModeText(req.IssuanceMode),
                     PatientCode = req.PatientCode,
                     PatientName = req.PatientName,
                     PatientBloodType = BloodCompatibilityRules.FormatBloodGroup(req.PatientBloodType, req.PatientRh),

@@ -62,6 +62,8 @@ public static class BloodHandoverMappings
             DepartmentName = session.Request?.Doctor?.Department?.DepartmentName,
             IsOwnRequest = session.Request?.DoctorId == currentUserId,
             UrgencyLevel = session.Request?.UrgencyLevel ?? UrgencyLevel.ROUTINE,
+            IssuanceMode = session.Request?.IssuanceMode ?? IssuanceMode.FULL_CROSSMATCH,
+            IssuanceModeText = BloodRequestMappings.FormatIssuanceModeText(session.Request?.IssuanceMode ?? IssuanceMode.FULL_CROSSMATCH),
             PatientCode = session.Request?.PatientCode ?? string.Empty,
             PatientName = session.Request?.PatientName ?? string.Empty,
             PatientBloodType = session.Request != null

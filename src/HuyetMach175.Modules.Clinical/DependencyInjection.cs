@@ -8,6 +8,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddClinicalModule(this IServiceCollection services)
     {
+        services.AddScoped<IPatientsService, PatientsService>();
         services.AddScoped<IBloodRequestsService, BloodRequestsService>();
         services.AddScoped<IBloodCoordinationService, BloodCoordinationService>();
         services.AddScoped<IBloodHandoversService, BloodHandoversService>();

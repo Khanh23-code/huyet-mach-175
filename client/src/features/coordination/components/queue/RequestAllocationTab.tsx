@@ -116,9 +116,10 @@ export default function RequestAllocationTab({
     onToggleBag,
     onConfirmAllocate,
 }: RequestAllocationTabProps) {
+    const isUnknownBloodGroup = !requestDetail.patientBloodType || !requestDetail.patientRh
     const canOfferEmergencyRhOverride =
         requestDetail.urgencyLevel === 'EMERGENCY' &&
-        requestDetail.patientRh === 'NEGATIVE' &&
+        (requestDetail.patientRh === 'NEGATIVE' || isUnknownBloodGroup) &&
         (currentItem?.componentCode === 'PRBC' || currentItem?.componentCode === 'WB')
 
     const isItemFulfilled = Boolean(currentItem?.isFulfilled)
@@ -228,6 +229,15 @@ export default function RequestAllocationTab({
                     />
                 )}
             </div>
+
+            {isUnknownBloodGroup && (
+                <Alert
+                    type="error"
+                    showIcon
+                    message="Phiếu Tối khẩn chưa rõ nhóm máu (Chế độ cấp ngay - CHƯA HÒA HỢP)"
+                    description="Với Hồng cầu / Máu toàn phần: hệ thống ưu tiên nhóm O Rh(-) (bắt buộc cho nữ dưới 50 tuổi hoặc chưa rõ tuổi/giới tính; có thể mở túi tương thích để lấy O Rh(+) cho nam hoặc nữ từ 50 tuổi trở lên). Với Huyết tương / Tiểu cầu: hệ thống lọc nhóm AB."
+                />
+            )}
 
             {isFfp && (
                 <Alert

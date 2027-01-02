@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
+using HuyetMach175.Api.Data.Enums;
 using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 using HuyetMach175.SharedKernel.Common;
 using HuyetMach175.SharedKernel.Exceptions;
@@ -7,6 +8,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace HuyetMach175.Modules.Clinical.Processing;
+
+public sealed record ValidatedBloodRequestHeader(
+    string PatientCode,
+    string PatientName,
+    string? PatientGender,
+    IssuanceMode IssuanceMode,
+    string? PhysicianEmergencyApproval);
 
 public static class BloodRequestProcessing
 {
@@ -55,15 +63,86 @@ public static class BloodRequestProcessing
         }
     }
 
-    public static (string PatientCode, string PatientName) ValidateCreateBloodRequest(CreateBloodRequestDto request)
-        => ValidateBloodRequestPayload(request.PatientCode, request.PatientName, request.Items);
+    public static ValidatedBloodRequestHeader ValidateCreateBloodRequest(CreateBloodRequestDto request)
+        => ValidateBloodRequestPayload(
+            request.PatientCode,
+            request.PatientName,
+            request.PatientGender,
+            request.PatientDateOfBirth,
+            request.PatientBloodType,
+            request.PatientRh,
+            request.UrgencyLevel,
+            request.IssuanceMode,
+            request.PhysicianEmergencyApproval,
+            request.IsDraft,
+            request.Items);
 
-    public static (string PatientCode, string PatientName) ValidateUpdateBloodRequest(UpdateBloodRequestDto request)
-        => ValidateBloodRequestPayload(request.PatientCode, request.PatientName, request.Items);
+    public static ValidatedBloodRequestHeader ValidateUpdateBloodRequest(UpdateBloodRequestDto request)
+        => ValidateBloodRequestPayload(
+            request.PatientCode,
+            request.PatientName,
+            request.PatientGender,
+            request.PatientDateOfBirth,
+            request.PatientBloodType,
+            request.PatientRh,
+            request.UrgencyLevel,
+            request.IssuanceMode,
+            request.PhysicianEmergencyApproval,
+            isDraft: true,
+            request.Items);
 
-    private static (string PatientCode, string PatientName) ValidateBloodRequestPayload(
+    public static void ValidateIssuanceRulesForSubmission(
+        BloodType? patientBloodType,
+        RhFactor? patientRh,
+        UrgencyLevel urgencyLevel,
+        IssuanceMode issuanceMode,
+        string? physicianEmergencyApproval)
+    {
+        if (patientBloodType.HasValue != patientRh.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Phải chọn đầy đủ cả nhóm máu ABO và yếu tố Rh, hoặc để trống cả hai đối với phiếu tối khẩn chưa rõ nhóm máu.");
+        }
+
+        var isBloodGroupUnknown = !patientBloodType.HasValue || !patientRh.HasValue;
+        if (isBloodGroupUnknown && urgencyLevel != UrgencyLevel.EMERGENCY)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Chỉ phiếu mức Tối khẩn (Cấp cứu) mới được phép để trống nhóm máu người bệnh.");
+        }
+
+        if (isBloodGroupUnknown && issuanceMode != IssuanceMode.EMERGENCY_BYPASS)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Phiếu tối khẩn chưa rõ nhóm máu bắt buộc áp dụng chế độ cấp phát Tối khẩn (cấp ngay - chưa hòa hợp).");
+        }
+
+        if (issuanceMode == IssuanceMode.EMERGENCY_BYPASS)
+        {
+            if (urgencyLevel != UrgencyLevel.EMERGENCY)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Chế độ cấp phát Tối khẩn (cấp ngay - chưa hòa hợp) chỉ áp dụng cho phiếu mức Cấp cứu.");
+            }
+
+            if (string.IsNullOrWhiteSpace(physicianEmergencyApproval) || physicianEmergencyApproval.Trim().Length < 3)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Bắt buộc nhập tên/xác nhận bác sĩ chịu trách nhiệm khi chọn chế độ cấp máu Tối khẩn chưa hòa hợp.");
+            }
+        }
+        else if (issuanceMode == IssuanceMode.URGENT_PENDING_AHG && urgencyLevel == UrgencyLevel.ROUTINE)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Phiếu Kế hoạch (thường quy) bắt buộc thực hiện hòa hợp đầy đủ 3 môi trường.");
+        }
+    }
+
+    private static ValidatedBloodRequestHeader ValidateBloodRequestPayload(
         string? rawPatientCode,
         string? rawPatientName,
+        string? rawPatientGender,
+        DateOnly? patientDateOfBirth,
+        BloodType? patientBloodType,
+        RhFactor? patientRh,
+        UrgencyLevel urgencyLevel,
+        IssuanceMode? requestedIssuanceMode,
+        string? rawPhysicianEmergencyApproval,
+        bool isDraft,
         List<CreateBloodRequestItemDto>? items)
     {
         var patientCode = rawPatientCode?.Trim() ?? string.Empty;
@@ -77,6 +156,64 @@ public static class BloodRequestProcessing
         if (string.IsNullOrWhiteSpace(patientName))
         {
             throw new HttpException(StatusCodes.Status400BadRequest, "Tên người bệnh (patientName) không được để trống.");
+        }
+
+        string? normalizedGender = null;
+        if (!string.IsNullOrWhiteSpace(rawPatientGender))
+        {
+            normalizedGender = rawPatientGender.Trim().ToLowerInvariant() switch
+            {
+                "nam" or "male" or "m" => "Nam",
+                "nữ" or "nu" or "female" or "f" => "Nữ",
+                "khác" or "khac" or "other" => "Khác",
+                _ => throw new HttpException(StatusCodes.Status400BadRequest, "Giới tính người bệnh chỉ chấp nhận: Nam, Nữ hoặc Khác.")
+            };
+        }
+
+        var today = DateOnly.FromDateTime(VietnamClock.ConvertUtcToVietnam(DateTime.UtcNow));
+        if (patientDateOfBirth.HasValue && patientDateOfBirth.Value > today)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Ngày sinh người bệnh không được lớn hơn ngày hiện tại.");
+        }
+
+        if (patientBloodType.HasValue != patientRh.HasValue)
+        {
+            throw new HttpException(StatusCodes.Status400BadRequest, "Phải chọn đầy đủ cả nhóm máu ABO và yếu tố Rh, hoặc để trống cả hai đối với phiếu tối khẩn chưa rõ nhóm máu.");
+        }
+
+        var isBloodGroupUnknown = !patientBloodType.HasValue || !patientRh.HasValue;
+        var resolvedIssuanceMode = requestedIssuanceMode
+            ?? (isBloodGroupUnknown && urgencyLevel == UrgencyLevel.EMERGENCY
+                ? IssuanceMode.EMERGENCY_BYPASS
+                : IssuanceMode.FULL_CROSSMATCH);
+
+        var approvalTrimmed = string.IsNullOrWhiteSpace(rawPhysicianEmergencyApproval)
+            ? null
+            : rawPhysicianEmergencyApproval.Trim();
+
+        if (!isDraft)
+        {
+            ValidateIssuanceRulesForSubmission(
+                patientBloodType,
+                patientRh,
+                urgencyLevel,
+                resolvedIssuanceMode,
+                approvalTrimmed);
+        }
+        else
+        {
+            if (isBloodGroupUnknown && urgencyLevel != UrgencyLevel.EMERGENCY)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Chỉ phiếu mức Tối khẩn (Cấp cứu) mới được phép để trống nhóm máu người bệnh.");
+            }
+            if (resolvedIssuanceMode == IssuanceMode.EMERGENCY_BYPASS && urgencyLevel != UrgencyLevel.EMERGENCY)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Chế độ cấp phát Tối khẩn (cấp ngay - chưa hòa hợp) chỉ áp dụng cho phiếu mức Cấp cứu.");
+            }
+            if (resolvedIssuanceMode == IssuanceMode.URGENT_PENDING_AHG && urgencyLevel == UrgencyLevel.ROUTINE)
+            {
+                throw new HttpException(StatusCodes.Status400BadRequest, "Phiếu Kế hoạch (thường quy) bắt buộc thực hiện hòa hợp đầy đủ 3 môi trường.");
+            }
         }
 
         if (items == null || items.Count == 0)
@@ -115,7 +252,12 @@ public static class BloodRequestProcessing
             }
         }
 
-        return (patientCode, patientName);
+        return new ValidatedBloodRequestHeader(
+            patientCode,
+            patientName,
+            normalizedGender,
+            resolvedIssuanceMode,
+            approvalTrimmed);
     }
 
     public static async Task<bool> HasHospitalWideClinicalAccessAsync(

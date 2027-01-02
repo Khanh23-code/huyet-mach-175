@@ -1,5 +1,5 @@
 import type { StatusPillTone } from '@/shared/components'
-import type { RequestStatus, UrgencyLevel } from './types'
+import type { IssuanceMode, RequestStatus, UrgencyLevel } from './types'
 
 export interface UrgencyMeta {
     label: string
@@ -67,6 +67,35 @@ export function getStatusTone(status?: RequestStatus | string | null): StatusPil
     if (!status) return 'neutral'
     const key = status as RequestStatus
     return STATUS_MAP[key]?.tone ?? 'neutral'
+}
+
+export const ISSUANCE_MODE_MAP: Record<IssuanceMode, { label: string; shortLabel: string; tone: StatusPillTone }> = {
+    FULL_CROSSMATCH: {
+        label: 'Hòa hợp đầy đủ (3 môi trường)',
+        shortLabel: 'Hòa hợp đầy đủ',
+        tone: 'info',
+    },
+    URGENT_PENDING_AHG: {
+        label: 'Khẩn cấp (chờ kết quả 37°C / AHG)',
+        shortLabel: 'Khẩn - Chờ AHG',
+        tone: 'warning',
+    },
+    EMERGENCY_BYPASS: {
+        label: 'Tối khẩn (cấp ngay - chưa hòa hợp)',
+        shortLabel: 'CHƯA HÒA HỢP',
+        tone: 'danger',
+    },
+}
+
+export function getIssuanceModeMeta(mode?: IssuanceMode | null): {
+    label: string
+    shortLabel: string
+    tone: StatusPillTone
+} {
+    if (!mode || !ISSUANCE_MODE_MAP[mode]) {
+        return ISSUANCE_MODE_MAP.FULL_CROSSMATCH
+    }
+    return ISSUANCE_MODE_MAP[mode]
 }
 
 /** Định dạng số lượng túi: "04 túi", "02 túi" */

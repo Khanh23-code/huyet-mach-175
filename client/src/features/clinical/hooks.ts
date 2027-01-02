@@ -13,7 +13,9 @@ import type {
     CreateAndDispatchReturnBatchRequest,
     CreateBloodRequestDto,
     CreateBloodReturnRequest,
+    CreatePatientRequest,
     HandoverSessionDto,
+    PatientFilterDto,
     PendingBloodReturnFilter,
     PendingHandoverSessionFilter,
     ReturnBatchFilter,
@@ -29,6 +31,7 @@ const SESSION_CACHE_OPTIONS = {
 } as const
 
 export const CLINICAL_QUERY_KEYS = {
+    patients: (filter?: PatientFilterDto) => ['clinical', 'patients', filter] as const,
     requests: (filter?: ClinicalBloodRequestFilter) => ['clinical', 'requests', filter] as const,
     detail: (id: string) => ['clinical', 'request', id] as const,
     pendingHandoverSessions: (filter?: PendingHandoverSessionFilter) =>
@@ -43,6 +46,35 @@ export const CLINICAL_QUERY_KEYS = {
     returnBatchDetail: (batchCode: string) => ['clinical', 'returnBatch', batchCode] as const,
     eligibleReturnBags: () => ['clinical', 'eligibleReturnBags'] as const,
     componentTypes: () => ['clinical', 'componentTypes'] as const,
+}
+
+/** Hook tra cứu danh sách hồ sơ bệnh nhân từ CSDL */
+export function usePatients(filter: PatientFilterDto, options?: { enabled?: boolean }) {
+    const { can } = usePermission()
+    const canView = can(PERMISSIONS.BLOOD_REQUEST_VIEW)
+
+    return useQuery({
+        queryKey: CLINICAL_QUERY_KEYS.patients(filter),
+        queryFn: () => clinicalApi.getPatients(filter),
+        placeholderData: keepPreviousData,
+        enabled: canView && (options?.enabled ?? true),
+    })
+}
+
+/** Hook tạo mới hồ sơ bệnh nhân */
+export function useCreatePatient() {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: (dto: CreatePatientRequest) => clinicalApi.createPatient(dto),
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ['clinical', 'patients'] })
+            message.success(`Đã tạo hồ sơ bệnh nhân ${data.fullName} (${data.patientCode})`)
+        },
+        onError: (err: unknown) => {
+            message.error(parseApiError(err).message)
+        },
+    })
 }
 
 /** Hook lấy danh sách phiếu yêu cầu máu phía Lâm sàng */

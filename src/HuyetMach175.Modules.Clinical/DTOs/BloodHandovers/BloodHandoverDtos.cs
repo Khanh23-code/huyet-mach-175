@@ -134,6 +134,8 @@ public class HandoverSessionDto
     public string? DepartmentName { get; set; }
     public bool IsOwnRequest { get; set; }
     public UrgencyLevel UrgencyLevel { get; set; }
+    public IssuanceMode IssuanceMode { get; set; }
+    public string IssuanceModeText { get; set; } = string.Empty;
     public string PatientCode { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
     public string PatientBloodType { get; set; } = string.Empty;
@@ -229,6 +231,8 @@ public class ReservedHandoverRequestDto
     public string RequestCode { get; set; } = string.Empty;
     public RequestStatus RequestStatus { get; set; }
     public UrgencyLevel UrgencyLevel { get; set; }
+    public IssuanceMode IssuanceMode { get; set; }
+    public string IssuanceModeText { get; set; } = string.Empty;
     public string PatientCode { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
     public string PatientBloodType { get; set; } = string.Empty;

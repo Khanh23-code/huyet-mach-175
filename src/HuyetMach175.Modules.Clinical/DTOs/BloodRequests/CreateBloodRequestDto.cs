@@ -5,6 +5,8 @@ namespace HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 
 public class CreateBloodRequestDto
 {
+    public Guid? PatientId { get; set; }
+
     [Required(ErrorMessage = "Mã người bệnh (patientCode) không được để trống.")]
     [MaxLength(50, ErrorMessage = "Mã người bệnh tối đa 50 ký tự.")]
     public string PatientCode { get; set; } = string.Empty;
@@ -13,14 +15,24 @@ public class CreateBloodRequestDto
     [MaxLength(100, ErrorMessage = "Tên người bệnh tối đa 100 ký tự.")]
     public string PatientName { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Nhóm máu người bệnh (patientBloodType) là bắt buộc.")]
-    public BloodType PatientBloodType { get; set; }
+    [MaxLength(10, ErrorMessage = "Giới tính tối đa 10 ký tự.")]
+    public string? PatientGender { get; set; }
 
-    [Required(ErrorMessage = "Yếu tố Rh người bệnh (patientRh) là bắt buộc.")]
-    public RhFactor PatientRh { get; set; }
+    public DateOnly? PatientDateOfBirth { get; set; }
+
+    public BloodType? PatientBloodType { get; set; }
+
+    public RhFactor? PatientRh { get; set; }
 
     [Required(ErrorMessage = "Mức độ khẩn cấp (urgencyLevel) là bắt buộc.")]
     public UrgencyLevel UrgencyLevel { get; set; }
+
+    public bool HasRecentTransfusionOrPregnancy { get; set; }
+
+    public IssuanceMode? IssuanceMode { get; set; }
+
+    [MaxLength(200, ErrorMessage = "Thông tin bác sĩ xác nhận tối khẩn tối đa 200 ký tự.")]
+    public string? PhysicianEmergencyApproval { get; set; }
 
     [MaxLength(255, ErrorMessage = "Chẩn đoán tối đa 255 ký tự.")]
     public string? Diagnosis { get; set; }

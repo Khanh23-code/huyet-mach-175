@@ -237,16 +237,25 @@ public class BloodCoordinationService : IBloodCoordinationService
         }
 
         var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(VietnamClock.ConvertUtcToVietnam(now));
+        var isUnknownEmergency = !bloodRequest.PatientBloodType.HasValue || !bloodRequest.PatientRh.HasValue;
         var (targetBloodType, targetRh) = ResolveEffectivePatientBloodGroup(bloodRequest, requestItem.ComponentType);
-        var effectiveRhOverride = allowEmergencyRhOverride
-            && bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY
-            && targetRh == RhFactor.NEGATIVE;
+        var isChildbearingFemale = BloodCompatibilityRules.IsChildbearingPotentialFemale(
+            bloodRequest.PatientGender,
+            bloodRequest.PatientDateOfBirth,
+            today);
+        var effectiveRhOverride =
+            bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY &&
+            targetRh == RhFactor.NEGATIVE &&
+            (allowEmergencyRhOverride || (isUnknownEmergency && includeCompatible && !isChildbearingFemale));
+
+        var effectiveIncludeCompatible = includeCompatible || (isUnknownEmergency && effectiveRhOverride);
 
         var compatibleGroups = BloodCompatibilityRules.GetCompatibleDonorGroups(
             requestItem.ComponentType,
             targetBloodType,
             targetRh,
-            includeCompatible,
+            effectiveIncludeCompatible,
             effectiveRhOverride);
 
         if (compatibleGroups.Count == 0)
@@ -693,7 +702,16 @@ public class BloodCoordinationService : IBloodCoordinationService
 
         var warnings = new Dictionary<Guid, string?>();
 
+        var today = DateOnly.FromDateTime(VietnamClock.ConvertUtcToVietnam(now));
+        var isUnknownEmergency = !bloodRequest.PatientBloodType.HasValue || !bloodRequest.PatientRh.HasValue;
+        var isChildbearingFemale = BloodCompatibilityRules.IsChildbearingPotentialFemale(
+            bloodRequest.PatientGender,
+            bloodRequest.PatientDateOfBirth,
+            today);
         var (targetBloodType, targetRh) = ResolveEffectivePatientBloodGroup(bloodRequest, requestItem.ComponentType);
+        var effectiveRhOverride =
+            allowEmergencyRhOverride ||
+            (isUnknownEmergency && bloodRequest.UrgencyLevel == UrgencyLevel.EMERGENCY && !isChildbearingFemale);
 
         foreach (var bag in bags)
         {
@@ -708,7 +726,7 @@ public class BloodCoordinationService : IBloodCoordinationService
                 targetRh,
                 bag.BloodType,
                 bag.RhFactor,
-                allowEmergencyRhOverride);
+                effectiveRhOverride);
 
             if (!eval.IsCompatible)
             {

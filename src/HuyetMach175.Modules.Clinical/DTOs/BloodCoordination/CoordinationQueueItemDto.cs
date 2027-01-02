@@ -9,10 +9,17 @@ public class CoordinationQueueItemDto
     public string RequestCode { get; set; } = string.Empty;
     public string? DepartmentName { get; set; }
     public string? DoctorName { get; set; }
+    public Guid? PatientId { get; set; }
     public string PatientCode { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
+    public string? PatientGender { get; set; }
+    public DateOnly? PatientDateOfBirth { get; set; }
     public BloodType? PatientBloodType { get; set; }
     public RhFactor? PatientRh { get; set; }
+    public bool HasRecentTransfusionOrPregnancy { get; set; }
+    public IssuanceMode IssuanceMode { get; set; }
+    public string IssuanceModeText { get; set; } = string.Empty;
+    public string? PhysicianEmergencyApproval { get; set; }
     public UrgencyLevel UrgencyLevel { get; set; }
     public RequestStatus Status { get; set; }
     public int TotalRequestedUnits { get; set; }

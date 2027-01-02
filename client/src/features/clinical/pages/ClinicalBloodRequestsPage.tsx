@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
     Alert,
+    Checkbox,
     Table,
     Input,
     Button,
@@ -28,6 +29,7 @@ import {
     PageContainer,
     PageHeader,
     SectionCard,
+    StatusPill,
     UrgencyTag,
 } from '@/shared/components'
 import {
@@ -43,7 +45,7 @@ import { SelectPatientHisModal } from '../components/SelectPatientHisModal'
 import { ConfirmSendRequestModal, type ConfirmSendRequestData } from '../components/ConfirmSendRequestModal'
 import { BloodRequestDetailDrawer } from '../components/BloodRequestDetailDrawer'
 import { ClinicalReturnCreatePanel } from '../components/ClinicalReturnCreatePanel'
-import { getUrgencyMeta, getStatusMeta } from '../format'
+import { getUrgencyMeta, getStatusMeta, getIssuanceModeMeta } from '../format'
 import { formatBloodGroup, tryParseBloodGroup } from '@/shared/formatters/medical'
 import {
     formatMl,
@@ -57,12 +59,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCurrentUser } from '@/features/auth/useCurrentUser'
 import { usePermission } from '@/features/auth/usePermission'
 import { PERMISSIONS } from '@/config/permissions'
-import { getInitials } from '@/shared/utils/string'
 import { BLOOD_GROUPS_DISPLAY } from '@/shared/constants/medical'
 import type {
     BloodRequestDetailDto,
     ClinicalBloodRequestDto,
-    HisPatientDto,
+    IssuanceMode,
+    PatientDto,
     UpdateBloodRequestDto,
     UrgencyLevel,
 } from '../types'
@@ -146,7 +148,10 @@ export default function ClinicalBloodRequestsPage() {
     const watchedFormItems = Form.useWatch('items', form) as
         | Array<{ componentTypeId?: string; requestedVolumeMl?: number }>
         | undefined
-    const [selectedPatient, setSelectedPatient] = useState<HisPatientDto | null>(null)
+    const watchedUrgency = Form.useWatch('urgencyLevel', form) as UrgencyLevel | undefined
+    const watchedBloodGroup = Form.useWatch('bloodGroup', form) as string | undefined
+    const watchedIssuanceMode = Form.useWatch('issuanceMode', form) as IssuanceMode | undefined
+    const [selectedPatient, setSelectedPatient] = useState<PatientDto | null>(null)
     const [editingDraft, setEditingDraft] = useState<BloodRequestDetailDto | null>(null)
     const [draftToLoad, setDraftToLoad] = useState<BloodRequestDetailDto | null>(null)
     const [shouldResetCreateForm, setShouldResetCreateForm] = useState(false)
@@ -169,6 +174,8 @@ export default function ClinicalBloodRequestsPage() {
         form.resetFields()
         form.setFieldsValue({
             urgencyLevel: 'URGENT',
+            issuanceMode: 'FULL_CROSSMATCH',
+            hasRecentTransfusionOrPregnancy: false,
             items: [defaultRequestItem()],
         })
         setSelectedPatient(null)
@@ -183,6 +190,8 @@ export default function ClinicalBloodRequestsPage() {
             form.resetFields()
             form.setFieldsValue({
                 urgencyLevel: 'URGENT',
+                issuanceMode: 'FULL_CROSSMATCH',
+                hasRecentTransfusionOrPregnancy: false,
                 items: [
                     {
                         componentTypeId: firstComp?.componentTypeId,
@@ -197,7 +206,10 @@ export default function ClinicalBloodRequestsPage() {
         }
 
         if (draftToLoad) {
-            const bloodGroupStr = formatBloodGroup(draftToLoad.patientBloodType, draftToLoad.patientRh)
+            const hasBloodGroup = Boolean(draftToLoad.patientBloodType && draftToLoad.patientRh)
+            const bloodGroupStr = hasBloodGroup
+                ? formatBloodGroup(draftToLoad.patientBloodType, draftToLoad.patientRh)
+                : undefined
             const loadedItems =
                 draftToLoad.items.length > 0
                     ? draftToLoad.items.map((i) => ({
@@ -214,18 +226,18 @@ export default function ClinicalBloodRequestsPage() {
                           },
                       ]
 
-            const patientObj: HisPatientDto = {
+            const patientObj: PatientDto = {
+                patientId: draftToLoad.patientId || '',
                 patientCode: draftToLoad.patientCode,
-                patientName: draftToLoad.patientName,
-                age: 0,
-                gender: 'Nam',
-                room: '',
-                bed: '',
-                diagnosis: draftToLoad.diagnosis || '',
-                bloodType: draftToLoad.patientBloodType,
-                rhFactor: draftToLoad.patientRh,
-                bloodGroupDisplay: bloodGroupStr,
-                initials: getInitials(draftToLoad.patientName),
+                fullName: draftToLoad.patientName,
+                dateOfBirth: draftToLoad.patientDateOfBirth ?? null,
+                gender: draftToLoad.patientGender ?? null,
+                confirmedBloodType: draftToLoad.patientBloodType ?? null,
+                confirmedRh: draftToLoad.patientRh ?? null,
+                confirmedBloodGroupDisplay: bloodGroupStr ?? null,
+                hasIrregularAntibody: false,
+                historyNotes: draftToLoad.diagnosis || null,
+                createdAt: draftToLoad.createdAt,
             }
             setSelectedPatient(patientObj)
             form.setFieldsValue({
@@ -233,6 +245,9 @@ export default function ClinicalBloodRequestsPage() {
                 bloodGroup: bloodGroupStr,
                 items: loadedItems,
                 urgencyLevel: draftToLoad.urgencyLevel,
+                issuanceMode: draftToLoad.issuanceMode || 'FULL_CROSSMATCH',
+                hasRecentTransfusionOrPregnancy: Boolean(draftToLoad.hasRecentTransfusionOrPregnancy),
+                physicianEmergencyApproval: draftToLoad.physicianEmergencyApproval || '',
                 diagnosis: draftToLoad.diagnosis || '',
             })
             setDraftToLoad(null)
@@ -278,15 +293,53 @@ export default function ClinicalBloodRequestsPage() {
     const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
     const [isDrawerOpen, setIsDrawerOpen] = useState(false)
 
-    // Xử lý khi chọn bệnh nhân từ popup HIS
-    const handleSelectHisPatient = (patient: HisPatientDto) => {
+    // Xử lý khi chọn bệnh nhân từ hồ sơ bệnh nhân
+    const handleSelectPatient = (patient: PatientDto) => {
         setSelectedPatient(patient)
-        const displayVal = `${patient.patientName} - ${patient.patientCode}`
-        form.setFieldsValue({
+        const displayVal = `${patient.fullName} - ${patient.patientCode}`
+        const currentUrgency = form.getFieldValue('urgencyLevel') as UrgencyLevel | undefined
+        const nextFields: Record<string, unknown> = {
             patientDisplay: displayVal,
-            bloodGroup: patient.bloodGroupDisplay,
-            diagnosis: patient.diagnosis,
-        })
+            bloodGroup: patient.confirmedBloodGroupDisplay || undefined,
+        }
+        if (!patient.confirmedBloodGroupDisplay && currentUrgency === 'EMERGENCY') {
+            nextFields.issuanceMode = 'EMERGENCY_BYPASS'
+            if (!form.getFieldValue('physicianEmergencyApproval') && displayName) {
+                nextFields.physicianEmergencyApproval = displayName
+            }
+        }
+        form.setFieldsValue(nextFields)
+    }
+
+    const handleUrgencyChange = (nextUrgency: UrgencyLevel) => {
+        const currentMode = form.getFieldValue('issuanceMode') as IssuanceMode | undefined
+        const currentBg = form.getFieldValue('bloodGroup') as string | undefined
+        if (nextUrgency === 'ROUTINE') {
+            form.setFieldValue('issuanceMode', 'FULL_CROSSMATCH')
+        } else if (nextUrgency === 'URGENT' && currentMode === 'EMERGENCY_BYPASS') {
+            form.setFieldValue('issuanceMode', 'URGENT_PENDING_AHG')
+        } else if (nextUrgency === 'EMERGENCY' && !currentBg) {
+            form.setFieldValue('issuanceMode', 'EMERGENCY_BYPASS')
+            if (!form.getFieldValue('physicianEmergencyApproval') && displayName) {
+                form.setFieldValue('physicianEmergencyApproval', displayName)
+            }
+        }
+    }
+
+    const handleBloodGroupChange = (nextBg?: string) => {
+        const currentUrgency = form.getFieldValue('urgencyLevel') as UrgencyLevel | undefined
+        if (!nextBg && currentUrgency === 'EMERGENCY') {
+            form.setFieldValue('issuanceMode', 'EMERGENCY_BYPASS')
+            if (!form.getFieldValue('physicianEmergencyApproval') && displayName) {
+                form.setFieldValue('physicianEmergencyApproval', displayName)
+            }
+        }
+    }
+
+    const handleIssuanceModeChange = (nextMode: IssuanceMode) => {
+        if (nextMode === 'EMERGENCY_BYPASS' && !form.getFieldValue('physicianEmergencyApproval') && displayName) {
+            form.setFieldValue('physicianEmergencyApproval', displayName)
+        }
     }
 
     const extractValidatedItems = (
@@ -326,26 +379,53 @@ export default function ClinicalBloodRequestsPage() {
         return normalized
     }
 
-    const buildDraftUpdateDto = (
+    const buildRequestPayload = (
         values: any,
-        patient: HisPatientDto,
+        patient: PatientDto,
+        isDraft: boolean,
     ): UpdateBloodRequestDto | null => {
-        const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
-        if (!parsedBloodGroup) {
-            message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+        const urgencyLevel = values.urgencyLevel as UrgencyLevel
+        const rawBloodGroup = values.bloodGroup as string | undefined
+        let bloodType = null as UpdateBloodRequestDto['patientBloodType']
+        let rhFactor = null as UpdateBloodRequestDto['patientRh']
+
+        if (rawBloodGroup) {
+            const parsedBloodGroup = tryParseBloodGroup(rawBloodGroup)
+            if (!parsedBloodGroup) {
+                message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
+                return null
+            }
+            bloodType = parsedBloodGroup.bloodType
+            rhFactor = parsedBloodGroup.rhFactor
+        } else if (urgencyLevel !== 'EMERGENCY') {
+            message.error('Vui lòng chọn nhóm máu người bệnh (chỉ phiếu Cấp cứu mới được để trống).')
+            return null
+        }
+
+        const issuanceMode = (values.issuanceMode ||
+            (!bloodType && urgencyLevel === 'EMERGENCY' ? 'EMERGENCY_BYPASS' : 'FULL_CROSSMATCH')) as IssuanceMode
+        const physicianEmergencyApproval = (values.physicianEmergencyApproval as string | undefined)?.trim() || null
+
+        if (!isDraft && issuanceMode === 'EMERGENCY_BYPASS' && (!physicianEmergencyApproval || physicianEmergencyApproval.length < 3)) {
+            message.error('Vui lòng nhập họ tên bác sĩ xác nhận cấp máu tối khẩn.')
             return null
         }
 
         const items = extractValidatedItems(values.items)
         if (!items) return null
 
-        const { bloodType, rhFactor } = parsedBloodGroup
         return {
+            patientId: patient.patientId || null,
             patientCode: patient.patientCode,
-            patientName: patient.patientName,
+            patientName: patient.fullName,
+            patientGender: patient.gender ?? null,
+            patientDateOfBirth: patient.dateOfBirth ?? null,
             patientBloodType: bloodType,
             patientRh: rhFactor,
-            urgencyLevel: values.urgencyLevel,
+            urgencyLevel,
+            hasRecentTransfusionOrPregnancy: Boolean(values.hasRecentTransfusionOrPregnancy),
+            issuanceMode,
+            physicianEmergencyApproval,
             diagnosis: values.diagnosis,
             items,
         }
@@ -362,36 +442,23 @@ export default function ClinicalBloodRequestsPage() {
         try {
             const values = await form.validateFields()
             if (!selectedPatient) {
-                message.warning('Vui lòng chọn người bệnh từ HIS trước khi lưu nháp.')
+                message.warning('Vui lòng chọn hồ sơ bệnh nhân trước khi lưu nháp.')
                 return
             }
 
+            const dto = buildRequestPayload(values, selectedPatient, true)
+            if (!dto) return
+
             if (editingDraft) {
-                const dto = buildDraftUpdateDto(values, selectedPatient)
-                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: editingDraft.requestId,
                     dto,
                 })
                 message.success(`Đã cập nhật phiếu nháp ${updated.requestCode}`)
             } else {
-                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
-                if (!parsedBloodGroup) {
-                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
-                    return
-                }
-                const items = extractValidatedItems(values.items)
-                if (!items) return
-                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
-                    patientCode: selectedPatient.patientCode,
-                    patientName: selectedPatient.patientName,
-                    patientBloodType: bloodType,
-                    patientRh: rhFactor,
-                    urgencyLevel: values.urgencyLevel,
-                    diagnosis: values.diagnosis,
+                    ...dto,
                     isDraft: true,
-                    items,
                 })
             }
 
@@ -413,14 +480,14 @@ export default function ClinicalBloodRequestsPage() {
         try {
             const values = await form.validateFields()
             if (!selectedPatient) {
-                message.warning('Vui lòng chọn người bệnh từ HIS.')
+                message.warning('Vui lòng chọn hồ sơ bệnh nhân.')
                 return
             }
 
-            const items = extractValidatedItems(values.items)
-            if (!items) return
+            const dto = buildRequestPayload(values, selectedPatient, false)
+            if (!dto) return
 
-            const confirmItems = items.map((it) => {
+            const confirmItems = dto.items.map((it) => {
                 const comp = componentTypes.find((c) => c.componentTypeId === it.componentTypeId)
                 return {
                     componentName: comp?.typeName || 'Chế phẩm máu',
@@ -440,13 +507,15 @@ export default function ClinicalBloodRequestsPage() {
             )
             setConfirmData({
                 requestCode: editingDraft?.requestCode,
-                patientName: selectedPatient.patientName,
+                patientName: selectedPatient.fullName,
                 patientCode: selectedPatient.patientCode,
-                bloodGroup: values.bloodGroup,
+                bloodGroup: values.bloodGroup || 'Chưa rõ (Cấp cứu)',
                 componentName: confirmItems[0]?.componentName || 'Chế phẩm máu',
                 totalVolumeMl,
                 items: confirmItems,
-                urgencyLevel: values.urgencyLevel,
+                urgencyLevel: dto.urgencyLevel,
+                issuanceMode: dto.issuanceMode,
+                physicianEmergencyApproval: dto.physicianEmergencyApproval,
                 doctorName: editingDraft?.doctorName || displayName || 'Bác sĩ điều trị',
                 departmentName:
                     editingDraft?.departmentName || (user as any)?.departmentName || 'Khoa Điều trị',
@@ -477,11 +546,11 @@ export default function ClinicalBloodRequestsPage() {
 
             if (!selectedPatient) return
             const values = form.getFieldsValue()
+            const dto = buildRequestPayload(values, selectedPatient, false)
+            if (!dto) return
 
             if (confirmContext.mode === 'edit-and-submit') {
                 if (!editingDraft || editingDraft.requestId !== confirmContext.draftId) return
-                const dto = buildDraftUpdateDto(values, selectedPatient)
-                if (!dto) return
                 const updated = await updateDraftMutation.mutateAsync({
                     id: confirmContext.draftId,
                     dto,
@@ -489,23 +558,9 @@ export default function ClinicalBloodRequestsPage() {
                 setEditingDraft(updated)
                 await submitDraftMutation.mutateAsync(confirmContext.draftId)
             } else {
-                const parsedBloodGroup = tryParseBloodGroup(values.bloodGroup)
-                if (!parsedBloodGroup) {
-                    message.error('Nhóm máu người bệnh không hợp lệ. Vui lòng kiểm tra lại.')
-                    return
-                }
-                const items = extractValidatedItems(values.items)
-                if (!items) return
-                const { bloodType, rhFactor } = parsedBloodGroup
                 await createMutation.mutateAsync({
-                    patientCode: selectedPatient.patientCode,
-                    patientName: selectedPatient.patientName,
-                    patientBloodType: bloodType,
-                    patientRh: rhFactor,
-                    urgencyLevel: values.urgencyLevel,
-                    diagnosis: values.diagnosis,
+                    ...dto,
                     isDraft: false,
-                    items,
                 })
             }
 
@@ -540,7 +595,10 @@ export default function ClinicalBloodRequestsPage() {
         if (isSubmittingRequest || draft.status !== 'DRAFT') return
         setIsDrawerOpen(false)
         setSelectedRequestId(null)
-        const bloodGroupStr = formatBloodGroup(draft.patientBloodType, draft.patientRh)
+        const bloodGroupStr =
+            draft.patientBloodType && draft.patientRh
+                ? formatBloodGroup(draft.patientBloodType, draft.patientRh)
+                : 'Chưa rõ (Cấp cứu)'
         const item = draft.items[0]
 
         setConfirmContext({
@@ -560,6 +618,8 @@ export default function ClinicalBloodRequestsPage() {
                 volumeMl: it.requestedVolumeMl,
             })),
             urgencyLevel: draft.urgencyLevel,
+            issuanceMode: draft.issuanceMode,
+            physicianEmergencyApproval: draft.physicianEmergencyApproval,
             doctorName: draft.doctorName || displayName || 'Bác sĩ điều trị',
             departmentName: draft.departmentName || (user as any)?.departmentName || 'Khoa Điều trị',
         })
@@ -606,8 +666,11 @@ export default function ClinicalBloodRequestsPage() {
                 title: 'NHÓM MÁU',
                 key: 'bloodType',
                 align: 'center',
-                width: 110,
+                width: 120,
                 render: (_, record) => {
+                    if (!record.patientBloodType || !record.patientRh) {
+                        return <StatusPill tone="danger" dot={false}>Chưa rõ</StatusPill>
+                    }
                     const groupStr = formatBloodGroup(record.patientBloodType, record.patientRh)
                     return <BloodGroupTag value={groupStr} />
                 },
@@ -632,8 +695,17 @@ export default function ClinicalBloodRequestsPage() {
                 title: 'MỨC ĐỘ',
                 dataIndex: 'urgencyLevel',
                 key: 'urgency',
-                width: 120,
-                render: (level: UrgencyLevel) => <UrgencyTag level={level} />,
+                width: 155,
+                render: (level: UrgencyLevel, record) => (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <UrgencyTag level={level} />
+                        {record.issuanceMode && record.issuanceMode !== 'FULL_CROSSMATCH' && (
+                            <StatusPill tone={getIssuanceModeMeta(record.issuanceMode).tone} dot={false}>
+                                {getIssuanceModeMeta(record.issuanceMode).shortLabel}
+                            </StatusPill>
+                        )}
+                    </div>
+                ),
             },
             {
                 title: 'TIẾN ĐỘ XỬ LÝ',
@@ -968,6 +1040,8 @@ export default function ClinicalBloodRequestsPage() {
                         className="create-request-form"
                         initialValues={{
                             urgencyLevel: 'URGENT',
+                            issuanceMode: 'FULL_CROSSMATCH',
+                            hasRecentTransfusionOrPregnancy: false,
                             items: [
                                 {
                                     componentTypeId: componentTypes[0]?.componentTypeId,
@@ -976,7 +1050,7 @@ export default function ClinicalBloodRequestsPage() {
                             ],
                         }}
                     >
-                        {/* Hàng 1: Bệnh nhân + nút Chọn từ HIS */}
+                        {/* Hàng 1: Bệnh nhân + nút Chọn hồ sơ bệnh nhân */}
                         <Form.Item
                             label={<span className="form-label-bold">Bệnh nhân <span className="req-star">*</span></span>}
                             required
@@ -986,16 +1060,16 @@ export default function ClinicalBloodRequestsPage() {
                                 <Form.Item
                                     name="patientDisplay"
                                     noStyle
-                                    rules={[{ required: true, message: 'Vui lòng chọn người bệnh từ HIS' }]}
+                                    rules={[{ required: true, message: 'Vui lòng chọn hồ sơ bệnh nhân' }]}
                                 >
                                     <Input
                                         readOnly
                                         value={
                                             selectedPatient
-                                                ? `${selectedPatient.patientName} - ${selectedPatient.patientCode}`
+                                                ? `${selectedPatient.fullName} - ${selectedPatient.patientCode}`
                                                 : form.getFieldValue('patientDisplay') || ''
                                         }
-                                        placeholder="Chưa chọn người bệnh — Bấm 'Chọn từ HIS' bên cạnh để chọn dữ liệu HIS/EMR"
+                                        placeholder="Chưa chọn người bệnh - Bấm 'Chọn hồ sơ bệnh nhân' để tra cứu hoặc tạo mới"
                                         className="patient-display-input"
                                     />
                                 </Form.Item>
@@ -1005,36 +1079,43 @@ export default function ClinicalBloodRequestsPage() {
                                     disabled={!canEditRequests || isSubmittingRequest}
                                     className="btn-choose-his"
                                 >
-                                    Chọn từ HIS
+                                    Chọn hồ sơ bệnh nhân
                                 </Button>
                             </div>
                             {selectedPatient && (
-                                <div className="patient-selected-hint">
-                                    ✓ Đã chọn: <strong>{selectedPatient.patientName}</strong> ({selectedPatient.patientCode} - {selectedPatient.room} - {selectedPatient.bed})
+                                <div className="patient-selected-hint" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                                    <span>
+                                        Đã chọn: <strong>{selectedPatient.fullName}</strong> ({selectedPatient.patientCode}
+                                        {selectedPatient.gender ? ` - ${selectedPatient.gender}` : ''}
+                                        {selectedPatient.age != null ? ` - ${selectedPatient.age} tuổi` : ''})
+                                    </span>
+                                    {selectedPatient.confirmedBloodGroupDisplay ? (
+                                        <StatusPill tone="success" dot={false}>
+                                            Nhóm khẳng định: {selectedPatient.confirmedBloodGroupDisplay}
+                                        </StatusPill>
+                                    ) : (
+                                        <StatusPill tone="neutral" dot={false}>
+                                            Chưa có nhóm máu khẳng định tại viện
+                                        </StatusPill>
+                                    )}
+                                    {selectedPatient.hasIrregularAntibody && (
+                                        <StatusPill tone="danger" dot={false}>
+                                            Tiền sử có kháng thể bất thường
+                                        </StatusPill>
+                                    )}
                                 </div>
                             )}
                         </Form.Item>
 
-                        {/* Hàng 2: Nhóm máu & Mức độ ưu tiên */}
+                        {/* Hàng 2: Mức độ ưu tiên & Nhóm máu */}
                         <div className="form-two-cols">
-                            <Form.Item
-                                name="bloodGroup"
-                                label={<span className="form-label-bold">Nhóm máu <span className="req-star">*</span></span>}
-                                rules={[{ required: true, message: 'Vui lòng chọn nhóm máu' }]}
-                            >
-                                <Select
-                                    placeholder="Chọn nhóm máu (ABO/Rh)"
-                                    options={BLOOD_GROUPS_DISPLAY.map((g) => ({ label: g, value: g }))}
-                                    size="large"
-                                />
-                            </Form.Item>
-
                             <Form.Item
                                 name="urgencyLevel"
                                 label={<span className="form-label-bold">Mức độ ưu tiên <span className="req-star">*</span></span>}
                                 rules={[{ required: true, message: 'Vui lòng chọn mức độ ưu tiên' }]}
                             >
                                 <Select
+                                    onChange={handleUrgencyChange}
                                     options={[
                                         { label: 'Cấp cứu (Khẩn cấp nguy hiểm tính mạng)', value: 'EMERGENCY' },
                                         { label: 'Khẩn (Cần cấp trong vòng 1-2 giờ)', value: 'URGENT' },
@@ -1043,7 +1124,118 @@ export default function ClinicalBloodRequestsPage() {
                                     size="large"
                                 />
                             </Form.Item>
+
+                            <Form.Item
+                                name="bloodGroup"
+                                label={
+                                    <span className="form-label-bold">
+                                        Nhóm máu người bệnh{' '}
+                                        {watchedUrgency === 'EMERGENCY' ? (
+                                            <span style={{ fontWeight: 400, color: 'var(--c-text-muted)' }}>
+                                                (có thể để trống nếu chưa kịp định nhóm)
+                                            </span>
+                                        ) : (
+                                            <span className="req-star">*</span>
+                                        )}
+                                    </span>
+                                }
+                                rules={[
+                                    {
+                                        required: watchedUrgency !== 'EMERGENCY',
+                                        message: 'Vui lòng chọn nhóm máu người bệnh',
+                                    },
+                                ]}
+                            >
+                                <Select
+                                    allowClear={watchedUrgency === 'EMERGENCY'}
+                                    onChange={handleBloodGroupChange}
+                                    placeholder={
+                                        watchedUrgency === 'EMERGENCY'
+                                            ? 'Để trống nếu chưa rõ nhóm máu (cấp cứu O- / AB)'
+                                            : 'Chọn nhóm máu (ABO/Rh)'
+                                    }
+                                    options={BLOOD_GROUPS_DISPLAY.map((g) => ({ label: g, value: g }))}
+                                    size="large"
+                                />
+                            </Form.Item>
                         </div>
+
+                        {/* Hàng 2b: Chế độ cấp phát & Tiền sử 3 tháng */}
+                        <div className="form-two-cols">
+                            <Form.Item
+                                name="issuanceMode"
+                                label={<span className="form-label-bold">Chế độ hòa hợp &amp; cấp phát <span className="req-star">*</span></span>}
+                                rules={[{ required: true, message: 'Vui lòng chọn chế độ cấp phát' }]}
+                            >
+                                <Select
+                                    size="large"
+                                    onChange={handleIssuanceModeChange}
+                                    options={[
+                                        {
+                                            label: 'Hòa hợp đầy đủ (3 môi trường)',
+                                            value: 'FULL_CROSSMATCH',
+                                            disabled: watchedUrgency === 'EMERGENCY' && !watchedBloodGroup,
+                                        },
+                                        {
+                                            label: 'Khẩn cấp (cấp sau pha 22°C, chờ 37°C / AHG)',
+                                            value: 'URGENT_PENDING_AHG',
+                                            disabled:
+                                                watchedUrgency === 'ROUTINE' ||
+                                                (watchedUrgency === 'EMERGENCY' && !watchedBloodGroup),
+                                        },
+                                        {
+                                            label: 'Tối khẩn (cấp ngay - chưa hòa hợp)',
+                                            value: 'EMERGENCY_BYPASS',
+                                            disabled: watchedUrgency !== 'EMERGENCY',
+                                        },
+                                    ]}
+                                />
+                            </Form.Item>
+
+                            <Form.Item
+                                name="hasRecentTransfusionOrPregnancy"
+                                valuePropName="checked"
+                                label={<span className="form-label-bold">Tiền sử miễn dịch gần đây</span>}
+                            >
+                                <Checkbox>
+                                    Có truyền máu hoặc mang thai trong vòng 3 tháng gần đây (mẫu máu hiệu lực 72 giờ)
+                                </Checkbox>
+                            </Form.Item>
+                        </div>
+
+                        {watchedIssuanceMode === 'EMERGENCY_BYPASS' && (
+                            <Alert
+                                type="error"
+                                showIcon
+                                style={{ marginBottom: 16 }}
+                                title="Chế độ cấp máu tối khẩn chưa hòa hợp"
+                                description={
+                                    <div style={{ display: 'grid', gap: 10, marginTop: 6 }}>
+                                        <span>
+                                            Đơn vị máu sẽ được gắn nhãn cảnh báo <strong>CHƯA HÒA HỢP</strong> và hệ thống sẽ đưa vào danh sách truy đuổi xét nghiệm hòa hợp hồi cứu. Nếu chưa rõ nhóm máu, kho máu ưu tiên cấp hồng cầu nhóm O Rh(-) (hoặc O Rh(+) với nam / nữ từ 50 tuổi trở lên) và huyết tương/tiểu cầu nhóm AB.
+                                        </span>
+                                        <Form.Item
+                                            name="physicianEmergencyApproval"
+                                            label="Bác sĩ xác nhận chịu trách nhiệm cấp tối khẩn"
+                                            rules={[
+                                                {
+                                                    required: true,
+                                                    whitespace: true,
+                                                    message: 'Vui lòng nhập họ tên bác sĩ xác nhận cấp tối khẩn.',
+                                                },
+                                                { min: 3, message: 'Tối thiểu 3 ký tự.' },
+                                            ]}
+                                            style={{ marginBottom: 0 }}
+                                        >
+                                            <Input
+                                                maxLength={200}
+                                                placeholder="Họ tên bác sĩ trực / bác sĩ điều trị ký cam kết cấp tối khẩn"
+                                            />
+                                        </Form.Item>
+                                    </div>
+                                }
+                            />
+                        )}
 
                         {/* Hàng 3: Danh sách chế phẩm máu & thể tích (ml) */}
                         <Form.Item
@@ -1270,11 +1462,11 @@ export default function ClinicalBloodRequestsPage() {
             {/* Tab: Lập phiếu hoàn trả (Màn hình 5) */}
             {activeTab === 'returns' && canCreateReturns && <ClinicalReturnCreatePanel />}
 
-            {/* Modal Chọn bệnh nhân từ HIS */}
+            {/* Modal Chọn hoặc tạo hồ sơ bệnh nhân */}
             <SelectPatientHisModal
                 open={isHisModalOpen}
                 onClose={() => setIsHisModalOpen(false)}
-                onSelectPatient={handleSelectHisPatient}
+                onSelectPatient={handleSelectPatient}
                 currentSelectedCode={selectedPatient?.patientCode}
             />
 

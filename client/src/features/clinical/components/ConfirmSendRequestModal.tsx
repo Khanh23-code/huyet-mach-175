@@ -1,9 +1,10 @@
 import React from 'react'
 import { Modal, Button } from 'antd'
 import { CheckOutlined } from '@ant-design/icons'
-import { BloodGroupTag, UrgencyTag } from '@/shared/components'
+import { BloodGroupTag, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatMl } from '@/shared/utils/volumePolicy'
-import type { UrgencyLevel } from '../types'
+import { getIssuanceModeMeta } from '../format'
+import type { IssuanceMode, UrgencyLevel } from '../types'
 import './ConfirmSendRequestModal.css'
 
 export interface ConfirmSendRequestItem {
@@ -20,6 +21,8 @@ export interface ConfirmSendRequestData {
     totalVolumeMl: number
     items?: ConfirmSendRequestItem[]
     urgencyLevel: UrgencyLevel
+    issuanceMode?: IssuanceMode
+    physicianEmergencyApproval?: string | null
     departmentName?: string
     doctorName?: string
 }
@@ -108,6 +111,24 @@ export const ConfirmSendRequestModal: React.FC<ConfirmSendRequestModalProps> = (
                         <UrgencyTag level={data.urgencyLevel} />
                     </span>
                 </div>
+                {data.issuanceMode && (
+                    <div className="confirm-modal__row">
+                        <span className="confirm-modal__label">Chế độ cấp phát</span>
+                        <span className="confirm-modal__value">
+                            <StatusPill tone={getIssuanceModeMeta(data.issuanceMode).tone} dot={false}>
+                                {getIssuanceModeMeta(data.issuanceMode).label}
+                            </StatusPill>
+                        </span>
+                    </div>
+                )}
+                {data.physicianEmergencyApproval && (
+                    <div className="confirm-modal__row">
+                        <span className="confirm-modal__label">Bác sĩ xác nhận tối khẩn</span>
+                        <span className="confirm-modal__value font-medium">
+                            {data.physicianEmergencyApproval}
+                        </span>
+                    </div>
+                )}
                 <div className="confirm-modal__row">
                     <span className="confirm-modal__label">Khoa yêu cầu</span>
                     <span className="confirm-modal__value">{data.departmentName || 'Khoa Điều trị'}</span>

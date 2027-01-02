@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { Alert, Button, Empty, Input, Select, Table, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { CopyOutlined, EyeOutlined, QrcodeOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
-import { getStatusMeta, getStatusTone } from '@/features/clinical/format'
+import { getIssuanceModeMeta, getStatusMeta, getStatusTone } from '@/features/clinical/format'
 import { BloodGroupTag, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatDateTime } from '@/shared/formatters/date'
 import { formatMl } from '@/shared/utils/volumePolicy'
@@ -91,8 +91,13 @@ export default function ReservedRequestsTab({
                         <div className="handover-code-cell">
                             <span className="handover-code-mono">{req.requestCode}</span>
                         </div>
-                        <div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                             <UrgencyTag level={req.urgencyLevel} />
+                            {req.issuanceMode && req.issuanceMode !== 'FULL_CROSSMATCH' && (
+                                <StatusPill tone={getIssuanceModeMeta(req.issuanceMode).tone} dot={false}>
+                                    {getIssuanceModeMeta(req.issuanceMode).shortLabel}
+                                </StatusPill>
+                            )}
                         </div>
                     </div>
                 ),

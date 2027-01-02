@@ -2,7 +2,9 @@ import { Alert, Button, Table } from 'antd'
 import { CloseCircleOutlined, RightOutlined } from '@ant-design/icons'
 import { PERMISSIONS } from '@/config/permissions'
 import Can from '@/features/auth/components/Can'
+import { getIssuanceModeMeta } from '@/features/clinical/format'
 import { StatusPill } from '@/shared/components'
+import { fmtDate } from '@/shared/formatters/date'
 import { formatMl } from '@/shared/utils/volumePolicy'
 import type { BloodRequestDetailDto } from '../../types'
 
@@ -28,6 +30,16 @@ export default function RequestReviewTab({
                     <span className="review-label">Bệnh nhân</span>
                     <span className="review-value">
                         {requestDetail.patientName} ({requestDetail.patientCode})
+                        {requestDetail.patientGender ? ` - ${requestDetail.patientGender}` : ''}
+                        {requestDetail.patientDateOfBirth ? ` - ${fmtDate(requestDetail.patientDateOfBirth)}` : ''}
+                    </span>
+                </div>
+                <div className="review-item">
+                    <span className="review-label">Chế độ cấp phát</span>
+                    <span className="review-value">
+                        <StatusPill tone={getIssuanceModeMeta(requestDetail.issuanceMode).tone} dot={false}>
+                            {requestDetail.issuanceModeText || getIssuanceModeMeta(requestDetail.issuanceMode).label}
+                        </StatusPill>
                     </span>
                 </div>
                 <div className="review-item">
@@ -44,6 +56,20 @@ export default function RequestReviewTab({
                         {new Date(requestDetail.createdAt).toLocaleString('vi-VN')}
                     </span>
                 </div>
+                <div className="review-item">
+                    <span className="review-label">Tiền sử truyền máu / mang thai 3 tháng</span>
+                    <span className="review-value">
+                        {requestDetail.hasRecentTransfusionOrPregnancy
+                            ? 'Có (áp dụng hạn mẫu 72 giờ)'
+                            : 'Không ghi nhận'}
+                    </span>
+                </div>
+                {requestDetail.physicianEmergencyApproval && (
+                    <div className="review-item" style={{ gridColumn: 'span 2' }}>
+                        <span className="review-label">Bác sĩ xác nhận cấp tối khẩn</span>
+                        <span className="review-value">{requestDetail.physicianEmergencyApproval}</span>
+                    </div>
+                )}
                 <div className="review-item" style={{ gridColumn: 'span 2' }}>
                     <span className="review-label">Chẩn đoán lâm sàng</span>
                     <span className="review-value">{requestDetail.diagnosis || 'Không có ghi chú'}</span>

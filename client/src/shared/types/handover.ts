@@ -2,6 +2,7 @@ import type { AboGroup, RhValue } from './medical'
 
 export type HandoverComponentCode = 'WB' | 'PRBC' | 'FFP' | 'PLT'
 export type HandoverUrgencyLevel = 'ROUTINE' | 'URGENT' | 'EMERGENCY'
+export type HandoverIssuanceMode = 'FULL_CROSSMATCH' | 'URGENT_PENDING_AHG' | 'EMERGENCY_BYPASS'
 export type HandoverRequestStatus = 'DRAFT' | 'PENDING' | 'READY' | 'COMPLETED' | 'REJECTED'
 export type HandoverSessionStatus = 'PREPARING' | 'DISPATCHED' | 'RECEIVED' | 'CANCELLED' | 'EXPIRED'
 export type ReturnBatchStatus = 'PREPARING' | 'DISPATCHED' | 'RECEIVED_AT_BBNK' | 'COMPLETED' | 'CANCELLED'
@@ -95,6 +96,8 @@ export interface HandoverSessionDto {
     departmentName?: string | null
     isOwnRequest: boolean
     urgencyLevel: HandoverUrgencyLevel
+    issuanceMode?: HandoverIssuanceMode
+    issuanceModeText?: string
     patientCode: string
     patientName: string
     patientBloodType: string
@@ -144,6 +147,8 @@ export interface ReservedHandoverRequestDto {
     requestCode: string
     requestStatus: HandoverRequestStatus
     urgencyLevel: HandoverUrgencyLevel
+    issuanceMode?: HandoverIssuanceMode
+    issuanceModeText?: string
     patientCode: string
     patientName: string
     patientBloodType: string

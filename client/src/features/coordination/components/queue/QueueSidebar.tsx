@@ -1,6 +1,7 @@
 import { Alert, Empty, Input, Pagination, Select, Skeleton } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
-import { BloodGroupTag, UrgencyTag } from '@/shared/components'
+import { BloodGroupTag, StatusPill, UrgencyTag } from '@/shared/components'
+import { getIssuanceModeMeta } from '@/features/clinical/format'
 import { formatBloodGroup } from '@/shared/formatters/medical'
 import { formatMl } from '@/shared/utils/volumePolicy'
 import type { PagedResult } from '@/shared/types/api'
@@ -120,12 +121,21 @@ export default function QueueSidebar({
                                             {item.departmentName || 'Khoa lâm sàng'}
                                         </div>
                                     </div>
-                                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                        <BloodGroupTag
-                                            value={formatBloodGroup(item.patientBloodType, item.patientRh)}
-                                            size="sm"
-                                        />
+                                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                        {item.patientBloodType && item.patientRh ? (
+                                            <BloodGroupTag
+                                                value={formatBloodGroup(item.patientBloodType, item.patientRh)}
+                                                size="sm"
+                                            />
+                                        ) : (
+                                            <StatusPill tone="danger" dot={false}>Chưa rõ</StatusPill>
+                                        )}
                                         <UrgencyTag level={item.urgencyLevel} />
+                                        {item.issuanceMode && item.issuanceMode !== 'FULL_CROSSMATCH' && (
+                                            <StatusPill tone={getIssuanceModeMeta(item.issuanceMode).tone} dot={false}>
+                                                {getIssuanceModeMeta(item.issuanceMode).shortLabel}
+                                            </StatusPill>
+                                        )}
                                     </div>
                                 </div>
 

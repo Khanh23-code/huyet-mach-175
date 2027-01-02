@@ -4,7 +4,7 @@ import { ExclamationCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import { PERMISSIONS } from '@/config/permissions'
 import Can from '@/features/auth/components/Can'
 import { usePermission } from '@/features/auth/usePermission'
-import { getStatusTone } from '@/features/clinical/format'
+import { getIssuanceModeMeta, getStatusMeta, getStatusTone } from '@/features/clinical/format'
 import { PageContainer, PageHeader, StatusPill, UrgencyTag } from '@/shared/components'
 import { formatBloodGroup } from '@/shared/formatters/medical'
 import { evaluateAllocationVolume, formatMl } from '@/shared/utils/volumePolicy'
@@ -381,13 +381,20 @@ export default function CoordinationQueuePage() {
                                     <span className="detail-request-code">{requestDetail.requestCode}</span>
                                     <UrgencyTag level={requestDetail.urgencyLevel} />
                                     <StatusPill tone={getStatusTone(requestDetail.status)}>
-                                        {requestDetail.status}
+                                        {getStatusMeta(requestDetail.status).label}
                                     </StatusPill>
+                                    {requestDetail.issuanceMode && requestDetail.issuanceMode !== 'FULL_CROSSMATCH' && (
+                                        <StatusPill tone={getIssuanceModeMeta(requestDetail.issuanceMode).tone} dot={false}>
+                                            {getIssuanceModeMeta(requestDetail.issuanceMode).shortLabel}
+                                        </StatusPill>
+                                    )}
                                 </div>
                                 <div className="detail-patient-summary">
                                     {requestDetail.patientName} - Nhóm máu{' '}
-                                    {formatBloodGroup(requestDetail.patientBloodType, requestDetail.patientRh)} - Tổng{' '}
-                                    {formatMl(requestDetail.totalRequestedVolumeMl)} (đã giữ{' '}
+                                    {requestDetail.patientBloodType && requestDetail.patientRh
+                                        ? formatBloodGroup(requestDetail.patientBloodType, requestDetail.patientRh)
+                                        : 'Chưa rõ (Cấp cứu)'}{' '}
+                                    - Tổng {formatMl(requestDetail.totalRequestedVolumeMl)} (đã giữ{' '}
                                     {formatMl(requestDetail.totalAllocatedVolumeMl)} - {requestDetail.totalAllocatedUnits} túi)
                                 </div>
                             </div>

@@ -71,6 +71,41 @@ public static class BloodCompatibilityRules
         };
     }
 
+    /// <summary>
+    /// Xác định bệnh nhân có thuộc nhóm nữ độ tuổi sinh đẻ (&lt; 50 tuổi) hoặc chưa rõ giới tính/tuổi hay không.
+    /// Nhóm này bắt buộc ưu tiên hồng cầu O Rh(-) trong cấp cứu chưa rõ nhóm máu (không tự động mở O Rh+ nếu chưa có xác nhận ngoại lệ).
+    /// </summary>
+    public static bool IsChildbearingPotentialFemale(string? gender, DateOnly? dateOfBirth, DateOnly today)
+    {
+        if (string.IsNullOrWhiteSpace(gender))
+        {
+            return true;
+        }
+
+        if (string.Equals(gender.Trim(), "Nam", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.Equals(gender.Trim(), "Nữ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!dateOfBirth.HasValue)
+            {
+                return true;
+            }
+
+            var age = today.Year - dateOfBirth.Value.Year;
+            if (dateOfBirth.Value > today.AddYears(-age))
+            {
+                age--;
+            }
+
+            return age < 50;
+        }
+
+        return true;
+    }
+
     public static bool IsExactMatch(BloodType recipientBloodType, RhFactor recipientRh, BloodType donorBloodType, RhFactor donorRh)
     {
         return recipientBloodType == donorBloodType && recipientRh == donorRh;

@@ -16,8 +16,11 @@ import type {
     CreateBloodRequestResponse,
     CreateBloodReturnRequest,
     CreateBloodReturnResponse,
+    CreatePatientRequest,
     EligibleReturnBagsResponse,
     HandoverSessionDto,
+    PatientDto,
+    PatientFilterDto,
     PendingBloodReturnDto,
     PendingBloodReturnFilter,
     PendingHandoverSessionFilter,
@@ -26,11 +29,36 @@ import type {
     SubmitBloodRequestResponse,
     TransfusionScanDto,
     UpdateBloodRequestDto,
+    UpdatePatientRequest,
 } from './types'
 
 const CLINICAL_COMPONENT_ORDER = ['PRBC', 'FFP', 'PLT', 'WB']
 
 export const clinicalApi = {
+    /** Tra cứu danh sách hồ sơ bệnh nhân */
+    getPatients: (params?: PatientFilterDto) =>
+        axiosClient
+            .get<PagedResult<PatientDto>>('/api/patients', { params })
+            .then((r) => r.data),
+
+    /** Xem chi tiết một hồ sơ bệnh nhân */
+    getPatientById: (id: string) =>
+        axiosClient
+            .get<PatientDto>(`/api/patients/${id}`)
+            .then((r) => r.data),
+
+    /** Tạo mới hồ sơ bệnh nhân */
+    createPatient: (data: CreatePatientRequest) =>
+        axiosClient
+            .post<PatientDto>('/api/patients', data)
+            .then((r) => r.data),
+
+    /** Cập nhật thông tin hồ sơ bệnh nhân */
+    updatePatient: (id: string, data: UpdatePatientRequest) =>
+        axiosClient
+            .put<PatientDto>(`/api/patients/${id}`, data)
+            .then((r) => r.data),
+
     /** Lấy danh sách phiếu yêu cầu máu phía Lâm sàng (của bác sĩ đang đăng nhập) */
     getRequests: (params?: ClinicalBloodRequestFilter) =>
         axiosClient

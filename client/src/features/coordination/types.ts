@@ -15,6 +15,7 @@ export type {
 
 export type ComponentCode = 'PRBC' | 'PLT' | 'FFP' | 'WB'
 export type UrgencyLevel = 'ROUTINE' | 'URGENT' | 'EMERGENCY'
+export type IssuanceMode = 'FULL_CROSSMATCH' | 'URGENT_PENDING_AHG' | 'EMERGENCY_BYPASS'
 export type RequestStatus = 'DRAFT' | 'PENDING' | 'READY' | 'COMPLETED' | 'REJECTED'
 
 export interface ComponentTypeOption {
@@ -77,10 +78,17 @@ export interface CoordinationQueueItemDto {
     requestCode: string
     departmentName?: string | null
     doctorName?: string | null
+    patientId?: string | null
     patientCode: string
     patientName: string
-    patientBloodType: string
-    patientRh: string
+    patientGender?: string | null
+    patientDateOfBirth?: string | null
+    patientBloodType?: string | null
+    patientRh?: string | null
+    hasRecentTransfusionOrPregnancy?: boolean
+    issuanceMode?: IssuanceMode
+    issuanceModeText?: string
+    physicianEmergencyApproval?: string | null
     urgencyLevel: UrgencyLevel
     status: RequestStatus
     totalRequestedUnits: number
@@ -119,10 +127,17 @@ export interface BloodRequestDetailDto {
     doctorName?: string | null
     departmentId?: string | null
     departmentName?: string | null
+    patientId?: string | null
     patientCode: string
     patientName: string
-    patientBloodType: string
-    patientRh: string
+    patientGender?: string | null
+    patientDateOfBirth?: string | null
+    patientBloodType?: string | null
+    patientRh?: string | null
+    hasRecentTransfusionOrPregnancy?: boolean
+    issuanceMode?: IssuanceMode
+    issuanceModeText?: string
+    physicianEmergencyApproval?: string | null
     urgencyLevel: UrgencyLevel
     diagnosis?: string | null
     status: RequestStatus

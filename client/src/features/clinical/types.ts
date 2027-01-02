@@ -22,6 +22,8 @@ export type RhFactor = RhValue // 'POSITIVE' | 'NEGATIVE'
 
 export type UrgencyLevel = 'ROUTINE' | 'URGENT' | 'EMERGENCY'
 
+export type IssuanceMode = 'FULL_CROSSMATCH' | 'URGENT_PENDING_AHG' | 'EMERGENCY_BYPASS'
+
 export type RequestStatus = 'DRAFT' | 'PENDING' | 'READY' | 'COMPLETED' | 'REJECTED'
 
 export type ComponentCode = 'WB' | 'PRBC' | 'FFP' | 'PLT'
@@ -34,10 +36,17 @@ export interface ClinicalBloodRequestDto {
     requestId: string
     requestCode: string
     departmentName?: string | null
+    patientId?: string | null
     patientCode: string
     patientName: string
-    patientBloodType: BloodType
-    patientRh: RhFactor
+    patientGender?: string | null
+    patientDateOfBirth?: string | null
+    patientBloodType?: BloodType | null
+    patientRh?: RhFactor | null
+    hasRecentTransfusionOrPregnancy?: boolean
+    issuanceMode?: IssuanceMode
+    issuanceModeText?: string
+    physicianEmergencyApproval?: string | null
     totalRequestedUnits: number
     totalAllocatedUnits: number
     totalRequestedVolumeMl: number
@@ -64,11 +73,17 @@ export interface CreateBloodRequestItemDto {
 }
 
 export interface CreateBloodRequestDto {
+    patientId?: string | null
     patientCode: string
     patientName: string
-    patientBloodType: BloodType
-    patientRh: RhFactor
+    patientGender?: string | null
+    patientDateOfBirth?: string | null
+    patientBloodType?: BloodType | null
+    patientRh?: RhFactor | null
     urgencyLevel: UrgencyLevel
+    hasRecentTransfusionOrPregnancy?: boolean
+    issuanceMode?: IssuanceMode
+    physicianEmergencyApproval?: string | null
     diagnosis?: string
     isDraft: boolean
     items: CreateBloodRequestItemDto[]
@@ -133,10 +148,17 @@ export interface BloodRequestDetailDto {
     doctorName?: string
     departmentId?: string
     departmentName?: string
+    patientId?: string | null
     patientCode: string
     patientName: string
-    patientBloodType: BloodType
-    patientRh: RhFactor
+    patientGender?: string | null
+    patientDateOfBirth?: string | null
+    patientBloodType?: BloodType | null
+    patientRh?: RhFactor | null
+    hasRecentTransfusionOrPregnancy?: boolean
+    issuanceMode?: IssuanceMode
+    issuanceModeText?: string
+    physicianEmergencyApproval?: string | null
     urgencyLevel: UrgencyLevel
     diagnosis?: string | null
     status: RequestStatus
@@ -309,19 +331,43 @@ export interface ComponentTypeOption {
     description?: string
 }
 
-/** Bệnh nhân đồng bộ từ hệ thống HIS / EMR (Mockdata theo yêu cầu) */
-export interface HisPatientDto {
+export interface PatientDto {
+    patientId: string
     patientCode: string
-    patientName: string
-    age: number
-    gender: 'Nam' | 'Nữ'
-    room: string
-    bed: string
-    diagnosis: string
-    bloodType: BloodType
-    rhFactor: RhFactor
-    bloodGroupDisplay: string // "O+", "A+",...
-    initials: string
+    fullName: string
+    dateOfBirth?: string | null
+    age?: number | null
+    gender?: string | null
+    confirmedBloodType?: BloodType | null
+    confirmedRh?: RhFactor | null
+    confirmedBloodGroupDisplay?: string | null
+    hasIrregularAntibody: boolean
+    historyNotes?: string | null
+    createdAt: string
+    updatedAt?: string | null
+}
+
+export interface PatientFilterDto {
+    search?: string
+    pageNumber?: number
+    pageSize?: number
+}
+
+export interface CreatePatientRequest {
+    patientCode: string
+    fullName: string
+    dateOfBirth?: string | null
+    gender?: string | null
+    hasIrregularAntibody?: boolean
+    historyNotes?: string | null
+}
+
+export interface UpdatePatientRequest {
+    fullName: string
+    dateOfBirth?: string | null
+    gender?: string | null
+    hasIrregularAntibody?: boolean
+    historyNotes?: string | null
 }
 
 export interface EligibleReturnBag {

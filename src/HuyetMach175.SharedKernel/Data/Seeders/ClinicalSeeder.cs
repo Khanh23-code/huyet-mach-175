@@ -9,6 +9,8 @@ public static class ClinicalSeeder
 {
     public static async Task SeedClinicalDataAsync(ApplicationDbContext context)
     {
+        await SeedPatientsAsync(context);
+
         if (await context.BloodRequests.AnyAsync(r => r.RequestCode.StartsWith("YC-SEED-")))
         {
             return;
@@ -643,5 +645,113 @@ public static class ClinicalSeeder
             });
 
         await context.SaveChangesAsync();
+    }
+
+    public static async Task SeedPatientsAsync(ApplicationDbContext context)
+    {
+        var seedPatients = new List<Patient>
+        {
+            new()
+            {
+                PatientCode = "BN-250602-0041",
+                FullName = "Trần Văn Bình",
+                DateOfBirth = new DateOnly(1972, 4, 15),
+                Gender = "Nam",
+                ConfirmedBloodType = BloodType.O,
+                ConfirmedRh = RhFactor.POSITIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Xuất huyết tiêu hóa cấp do loét dạ dày - từng truyền 2 đơn vị hồng cầu năm 2025."
+            },
+            new()
+            {
+                PatientCode = "BN-250602-0038",
+                FullName = "Nguyễn Thị Lan",
+                DateOfBirth = new DateOnly(1984, 8, 22),
+                Gender = "Nữ",
+                ConfirmedBloodType = BloodType.A,
+                ConfirmedRh = RhFactor.POSITIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Phẫu thuật bướu giáp đa nhân kích thước lớn."
+            },
+            new()
+            {
+                PatientCode = "BN-250601-0927",
+                FullName = "Lê Hoàng Phúc",
+                DateOfBirth = new DateOnly(1997, 11, 3),
+                Gender = "Nam",
+                ConfirmedBloodType = BloodType.B,
+                ConfirmedRh = RhFactor.POSITIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Sốc mất máu nặng sau chấn thương đa cơ quan."
+            },
+            new()
+            {
+                PatientCode = "BN-250602-0112",
+                FullName = "Vũ Thị Mai",
+                DateOfBirth = new DateOnly(1990, 2, 18),
+                Gender = "Nữ",
+                ConfirmedBloodType = BloodType.O,
+                ConfirmedRh = RhFactor.NEGATIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Băng huyết thứ phát sau phẫu thuật mổ đẻ - sản phụ Rh âm."
+            },
+            new()
+            {
+                PatientCode = "BN-250602-0085",
+                FullName = "Hoàng Đức Anh",
+                DateOfBirth = new DateOnly(1965, 9, 10),
+                Gender = "Nam",
+                ConfirmedBloodType = BloodType.AB,
+                ConfirmedRh = RhFactor.POSITIVE,
+                HasIrregularAntibody = true,
+                HistoryNotes = "Hội chứng suy tủy xương, truyền máu nhiều lần, ghi nhận kháng thể bất thường."
+            },
+            new()
+            {
+                PatientCode = "BN-250601-0814",
+                FullName = "Đặng Minh Tuấn",
+                DateOfBirth = new DateOnly(1978, 6, 27),
+                Gender = "Nam",
+                ConfirmedBloodType = BloodType.A,
+                ConfirmedRh = RhFactor.NEGATIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Chấn thương bụng kín, vỡ lách độ 4."
+            },
+            new()
+            {
+                PatientCode = "BN-250602-0145",
+                FullName = "Phạm Thu Hương",
+                DateOfBirth = new DateOnly(2003, 1, 14),
+                Gender = "Nữ",
+                ConfirmedBloodType = BloodType.B,
+                ConfirmedRh = RhFactor.NEGATIVE,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Xuất huyết giảm tiểu cầu miễn dịch vô căn (ITP)."
+            },
+            new()
+            {
+                PatientCode = "BN-270102-0999",
+                FullName = "Nguyễn Minh Khôi",
+                DateOfBirth = new DateOnly(1992, 5, 20),
+                Gender = "Nam",
+                ConfirmedBloodType = null,
+                ConfirmedRh = null,
+                HasIrregularAntibody = false,
+                HistoryNotes = "Bệnh nhân đa chấn thương vào cấp cứu chưa có tiền sử định nhóm máu tại viện."
+            }
+        };
+
+        var existingCodes = await context.Patients
+            .AsNoTracking()
+            .Select(p => p.PatientCode.ToUpper())
+            .ToListAsync();
+        var existingSet = existingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var toAdd = seedPatients.Where(p => !existingSet.Contains(p.PatientCode)).ToList();
+        if (toAdd.Count > 0)
+        {
+            context.Patients.AddRange(toAdd);
+            await context.SaveChangesAsync();
+        }
     }
 }
