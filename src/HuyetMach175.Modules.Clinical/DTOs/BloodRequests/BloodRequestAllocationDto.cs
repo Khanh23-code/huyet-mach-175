@@ -17,6 +17,7 @@ public class BloodRequestAllocationDto
     public BagStatus? BagStatus { get; set; }
     public AllocationStatus Status { get; set; }
     public DateTime ReservedAt { get; set; }
+    public DateTime? ReservationExpiresAt { get; set; }
     public string? ReservedByName { get; set; }
     public DateTime? IssuedAt { get; set; }
     public string? IssuedByName { get; set; }

@@ -105,6 +105,7 @@ export interface BloodRequestAllocationDto {
     bagStatus?: string
     status: string
     reservedAt?: string
+    reservationExpiresAt?: string | null
     reservedByName?: string
     issuedAt?: string
     issuedByName?: string

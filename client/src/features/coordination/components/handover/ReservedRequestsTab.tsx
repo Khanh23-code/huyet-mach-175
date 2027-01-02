@@ -35,6 +35,18 @@ interface ReservedRequestsTabProps {
     onCopyBarcode: (barcode: string) => void
 }
 
+const RESERVATION_WARNING_MS = 4 * 60 * 60 * 1000
+
+function formatRemainingDuration(remainingMs: number): string {
+    const totalMinutes = Math.max(0, Math.floor(remainingMs / 60_000))
+    const hours = Math.floor(totalMinutes / 60)
+    const minutes = totalMinutes % 60
+    if (hours > 0) {
+        return `Còn ${hours}g ${minutes}p`
+    }
+    return `Còn ${minutes} phút`
+}
+
 export default function ReservedRequestsTab({
     canApprove,
     loading,
@@ -268,6 +280,45 @@ export default function ReservedRequestsTab({
                                 {formatDateTime(expiredAt)}
                             </div>
                             {expired && <StatusPill tone="danger">Đã hết hạn</StatusPill>}
+                        </div>
+                    )
+                },
+            },
+            {
+                title: 'HẠN GIỮ CHỖ',
+                dataIndex: 'reservationExpiresAt',
+                key: 'reservationExpiresAt',
+                width: 175,
+                render: (reservationExpiresAt?: string | null) => {
+                    if (!reservationExpiresAt) {
+                        return <span style={{ color: 'var(--c-text-subtle)' }}>—</span>
+                    }
+                    const remainingMs = new Date(reservationExpiresAt).getTime() - nowMs
+                    const isOverdue = remainingMs <= 0
+                    const isSoon = !isOverdue && remainingMs <= RESERVATION_WARNING_MS
+                    return (
+                        <div style={{ whiteSpace: 'nowrap', display: 'grid', gap: 2 }}>
+                            <div
+                                style={{
+                                    color: isOverdue
+                                        ? 'var(--c-danger)'
+                                        : isSoon
+                                          ? 'var(--c-warning)'
+                                          : 'var(--c-text)',
+                                    fontWeight: isOverdue || isSoon ? 600 : 500,
+                                }}
+                            >
+                                {formatDateTime(reservationExpiresAt)}
+                            </div>
+                            {isOverdue ? (
+                                <StatusPill tone="danger">Quá hạn (chờ tự nhả)</StatusPill>
+                            ) : isSoon ? (
+                                <StatusPill tone="warning">Sắp hết hạn - {formatRemainingDuration(remainingMs)}</StatusPill>
+                            ) : (
+                                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-muted)' }}>
+                                    {formatRemainingDuration(remainingMs)}
+                                </span>
+                            )}
                         </div>
                     )
                 },

@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.Modules.Clinical.BackgroundServices;
 using HuyetMach175.Modules.Clinical.DTOs.BloodHandovers;
 using HuyetMach175.Modules.Clinical.Processing;
 using HuyetMach175.SharedKernel.Common;
@@ -174,6 +175,7 @@ public static class BloodHandoverMappings
                 ? $"{bag.Location.RefrigeratorName} - {bag.Location.ShelfNumber}"
                 : null,
             ReservedAt = allocation.ReservedAt,
+            ReservationExpiresAt = ReservationExpirationWorker.GetEffectiveExpiresAt(allocation),
             ReservedByName = allocation.ReservedByUser?.FullName,
             ActiveSessionId = activeSession?.SessionId,
             ActiveSessionCode = activeSession?.SessionCode

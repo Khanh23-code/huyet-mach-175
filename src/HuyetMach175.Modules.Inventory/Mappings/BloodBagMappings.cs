@@ -144,19 +144,17 @@ public static class BloodBagMappings
         var timeline = new List<BloodBagTimelineStepDto>(7);
         foreach (var sc in stepsConfig)
         {
-            var log = logs.LastOrDefault(l => l.ToStatus == sc.Status);
-            bool completed = false;
+            var completed = sc.Step <= currentStep;
             DateTime? timestamp = null;
 
-            if (log != null)
+            if (completed)
             {
-                completed = true;
-                timestamp = log.CreatedAt;
-            }
-            else if (sc.Step <= currentStep)
-            {
-                completed = true;
-                if (sc.Step == 1)
+                var log = logs.LastOrDefault(l => l.ToStatus == sc.Status);
+                if (log != null)
+                {
+                    timestamp = log.CreatedAt;
+                }
+                else if (sc.Step == 1)
                 {
                     timestamp = bag.CollectedAt;
                 }

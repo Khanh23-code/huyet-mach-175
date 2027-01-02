@@ -171,13 +171,36 @@ export const BloodRequestDetailDrawer: React.FC<BloodRequestDetailDrawerProps> =
         {
             title: 'Tiến trình thực hiện',
             key: 'timeline',
-            render: (_, row) => (
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-secondary)' }}>
-                    {row.reservedAt && <div>Giữ chỗ: {formatDateTime(row.reservedAt)} ({row.reservedByName || 'KTV'})</div>}
-                    {row.issuedAt && <div>Xuất kho: {formatDateTime(row.issuedAt)} ({row.issuedByName || 'KTV'})</div>}
-                    {row.receivedByName && <div style={{ color: 'var(--c-success)' }}>Thực nhận: {row.receivedByName}</div>}
-                </div>
-            ),
+            render: (_, row) => {
+                const resRemainingMs =
+                    row.status === 'RESERVED' && row.reservationExpiresAt
+                        ? new Date(row.reservationExpiresAt).getTime() - Date.now()
+                        : null
+                const isResOverdue = resRemainingMs !== null && resRemainingMs <= 0
+                const isResSoon = resRemainingMs !== null && resRemainingMs > 0 && resRemainingMs <= 4 * 60 * 60 * 1000
+                return (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--c-text-secondary)' }}>
+                        {row.reservedAt && <div>Giữ chỗ: {formatDateTime(row.reservedAt)} ({row.reservedByName || 'KTV'})</div>}
+                        {row.status === 'RESERVED' && row.reservationExpiresAt && (
+                            <div
+                                style={{
+                                    color: isResOverdue
+                                        ? 'var(--c-danger)'
+                                        : isResSoon
+                                          ? 'var(--c-warning)'
+                                          : 'var(--c-text-muted)',
+                                    fontWeight: isResOverdue || isResSoon ? 600 : 400,
+                                }}
+                            >
+                                Hạn giữ chỗ: {formatDateTime(row.reservationExpiresAt)}
+                                {isResOverdue ? ' (Quá hạn)' : isResSoon ? ' (Sắp hết hạn)' : ''}
+                            </div>
+                        )}
+                        {row.issuedAt && <div>Xuất kho: {formatDateTime(row.issuedAt)} ({row.issuedByName || 'KTV'})</div>}
+                        {row.receivedByName && <div style={{ color: 'var(--c-success)' }}>Thực nhận: {row.receivedByName}</div>}
+                    </div>
+                )
+            },
         },
         ...(canTransfuse
             ? [

@@ -133,6 +133,7 @@ export interface ReservedHandoverBagDto {
     isExpired: boolean
     locationName?: string | null
     reservedAt: string
+    reservationExpiresAt?: string | null
     reservedByName?: string | null
     activeSessionId?: string | null
     activeSessionCode?: string | null

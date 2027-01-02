@@ -217,6 +217,7 @@ public class ReservedHandoverBagDto
     public bool IsExpired { get; set; }
     public string? LocationName { get; set; }
     public DateTime ReservedAt { get; set; }
+    public DateTime? ReservationExpiresAt { get; set; }
     public string? ReservedByName { get; set; }
     public Guid? ActiveSessionId { get; set; }
     public string? ActiveSessionCode { get; set; }

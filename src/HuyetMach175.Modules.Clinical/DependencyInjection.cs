@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddScoped<IBloodReturnsService, BloodReturnsService>();
 
         services.AddHostedService<HandoverSessionExpirationWorker>();
+        services.AddHostedService<ReservationExpirationWorker>();
 
         services.AddControllers()
             .AddApplicationPart(typeof(DependencyInjection).Assembly);

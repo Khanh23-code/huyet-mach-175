@@ -1,5 +1,6 @@
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.Modules.Clinical.BackgroundServices;
 using HuyetMach175.Modules.Clinical.DTOs.BloodCoordination;
 using HuyetMach175.Modules.Clinical.DTOs.BloodRequests;
 using HuyetMach175.Modules.Clinical.Processing;
@@ -181,6 +182,9 @@ public static class BloodRequestMappings
                     BagStatus = a.Bag?.Status,
                     Status = a.Status,
                     ReservedAt = a.ReservedAt,
+                    ReservationExpiresAt = a.Status == AllocationStatus.RESERVED
+                        ? ReservationExpirationWorker.GetEffectiveExpiresAt(a)
+                        : a.ReservationExpiresAt,
                     ReservedByName = a.ReservedByUser?.FullName,
                     IssuedAt = a.IssuedAt,
                     IssuedByName = a.IssuedByUser?.FullName,

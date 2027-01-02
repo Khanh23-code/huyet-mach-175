@@ -3,6 +3,7 @@ using System.Text.Json;
 using HuyetMach175.Api.Data;
 using HuyetMach175.Api.Data.Entities;
 using HuyetMach175.Api.Data.Enums;
+using HuyetMach175.Modules.Clinical.BackgroundServices;
 using HuyetMach175.Modules.Clinical.DTOs.BloodCoordination;
 using HuyetMach175.Modules.Clinical.DTOs.Common;
 using HuyetMach175.Modules.Clinical.Mappings;
@@ -440,6 +441,8 @@ public class BloodCoordinationService : IBloodCoordinationService
         var oldItemAllocatedVolumeMl = requestItem.AllocatedVolumeMl;
         var oldFulfilledWithinTolerance = requestItem.IsFulfilledWithinTolerance;
 
+        var reservationExpiresAt = now.AddHours(ReservationExpirationWorker.DefaultReservationHours);
+
         foreach (var bag in bags)
         {
             bag.Status = BagStatus.RESERVED;
@@ -449,6 +452,7 @@ public class BloodCoordinationService : IBloodCoordinationService
                 BagId = bag.BagId,
                 ReservedBy = userId,
                 ReservedAt = now,
+                ReservationExpiresAt = reservationExpiresAt,
                 Status = AllocationStatus.RESERVED
             });
         }
@@ -524,6 +528,7 @@ public class BloodCoordinationService : IBloodCoordinationService
                 bagIds = bags.Select(b => b.BagId).ToList(),
                 barcodes = bags.Select(b => b.Barcode).ToList(),
                 bagVolumesMl = bags.Select(b => new { b.Barcode, b.VolumeMl }).ToList(),
+                reservationExpiresAt,
                 allowEmergencyRhOverride = request.AllowEmergencyRhOverride,
                 emergencyOverrideReason = request.EmergencyOverrideReason?.Trim(),
                 compatibilityWarnings = bagWarnings.Values.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct().ToList()
