@@ -270,7 +270,7 @@ export default function ReservedRequestsTab({
                 title: 'VỊ TRÍ LƯU TRỮ',
                 dataIndex: 'locationName',
                 key: 'locationName',
-                width: 210,
+                width: 230,
                 render: (loc?: string | null) =>
                     loc ? <StatusPill tone="info" dot={false}>{loc}</StatusPill> : <span style={{ color: 'var(--c-text-subtle)' }}>—</span>,
             },
@@ -295,7 +295,7 @@ export default function ReservedRequestsTab({
                 title: 'HẠN GIỮ CHỖ',
                 dataIndex: 'reservationExpiresAt',
                 key: 'reservationExpiresAt',
-                width: 175,
+                width: 185,
                 render: (reservationExpiresAt?: string | null) => {
                     if (!reservationExpiresAt) {
                         return <span style={{ color: 'var(--c-text-subtle)' }}>—</span>
@@ -333,7 +333,7 @@ export default function ReservedRequestsTab({
             {
                 title: 'HÒA HỢP (CROSS-MATCH)',
                 key: 'crossmatch',
-                width: 190,
+                width: 250,
                 render: (_, bag) => {
                     const meta = getCrossmatchOverallMeta(bag.crossmatchStatus)
                     const tone =
@@ -358,7 +358,7 @@ export default function ReservedRequestsTab({
             {
                 title: 'TRẠNG THÁI LÔ',
                 key: 'sessionState',
-                width: 210,
+                width: 265,
                 render: (_, bag) => {
                     const activeSession = pendingBagSessionMap.get(bag.barcode.trim().toLowerCase())
                     const sessionCode = activeSession?.batchCode || activeSession?.sessionCode || bag.activeSessionCode
@@ -376,7 +376,7 @@ export default function ReservedRequestsTab({
                 key: 'actions',
                 align: 'right',
                 fixed: 'right',
-                width: 110,
+                width: 115,
                 render: (_, bag) => {
                     const activeSession = pendingBagSessionMap.get(bag.barcode.trim().toLowerCase())
                     const sessionId = activeSession?.handoverSessionId || bag.activeSessionId
@@ -417,7 +417,7 @@ export default function ReservedRequestsTab({
                             dataSource={record.bags}
                             rowKey="bagId"
                             pagination={false}
-                            scroll={{ x: 1480 }}
+                            scroll={{ x: 1700 }}
                         />
                     </div>
                 </div>

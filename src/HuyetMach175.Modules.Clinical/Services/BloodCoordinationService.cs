@@ -594,41 +594,78 @@ public class BloodCoordinationService : IBloodCoordinationService
                 "Dữ liệu thể tích giữ chỗ không hợp lệ do có thao tác đồng thời. Vui lòng tải lại và thử lại.");
         }
 
-        if (bloodRequest.Status == RequestStatus.READY && _notificationService != null)
+        if (_notificationService != null)
         {
+            // Nhịp 1: Báo phòng Xét nghiệm có túi giữ chỗ mới cần làm phản ứng chéo (hoặc theo dõi hồi cứu với ca tối khẩn)
             try
             {
-                Guid? departmentId = null;
-                if (bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty)
-                {
-                    departmentId = await _context.Users
-                        .AsNoTracking()
-                        .Where(u => u.UserId == bloodRequest.DoctorId.Value)
-                        .Select(u => (Guid?)u.DepartmentId)
-                        .FirstOrDefaultAsync();
-                }
+                var barcodesText = string.Join(", ", bags.Select(b => b.Barcode));
+                var isBypass = bloodRequest.IssuanceMode == IssuanceMode.EMERGENCY_BYPASS;
+                var labTitle = isBypass
+                    ? $"Phiếu tối khẩn {bloodRequest.RequestCode} vừa giữ chỗ - cần theo dõi hòa hợp hồi cứu"
+                    : $"Có {bags.Count} túi máu giữ chỗ cần làm phản ứng chéo ({bloodRequest.RequestCode})";
+                var labContent = isBypass
+                    ? $"KTV Kho vừa giữ chỗ {bags.Count} túi máu ({barcodesText} - {addedVolumeMl} ml) cho ca Tối khẩn {bloodRequest.PatientName} ({bloodRequest.RequestCode}). Vui lòng tiếp nhận mẫu bệnh nhân và thực hiện phản ứng chéo hồi cứu ngay khi có mẫu."
+                    : $"KTV Kho vừa giữ chỗ {bags.Count} túi máu ({barcodesText} - {addedVolumeMl} ml) cho người bệnh {bloodRequest.PatientName} ({bloodRequest.RequestCode} - {BloodRequestMappings.FormatIssuanceModeText(bloodRequest.IssuanceMode)}). Vui lòng thực hiện xét nghiệm hòa hợp trước khi xuất kho.";
 
                 await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
-                    Title: $"Phiếu {bloodRequest.RequestCode} đã giữ chỗ đủ máu (READY)",
-                    Content: $"Ngân hàng máu đã chuẩn bị đủ chế phẩm ({bloodRequest.Items.Sum(i => i.AllocatedVolumeMl)} ml / {bloodRequest.Items.Sum(i => i.AllocatedUnits)} túi) cho người bệnh {bloodRequest.PatientName} ({bloodRequest.RequestCode}). Khoa lâm sàng có thể sẵn sàng tiếp nhận khi Ngân hàng máu mở lô xuất.",
-                    NotificationType: "BLOOD_REQUEST_READY",
+                    Title: labTitle,
+                    Content: labContent,
+                    NotificationType: "CROSSMATCH_REQUIRED",
                     SourceModule: "Clinical",
-                    UserIds: bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty
-                        ? new[] { bloodRequest.DoctorId.Value }
-                        : null,
-                    PermissionCode: "BLOOD_HANDOVER_EDIT",
-                    DepartmentId: departmentId,
+                    PermissionCode: "LAB_EDIT",
+                    ExcludeUserId: userId,
                     SourceEventId: bloodRequest.RequestId,
-                    DeduplicationKeyPrefix: $"blood-request-ready:{bloodRequest.RequestId}",
+                    DeduplicationKeyPrefix: $"crossmatch-required:{bloodRequest.RequestId}:{now:yyyyMMddHHmmss}",
                     ResourceType: "BLOOD_REQUEST",
                     ResourceId: bloodRequest.RequestId,
-                    ActionPath: "/clinical/requests",
+                    ActionPath: "/inventory/crossmatch",
                     Priority: NotificationPriority.Normal,
                     RequiresAck: false));
             }
             catch (Exception ex)
             {
-                _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu sẵn sàng {RequestCode}.", bloodRequest.RequestCode);
+                _logger?.LogWarning(ex, "Không thể gửi thông báo yêu cầu phản ứng chéo cho phiếu {RequestCode}.", bloodRequest.RequestCode);
+            }
+
+            // Chỉ báo sớm cho Lâm sàng khi phiếu là Tối khẩn cấp ngay (không cần đợi phản ứng chéo).
+            // Với phiếu Thường quy / Khẩn chờ AHG, Lâm sàng sẽ nhận thông báo ở Nhịp 2 sau khi Phòng Xét nghiệm xác nhận đạt hòa hợp.
+            if (bloodRequest.Status == RequestStatus.READY && bloodRequest.IssuanceMode == IssuanceMode.EMERGENCY_BYPASS)
+            {
+                try
+                {
+                    Guid? departmentId = null;
+                    if (bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty)
+                    {
+                        departmentId = await _context.Users
+                            .AsNoTracking()
+                            .Where(u => u.UserId == bloodRequest.DoctorId.Value)
+                            .Select(u => (Guid?)u.DepartmentId)
+                            .FirstOrDefaultAsync();
+                    }
+
+                    await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                        Title: $"Phiếu tối khẩn {bloodRequest.RequestCode} đã giữ chỗ đủ máu - sẵn sàng bàn giao ngay",
+                        Content: $"Ngân hàng máu đã chuẩn bị đủ chế phẩm ({bloodRequest.Items.Sum(i => i.AllocatedVolumeMl)} ml / {bloodRequest.Items.Sum(i => i.AllocatedUnits)} túi) cho ca Tối khẩn {bloodRequest.PatientName} ({bloodRequest.RequestCode}, chưa hòa hợp). Khoa lâm sàng chuẩn bị tiếp nhận ngay khi Ngân hàng máu mở lô xuất.",
+                        NotificationType: "BLOOD_REQUEST_READY",
+                        SourceModule: "Clinical",
+                        UserIds: bloodRequest.DoctorId.HasValue && bloodRequest.DoctorId.Value != Guid.Empty
+                            ? new[] { bloodRequest.DoctorId.Value }
+                            : null,
+                        PermissionCode: "BLOOD_HANDOVER_EDIT",
+                        DepartmentId: departmentId,
+                        SourceEventId: bloodRequest.RequestId,
+                        DeduplicationKeyPrefix: $"blood-request-ready:{bloodRequest.RequestId}",
+                        ResourceType: "BLOOD_REQUEST",
+                        ResourceId: bloodRequest.RequestId,
+                        ActionPath: "/clinical/requests",
+                        Priority: NotificationPriority.Normal,
+                        RequiresAck: false));
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Không thể gửi thông báo phiếu tối khẩn sẵn sàng {RequestCode}.", bloodRequest.RequestCode);
+                }
             }
         }
 

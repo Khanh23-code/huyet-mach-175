@@ -891,9 +891,16 @@ public class CrossmatchService : ICrossmatchService
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        if (overallResult == CrossmatchOverallResult.INCOMPATIBLE && _notificationService != null)
+        if (_notificationService != null)
         {
-            await SendIncompatibleCrossmatchAlertsAsync(allocation, crossmatch, isRetrospective);
+            if (overallResult == CrossmatchOverallResult.INCOMPATIBLE)
+            {
+                await SendIncompatibleCrossmatchAlertsAsync(allocation, crossmatch, isRetrospective);
+            }
+            else if (!isRetrospective && EvaluateAllocationDispatchReadiness(allocation.Request.IssuanceMode, crossmatch).CanDispatch)
+            {
+                await SendCrossmatchReadyNotificationsAsync(allocation, crossmatch, userId);
+            }
         }
 
         crossmatch.Sample = sample;
@@ -908,6 +915,76 @@ public class CrossmatchService : ICrossmatchService
         }
 
         return ToCrossmatchDto(crossmatch, allocation.Bag);
+    }
+
+    private async Task SendCrossmatchReadyNotificationsAsync(
+        BloodAllocation allocation,
+        CrossmatchTest crossmatch,
+        Guid performedByUserId)
+    {
+        try
+        {
+            var req = allocation.Request!;
+            var bag = allocation.Bag!;
+            var resultText = FormatCrossmatchOverallText(crossmatch.OverallResult);
+
+            // Nhịp 2a: Báo KTV Kho & Điều phối túi máu đã đạt hòa hợp, sẵn sàng mở lô xuất kho
+            await _notificationService!.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                Title: $"Túi {bag.Barcode} đạt hòa hợp - sẵn sàng mở lô xuất ({req.RequestCode})",
+                Content: $"Phòng Xét nghiệm vừa xác nhận túi máu {bag.Barcode} cho người bệnh {req.PatientName} ({req.RequestCode}) đạt kết quả: {resultText}. KTV Kho có thể mở lô xuất bàn giao cho khoa lâm sàng.",
+                NotificationType: "CROSSMATCH_PASSED_READY_FOR_HANDOVER",
+                SourceModule: "Clinical",
+                PermissionCode: "BLOOD_REQUEST_APPROVE",
+                ExcludeUserId: performedByUserId,
+                SourceEventId: crossmatch.CrossmatchId,
+                DeduplicationKeyPrefix: $"crossmatch-ready:bbnk:{crossmatch.CrossmatchId}:{crossmatch.OverallResult}",
+                ResourceType: "BLOOD_REQUEST",
+                ResourceId: req.RequestId,
+                ActionPath: "/coordination/handover",
+                Priority: NotificationPriority.Normal,
+                RequiresAck: false));
+
+            // Nhịp 2b: Báo Khoa Lâm sàng khi toàn bộ túi đang giữ chỗ của phiếu đã đạt điều kiện xuất kho (tránh báo sớm/lẻ tẻ)
+            if (req.Status == RequestStatus.READY && req.IssuanceMode != IssuanceMode.EMERGENCY_BYPASS)
+            {
+                var reservedAllocations = await _context.BloodAllocations
+                    .AsNoTracking()
+                    .Include(a => a.Crossmatch)
+                    .Where(a => a.RequestId == req.RequestId && a.Status == AllocationStatus.RESERVED)
+                    .ToListAsync();
+
+                var allReady = reservedAllocations.Count > 0 &&
+                               reservedAllocations.All(a =>
+                                   EvaluateAllocationDispatchReadiness(req.IssuanceMode, a.Crossmatch).CanDispatch);
+
+                if (allReady)
+                {
+                    var departmentId = req.Doctor?.DepartmentId;
+                    if (departmentId.HasValue || req.DoctorId.HasValue)
+                    {
+                        await _notificationService.IngestForGroupAsync(new NotificationGroupIngestionRequest(
+                            Title: $"Phiếu {req.RequestCode} đã đạt hòa hợp - sẵn sàng bàn giao",
+                            Content: $"Toàn bộ {reservedAllocations.Count} túi máu giữ chỗ cho người bệnh {req.PatientName} ({req.RequestCode}) đã đạt xét nghiệm hòa hợp ({resultText}). Khoa lâm sàng sẵn sàng tiếp nhận khi Ngân hàng máu mở lô xuất.",
+                            NotificationType: "BLOOD_REQUEST_READY",
+                            SourceModule: "Clinical",
+                            UserIds: req.DoctorId.HasValue ? new[] { req.DoctorId.Value } : null,
+                            PermissionCode: "BLOOD_HANDOVER_EDIT",
+                            DepartmentId: departmentId,
+                            SourceEventId: req.RequestId,
+                            DeduplicationKeyPrefix: $"blood-request-crossmatch-ready:{req.RequestId}:{crossmatch.CrossmatchId}",
+                            ResourceType: "BLOOD_REQUEST",
+                            ResourceId: req.RequestId,
+                            ActionPath: "/clinical/requests",
+                            Priority: NotificationPriority.Normal,
+                            RequiresAck: false));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Không thể gửi thông báo đạt hòa hợp cho Crossmatch #{CrossmatchId}.", crossmatch.CrossmatchId);
+        }
     }
 
     private async Task SendIncompatibleCrossmatchAlertsAsync(
